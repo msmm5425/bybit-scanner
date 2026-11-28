@@ -2834,57 +2834,6 @@
       "sl_alerted": true,
       "closed_alerted": true
     },
-    "VVVUSDT": {
-      "created_at": 1795787304,
-      "last_checked_ts": 1795818281,
-      "track_type": "TRACK_A",
-      "is_long_term": false,
-      "score": 94,
-      "entry_price": 27.626,
-      "swing_high_line": 27.565,
-      "entry_low": 27.543122,
-      "entry_high": 27.667439,
-      "initial_stop_price": 25.96844,
-      "stop_price": 25.96844,
-      "sl_pct": 6,
-      "tps": [
-        29.504568,
-        31.162128,
-        33.068322
-      ],
-      "tp_pcts": [
-        6.8,
-        12.8,
-        19.7
-      ],
-      "vol_mult": 3.88,
-      "rsi6_15m": 74.1,
-      "oi_m": 16.2,
-      "oi_ratio": 77.0,
-      "turnover_m": 21.0,
-      "change_24h": -1.26,
-      "funding_pct": 0.005,
-      "btc_1h_pct": -0.16,
-      "reasons": [
-        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.4%) + 건전 양봉 3.9배",
-        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.42%) 상방",
-        "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위",
-        "OI 집중도 최상(77%)"
-      ],
-      "max_high_price": 27.653,
-      "peak_ts_ms": 1795787340000,
-      "max_favorable_pct": 0.1,
-      "tp2_armed_ts_ms": 0,
-      "tp3_armed_ts_ms": 0,
-      "tp3_at": 0,
-      "sl_at": 1795818281,
-      "expired_at": 0,
-      "hold_minutes": 443,
-      "exit_price": 25.5,
-      "realized_weighted_pct": -7.85,
-      "sl_alerted": true,
-      "closed_alerted": true
-    },
     "UNIUSDT": {
       "created_at": 1795788823,
       "last_checked_ts": 1795904584,
