@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "ALGOUSDT_1795737127",
+      "engine_ver": "v3",
+      "symbol": "ALGOUSDT",
+      "track_type": "TRACK_A",
+      "score": 89,
+      "entry_price": 0.08161,
+      "stop_price": 0.076713,
+      "sl_trigger_price": 0.07669,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.18,
+      "created_at": 1795737127,
+      "sl_at": 1795901995,
+      "hold_minutes": 2747,
+      "max_high_price": 0.08378,
+      "max_favorable_pct": 2.66,
+      "vol_mult": 2.66,
+      "rsi6_15m": 62.2,
+      "oi_m": 3.0,
+      "oi_ratio": 91.4,
+      "funding_pct": -0.0082,
+      "change_24h": 4.64,
+      "btc_1h_pct": 0.0,
+      "kst_block": "06-09",
+      "cause": "비트 연동 급락 및 지지선 이탈",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "AEROUSDT_1795280672",
       "engine_ver": "v3",
       "symbol": "AEROUSDT",
@@ -1091,6 +1121,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795898046,
+  "updated_at": 1795902014,
   "engine_ver": "v3"
 }
