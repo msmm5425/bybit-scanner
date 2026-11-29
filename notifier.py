@@ -1,8 +1,18 @@
-import os, re, io, sys, html, time, json, shutil, asyncio, tempfile, threading, subprocess, urllib.parse, requests
+import os
+import re
+import sys
+import html
+import time
+import json
+import shutil
+import tempfile
+import subprocess
+import urllib.parse
+import requests
 from pathlib import Path
+from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
-from datetime import datetime, timezone
 
 import config as cfg
 from config import (
@@ -13,6 +23,33 @@ from config import (
     KST,
     BROWSER_HEADERS,
     to_float,
+)
+
+from video_assets_3d import (
+    BRAND_NAME,
+    BRAND_FULL,
+    WATERMARK_HANDLE,
+    JP_TTS_VOICE,
+    JP_TTS_RATE,
+    EN_TTS_VOICE,
+    EN_TTS_RATE,
+    CHART_CSS_W,
+    CHART_CSS_H,
+    VIDEO_W,
+    VIDEO_H,
+    IN_FPS,
+    OUT_FPS,
+    MAX_VIDEO_SEC,
+    generate_sfx_pack,
+    probe_audio_duration_sec,
+    synth_voice_segment,
+    encode_hd_mp4_with_sfx,
+    build_coin_real_agent_nodes,
+    build_bull_bot_html,
+    get_bull_3d_js,
+    AI_INTRO_CSS,
+    build_ai_intro_html,
+    get_ai_intro_js,
 )
 
 try:
@@ -30,11 +67,6 @@ except Exception:
         return s
 
 SCHEME = "ht" + "tps://"
-WATERMARK_HANDLE = "@DnaPyung"
-JP_TTS_VOICE = "ja-JP-NanamiNeural"
-JP_TTS_RATE = "+10%"
-EN_TTS_VOICE = "en-US-AriaNeural"
-EN_TTS_RATE = "+10%"
 
 VIDEO_FOOTER_NFA_KR = "*본 게시물은 단순 스캐너 데이터 참고용이며 투자 권유가 아닙니다. (NFA)"
 VIDEO_FOOTER_NFA_EN = "*For algorithmic scanner data reference only. Not financial advice. (NFA)"
@@ -49,11 +81,6 @@ RUMBLE_DISCLAIMER_EN = (
     "You are solely responsible for all investment decisions."
 )
 
-CHART_CSS_W = 960
-CHART_CSS_H = 1280
-VIDEO_W = 1080
-VIDEO_H = 1440
-
 LOCAL_LW_CHARTS_JS = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     "assets",
@@ -64,11 +91,12 @@ LAST_VIDEO_ERROR = ""
 
 
 def get_last_video_error():
+    """최근 영상 렌더링/전송 오류 메시지 반환"""
     return LAST_VIDEO_ERROR
 
 
 def _get_lw_charts_script_tags():
-    """로컬 JS 번들(OS 공용 file URI) 우선 로드 + unpkg/jsdelivr 이중 CDN 폴백"""
+    """로컬 LightweightCharts JS 번들 우선 로드 + unpkg/jsdelivr 이중 CDN 폴백"""
     lw_unpkg = clean_url(f"{SCHEME}unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js")
     lw_jsdelivr = clean_url(f"{SCHEME}cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js")
     if os.path.exists(LOCAL_LW_CHARTS_JS):
@@ -84,10 +112,16 @@ def _get_lw_charts_script_tags():
 
 
 def fmt_price(price):
+    """가격대별 최적 소수점 포맷팅"""
     p = to_float(price, 0.0)
     if p <= 0:
         return "0.0000"
-    return f"{p:,.2f}" if p >= 1000 else (f"{p:.3f}" if p >= 10 else (f"{p:.4f}" if p >= 1 else (f"{p:.5f}" if p >= 0.01 else f"{p:.6f}")))
+    return (
+        f"{p:,.2f}" if p >= 1000
+        else (f"{p:.3f}" if p >= 10
+        else (f"{p:.4f}" if p >= 1
+        else (f"{p:.5f}" if p >= 0.01 else f"{p:.6f}")))
+    )
 
 
 def _fmt_market_cap(mc_m):
@@ -119,11 +153,12 @@ def _fmt_hold_duration(hold_minutes, lang="kr_jp"):
 
 
 def _ensure_playwright():
+    """Playwright Chromium 런타임 준비 확인"""
     global _PLAYWRIGHT_READY
     if _PLAYWRIGHT_READY:
         return True
     try:
-        import playwright
+        import playwright  # noqa: F401
         _PLAYWRIGHT_READY = True
         return True
     except ImportError:
@@ -136,6 +171,9 @@ def _ensure_playwright():
             return False
 
 
+# =============================================================================
+# 1. 캔들 데이터 수집 및 리샘플링 유틸리티
+# =============================================================================
 def fetch_exact_bybit_klines(symbol, interval="60", limit=150, min_rows=10):
     if api_mod is not None and hasattr(api_mod, "fetch_klines"):
         for attempt in range(2):
@@ -178,7 +216,7 @@ def _resample_4h_to_12h(df_4h):
 
 
 def _load_signal_chart_df(symbol, is_long):
-    """포착 차트(정적 PNG / 포착 영상 공용) 캔들 로더 (120봉 + MA5/9/20)"""
+    """포착 차트(정적 PNG / 포착 영상 공용) 120봉 + MA5/9/20 로더"""
     actual_tf = "720" if is_long else "60"
     df = pd.DataFrame()
     if is_long:
@@ -212,6 +250,9 @@ def _load_signal_chart_df(symbol, is_long):
     return df.iloc[-120:].reset_index(drop=True), actual_tf
 
 
+# =============================================================================
+# 2. 텔레그램 브리핑 · 36종 한/일/영 훅 · X / Rumble 포스팅 양식 빌더
+# =============================================================================
 def _build_supply_overlay_line(res):
     parts = []
     mc_m = to_float(res.get("market_cap_m"), 0.0)
@@ -323,7 +364,6 @@ def build_x_hook_triplet(res):
     r_text = " ".join(str(x) for x in (res.get("reasons") or []))
     title_str = str(res.get("track_title", ""))
 
-    # 1) 장기 포지션 (Track D1 ~ D6)
     if track_type == "TRACK_D" or res.get("is_long_term"):
         sub_s = str(res.get("sub_strategy", "")).upper()
         if "D6" in sub_s or "스프링" in sub_s:
@@ -392,7 +432,6 @@ def build_x_hook_triplet(res):
              "higher-timeframe base maturity with fresh smart-money inflows"),
         ], symbol)
 
-    # 2) 스탑헌팅 후 재진입
     if "재진입" in title_str or "재탈환" in r_text:
         return _pick_triplet([
             ("개미털기 바닥 확인 후 거래량 실리며 V자 반등 시도중",
@@ -406,7 +445,6 @@ def build_x_hook_triplet(res):
              "lower-wick liquidity flush with renewed buying momentum"),
         ], symbol)
 
-    # 3) 수급심층 특화 훅
     oi_mc_pct = to_float(res.get("oi_mc_pct"), 0.0)
     top_ls = to_float(res.get("top_ls"), 0.0)
     retail_ls = to_float(res.get("retail_ls"), 0.0)
@@ -430,7 +468,6 @@ def build_x_hook_triplet(res):
              "loaded futures open interest igniting with buy-side volume"),
         ], symbol)
 
-    # 4) 단기·스윙 트랙별 맞춤 훅
     if track_type == "TRACK_H":
         return _pick_triplet([
             ("최근 급등 대장주 Top 5 발사 직전 DNA 패턴과 일치하는 초입 포착",
@@ -538,7 +575,7 @@ def build_x_hook_line(res):
 
 
 def build_x_post_message(res):
-    """[X 포스팅 양식] 포착근거 제외 · 최하단 면책 문구 포함 (기존 X 자동 입력 버튼용)"""
+    """[X 포스팅 양식] 포착근거 제외 · 최하단 면책 문구 포함 (X 자동 입력 버튼용)"""
     base = res.get("base_coin") or res.get("base") or ""
     symbol = res.get("symbol", "")
     is_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
@@ -574,7 +611,7 @@ def build_x_post_message(res):
 
 
 def build_rumble_signal_post_message(res):
-    """[럼블(Rumble) 포착 업로드용 1탭 복사 양식 — Title + Description(해시태그 본문 통합)]"""
+    """[럼블(Rumble) 포착 업로드용 1탭 복사 양식 — Title + Description(해시태그 통합)]"""
     base = str(res.get("base_coin") or res.get("base") or str(res.get("symbol", "")).replace("USDT", "")).upper()
     symbol = str(res.get("symbol", "")).upper()
     is_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
@@ -589,11 +626,11 @@ def build_rumble_signal_post_message(res):
 
     long_prefix = "【Long-Term Position】Expected Holding: 1+ Month\n" if is_long else ""
     title_prefix = "[Long-Term] " if is_long else ""
-    rumble_title = f"{title_prefix}${base} ({symbol}) Bullish Scanner Alert | TP3 +{p3:g}% Setup"
-    hashtags_en = f"#{base} #Crypto #Altcoin #CryptoSignals #Trading #Bybit"
+    rumble_title = f"{title_prefix}${base} ({symbol}) {BRAND_FULL} Alert | TP3 +{p3:g}% Setup"
+    hashtags_en = f"#{base} #Crypto #Altcoin #CryptoSignals #Trading #Bybit #BCS"
     rumble_desc = (
         f"{long_prefix}"
-        "🔺️Spotted on the Bullish Coin Scanner😎\n"
+        f"🔺️Spotted on the {BRAND_FULL} ({BRAND_NAME})😎\n"
         f"${base} ({symbol})\n"
         f"Entry Zone: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT\n"
         f"SL: {fmt_price(sl_p)} (-{sl_pct}%)\n"
@@ -615,7 +652,7 @@ def build_rumble_signal_post_message(res):
 
 
 def build_rumble_profit_post_message(vp):
-    """[럼블(Rumble) 익절 리플레이 업로드용 1탭 복사 양식 — Title + Description(해시태그 본문 통합)]"""
+    """[럼블(Rumble) 익절 리플레이 업로드용 1탭 복사 양식 — Title + Description(해시태그 통합)]"""
     base = str(vp.get("base_coin") or str(vp.get("symbol", "")).replace("USDT", "")).upper()
     symbol = str(vp.get("symbol", "")).upper()
     is_long = bool(vp.get("is_long_term") or vp.get("track_type") == "TRACK_D")
@@ -627,11 +664,11 @@ def build_rumble_profit_post_message(vp):
 
     long_prefix = "【Long-Term Position】\n" if is_long else ""
     title_prefix = "[Long-Term] " if is_long else ""
-    rumble_title = f"{title_prefix}${base} ({symbol}) +{tot_pct:.2f}% Profit Replay | Bullish Coin Scanner"
-    hashtags_en = f"#{base} #Crypto #CryptoProfit #Altcoin #TradingReplay #Bybit"
+    rumble_title = f"{title_prefix}${base} ({symbol}) +{tot_pct:.2f}% Profit Replay | {BRAND_FULL}"
+    hashtags_en = f"#{base} #Crypto #CryptoProfit #Altcoin #TradingReplay #Bybit #BCS"
     rumble_desc = (
         f"{long_prefix}"
-        "🎯 Bullish Coin Scanner Profit Replay 😎\n"
+        f"🎯 {BRAND_FULL} ({BRAND_NAME}) Profit Replay 😎\n"
         f"${base} ({symbol})\n"
         f"Entry Price: {fmt_price(entry_p)} USDT\n"
         f"Exit Price: {fmt_price(exit_p)} USDT\n"
@@ -657,137 +694,49 @@ def build_x_intent_reply_markup(x_post_text, button_label="🚀 X(트위터) 앱
     return {"inline_keyboard": [[{"text": button_label, "url": intent_url}]]}
 
 
-def _probe_audio_duration_sec(audio_path, default_sec=3.0):
-    if not audio_path or not os.path.exists(audio_path):
-        return default_sec
-    if shutil.which("ffprobe"):
-        try:
-            r = subprocess.run(
-                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_path],
-                capture_output=True, text=True, timeout=10,
-            )
-            if r.returncode == 0 and r.stdout.strip():
-                d = to_float(r.stdout.strip(), 0.0)
-                if d > 0.1:
-                    return d
-        except Exception:
-            pass
-    return default_sec
-
-
-def _synth_voice_segment(text, out_mp3, voice=JP_TTS_VOICE, rate=JP_TTS_RATE, gtts_lang="ja"):
-    """Edge Neural TTS (1.1배속) 전용 스레드 실행 + gTTS atempo=1.1 자동 폴백"""
-    err_box = []
-
-    def _run_edge():
-        loop = asyncio.new_event_loop()
-        try:
-            asyncio.set_event_loop(loop)
-            import edge_tts
-
-            async def _go():
-                comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-                await comm.save(out_mp3)
-
-            loop.run_until_complete(_go())
-        except Exception as e:
-            err_box.append(str(e))
-        finally:
-            try:
-                loop.close()
-            except Exception:
-                pass
-
-    th = threading.Thread(target=_run_edge, daemon=True)
-    th.start()
-    th.join(timeout=22.0)
-
-    if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 500:
-        return True, ""
-
-    try:
-        from gtts import gTTS
-        raw_mp3 = out_mp3 + ".raw.mp3"
-        gTTS(text=text, lang=gtts_lang).save(raw_mp3)
-        if os.path.exists(raw_mp3) and os.path.getsize(raw_mp3) > 300:
-            r = subprocess.run(
-                ["ffmpeg", "-y", "-loglevel", "error", "-i", raw_mp3, "-filter:a", "atempo=1.1", "-b:a", "192k", out_mp3],
-                capture_output=True, text=True, timeout=20,
-            )
-            try:
-                os.remove(raw_mp3)
-            except Exception:
-                pass
-            if r.returncode == 0 and os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 300:
-                return True, ""
-    except Exception as ge:
-        err_box.append(f"gTTS:{ge}")
-
-    return False, ("; ".join(err_box)[:160] or "TTS 생성 실패")
-
-
-def _encode_hd_mp4(img_pattern, out_mp4, in_fps, out_fps, segments=None, total_sec=20.0):
-    """X · Rumble 풀HD(1080x1440 · CRF15 · BT.709 · 48kHz 192k) 공용 인코더"""
-    v_filter_hd = f"scale={VIDEO_W}:{VIDEO_H}:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=3:3:0.35:3:3:0.0"
-    v_flags = [
-        "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1",
-        "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "15",
-        "-maxrate", "8000k", "-bufsize", "16000k",
-        "-r", str(out_fps), "-g", "60", "-keyint_min", "60", "-sc_threshold", "0",
-        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-        "-movflags", "+faststart",
-    ]
-    has_audio = bool(segments) and all(seg.get("audio_path") and os.path.exists(seg["audio_path"]) for seg in segments)
-    if has_audio:
-        audio_inputs, fc_parts, concat_labels, cursor = [], [f"[0:v]{v_filter_hd}[vout]"], [], 0.0
-        for idx, seg in enumerate(segments):
-            audio_inputs.extend(["-i", seg["audio_path"]])
-            gap = max(0.05, seg["audio_start"] - cursor)
-            fc_parts.append(f"aevalsrc=0:s=48000:c=stereo:d={gap:.3f}[g{idx}]")
-            fc_parts.append(f"[{idx + 1}:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.18[s{idx}]")
-            concat_labels.extend([f"[g{idx}]", f"[s{idx}]"])
-            cursor = seg["audio_start"] + seg["audio_dur"]
-        fc_parts.append(f"aevalsrc=0:s=48000:c=stereo:d={max(0.20, total_sec - cursor):.3f}[gend]")
-        concat_labels.append("[gend]")
-        fc_parts.append(f"{''.join(concat_labels)}concat=n={len(concat_labels)}:v=0:a=1[aout]")
-        cmd = [
-            "ffmpeg", "-y", "-loglevel", "error", "-framerate", str(in_fps), "-i", img_pattern,
-            *audio_inputs, "-filter_complex", ";".join(fc_parts),
-            "-map", "[vout]", "-map", "[aout]",
-            *v_flags, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", out_mp4,
-        ]
-    else:
-        cmd = [
-            "ffmpeg", "-y", "-loglevel", "error", "-framerate", str(in_fps), "-i", img_pattern,
-            "-vf", v_filter_hd, *v_flags, out_mp4,
-        ]
-
-    res_ff = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-    if res_ff.returncode != 0 or not os.path.exists(out_mp4):
-        return None, (res_ff.stderr or "ffmpeg error")[:180]
-    with open(out_mp4, "rb") as vf:
-        return vf.read(), ""
-
-
-def _unified_opening_spec(lang="kr_jp", step_str="1 / 4"):
+# =============================================================================
+# 3. 공통 자막 스펙 (B.C.S · 리텐션 예고 훅 · 엔딩 · 채널방문 · 진입근거 마지막)
+# =============================================================================
+def _unified_opening_spec(lang="kr_jp", step_str="1 / 5"):
     if lang == "en":
         return {
             "step": step_str, "tag": "INTRO",
-            "l1": "Hello, this is Danpyung 👋",
-            "l2": f"{WATERMARK_HANDLE} Bullish Coin Scanner Briefing",
+            "l1": f"Hello, this is {BRAND_NAME} 👋",
+            "l2": f"{WATERMARK_HANDLE} {BRAND_FULL} Briefing",
             "sub": "",
-            "tts_text": "Hello, this is Danpyung.",
+            "tts_text": "Hello, this is B C S.",
         }
     return {
         "step": step_str, "tag": "INTRO",
-        "l1": "안녕하세요, 단평입니다 👋",
-        "l2": f"X · {WATERMARK_HANDLE} 상승 코인 검색기 브리핑",
-        "sub": "こんにちは、ダンピョンです！仮想通貨スキャナーブリーフィング",
-        "tts_text": "こんにちは、ダンピョンです。",
+        "l1": f"안녕하세요, {BRAND_NAME}입니다 👋",
+        "l2": f"X · {WATERMARK_HANDLE} 불리쉬 코인 검색기 브리핑",
+        "sub": f"こんにちは、{BRAND_NAME}です！仮想通貨スキャナーブリーフィング",
+        "tts_text": "こんにちは、ビーシーエスです。",
     }
 
 
-def _unified_ending_spec(lang="kr_jp", step_str="4 / 4"):
+def _unified_hook_spec(base, is_profit=False, lang="kr_jp", step_str="2 / 5"):
+    """오프닝 직후 시청 지속시간(리텐션) 극대화 자막"""
+    if lang == "en":
+        l2_en = f"Watch the live ${base} profit replay unfold" if is_profit else f"Watch the live ${base} chart setup unfold"
+        return {
+            "step": step_str, "tag": "HOOK",
+            "l1": "Entry rationale is revealed at the end — stay tuned! 👀",
+            "l2": l2_en,
+            "sub": "",
+            "tts_text": "The entry rationale is revealed at the end of this video, so make sure to watch until the finish.",
+        }
+    l2_kr = f"${base} 실전 익절 리플레이 차트 전개 중!" if is_profit else f"${base} 실시간 차트 흐름을 먼저 확인해 보세요"
+    return {
+        "step": step_str, "tag": "HOOK",
+        "l1": "영상 끝에 진입 근거가 나오니 꼭 확인하세요 👀",
+        "l2": l2_kr,
+        "sub": "動画の最後にエントリー根拠が出ますので、必ずご確認ください！",
+        "tts_text": "動画の最後にエントリー根拠が出ますので、ぜひ最後までご確認ください。",
+    }
+
+
+def _unified_follow_spec(lang="kr_jp", step_str="4 / 5"):
     if lang == "en":
         return {
             "step": step_str, "tag": "FOLLOW",
@@ -805,8 +754,7 @@ def _unified_ending_spec(lang="kr_jp", step_str="4 / 4"):
     }
 
 
-def _rumble_en_channel_cta_spec(step_str="5 / 5"):
-    """럼블 영문 전용 영상(포착·익절) 맨 마지막 채널 방문 안내 자막 및 영어 음성"""
+def _rumble_en_channel_cta_spec(step_str="5 / 6"):
     return {
         "step": step_str, "tag": "CHANNEL",
         "l1": "Visit our channel to watch real-time chart videos!",
@@ -818,9 +766,9 @@ def _rumble_en_channel_cta_spec(step_str="5 / 5"):
 
 def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, lang="kr_jp"):
     """
-    포착 차트 영상 자막 + 음성 싱크
-    - kr_jp (X용 · 4단계): 1/4 오프닝 · 2/4 포착근거 · 3/4 TP예상 · 4/4 팔로우
-    - en (럼블 전용 · 5단계): 1/5 오프닝 · 2/5 포착근거 · 3/5 TP예상 · 4/5 팔로우 · 5/5 실시간 차트 영상 채널 방문 안내
+    [포착 차트 영상 나레이션 · AI 엔진 2초 오프닝 + 진입근거 맨 마지막 배치]
+    - kr_jp (X용 · 5단계): 1/5 오프닝 → 2/5 끝까지 확인 훅 → 3/5 TP예상 → 4/5 팔로우 → 5/5 진입근거(마지막)
+    - en (럼블 · 6단계): 1/6 오프닝 → 2/6 끝까지 확인 훅 → 3/6 TP예상 → 4/6 팔로우 → 5/6 채널방문 → 6/6 진입근거(마지막)
     """
     base = str(res.get("base_coin") or res.get("base") or str(res.get("symbol", "")).replace("USDT", "")).upper()
     hook_ko = str(res.get("x_hook_ko") or "").strip()
@@ -838,81 +786,89 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
     if lang == "en":
         voice, rate, gtts_lang = EN_TTS_VOICE, EN_TTS_RATE, "en"
         raw_specs = [
-            _unified_opening_spec("en", step_str="1 / 5"),
+            _unified_opening_spec("en", step_str="1 / 6"),
+            _unified_hook_spec(base, is_profit=False, lang="en", step_str="2 / 6"),
             {
-                "step": "2 / 5", "tag": "SIGNAL",
-                "l1": f'${base} spotted on "{hook_en}"',
-                "l2": "High-potential entry setup zone to watch",
-                "sub": "",
-                "tts_text": f"{base} is a setup worth watching, based on {hook_en}.",
-            },
-            {
-                "step": "3 / 5", "tag": "TARGETS",
-                "l1": f'TP1 "${t1_s}" , TP2 "${t2_s}" , TP3 "${t3_s}"',
-                "l2": f"Projected Targets (+{p1:g}% / +{p2:g}% / +{p3:g}%)",
+                "step": "3 / 6", "tag": "TARGETS",
+                "l1": f'TP1 "${t1_s}" · TP2 "${t2_s}"',
+                "l2": f'TP3 "${t3_s}" Projected (+{p1:g}% / +{p2:g}% / +{p3:g}%)',
                 "sub": "",
                 "tts_text": f"Projected targets are TP1 at {t1_num} dollars, TP2 at {t2_num} dollars, and TP3 at {t3_num} dollars.",
             },
-            _unified_ending_spec("en", step_str="4 / 5"),
-            _rumble_en_channel_cta_spec(step_str="5 / 5"),
+            _unified_follow_spec("en", step_str="4 / 6"),
+            _rumble_en_channel_cta_spec(step_str="5 / 6"),
+            {
+                "step": "6 / 6", "tag": "REASON",
+                "l1": f'${base} spotted on "{hook_en}"',
+                "l2": "High-potential entry setup zone to watch 🎯",
+                "sub": "",
+                "tts_text": f"Here is the entry rationale. {base} is a setup worth watching, based on {hook_en}.",
+            },
         ]
     else:
         voice, rate, gtts_lang = JP_TTS_VOICE, JP_TTS_RATE, "ja"
         raw_specs = [
-            _unified_opening_spec("kr_jp", step_str="1 / 4"),
+            _unified_opening_spec("kr_jp", step_str="1 / 5"),
+            _unified_hook_spec(base, is_profit=False, lang="kr_jp", step_str="2 / 5"),
             {
-                "step": "2 / 4", "tag": "SIGNAL",
-                "l1": f'${base} 종목은 "{hook_ko}" 근거로',
-                "l2": "진입해볼만한 자리입니다",
-                "sub": f"{base}：{hook_jp}（エントリー注目ポイント）",
-                "tts_text": f"{base}は、{hook_jp}の根拠で、エントリーを狙えるポイントです。",
-            },
-            {
-                "step": "3 / 4", "tag": "TARGETS",
-                "l1": f'TP1 "${t1_s}" , TP2 "${t2_s}" , TP3 "${t3_s}"',
-                "l2": f"예상하고 있습니다! (+{p1:g}% / +{p2:g}% / +{p3:g}%)",
+                "step": "3 / 5", "tag": "TARGETS",
+                "l1": f'TP1 "${t1_s}" · TP2 "${t2_s}"',
+                "l2": f'TP3 "${t3_s}" 예상 (+{p1:g}% / +{p2:g}% / +{p3:g}%)',
                 "sub": f"目標予想：TP1 ${t1_s} · TP2 ${t2_s} · TP3 ${t3_s}",
                 "tts_text": f"TP1、{t1_num}ドル。TP2、{t2_num}ドル。TP3、{t3_num}ドルを予想しています。",
             },
-            _unified_ending_spec("kr_jp", step_str="4 / 4"),
+            _unified_follow_spec("kr_jp", step_str="4 / 5"),
+            {
+                "step": "5 / 5", "tag": "REASON",
+                "l1": f'${base} 종목은 "{hook_ko}"',
+                "l2": "근거로 진입해볼만한 자리입니다 🎯",
+                "sub": f"【エントリー根拠】{base}：{hook_jp}",
+                "tts_text": f"エントリー根拠です。{base}は、{hook_jp}の根拠で、エントリーを狙えるポイントです。",
+            },
         ]
 
     durs, paths = [], []
     tts_ok, tts_err = True, ""
     for idx, sp in enumerate(raw_specs):
         mp3_p = os.path.join(tmpdir, f"sig_tts_{lang}_{idx}.mp3")
-        ok, err = _synth_voice_segment(sp["tts_text"], mp3_p, voice=voice, rate=rate, gtts_lang=gtts_lang)
+        ok, err = synth_voice_segment(sp["tts_text"], mp3_p, voice=voice, rate=rate, gtts_lang=gtts_lang)
         if not ok:
             tts_ok, tts_err = False, err
             break
-        durs.append(_probe_audio_duration_sec(mp3_p, default_sec=3.5))
+        durs.append(probe_audio_duration_sec(mp3_p, default_sec=3.5))
         paths.append(mp3_p)
 
     if not tts_ok or len(durs) != len(raw_specs):
-        durs = [2.0, 5.8, 6.2, 2.8, 3.0] if lang == "en" else [2.0, 5.8, 6.2, 2.8]
+        durs = [2.0, 3.8, 5.4, 2.6, 2.8, 4.8] if lang == "en" else [2.0, 3.8, 5.4, 2.6, 4.8]
         paths = [""] * len(raw_specs)
 
-    s0 = 0.25
+    # 타임라인: 0~1s 썸네일 | 1~3s AI 엔진 2초 | 3~4s 블러 전환 + 차트 즉시 시작
+    candle_start_sec = 3.0
+    s0 = 0.35
     e0 = s0 + durs[0]
-    s1 = max(e0 + 0.45, 2.20)
+
+    s1 = max(e0 + 0.35, 3.05)
     e1 = s1 + durs[1]
-    arrow_start_sec = max(e1 + 0.45, 8.20)
+
+    arrow_start_sec = max(e1 + 0.45, 9.20)
     s2 = arrow_start_sec
     e2 = s2 + durs[2]
-    arrow_end_sec = max(e2 + 0.25, arrow_start_sec + 6.00)
-    s3 = max(e2 + 0.45, arrow_end_sec - 0.15)
+    arrow_end_sec = max(e2 + 0.25, arrow_start_sec + 5.20)
+
+    s3 = max(e2 + 0.45, arrow_end_sec - 0.10)
     e3 = s3 + durs[3]
 
     starts = [s0, s1, s2, s3]
     ends = [e0, e1, e2, e3]
-    if len(raw_specs) >= 5:
-        s4 = e3 + 0.50
-        e4 = s4 + durs[4]
-        starts.append(s4)
-        ends.append(e4)
-        final_total_sec = max(21.0, e4 + 0.85)
-    else:
-        final_total_sec = max(18.0, e3 + 0.85)
+    cursor = e3
+    for i in range(4, len(raw_specs)):
+        si = cursor + 0.45
+        ei = si + durs[i]
+        starts.append(si)
+        ends.append(ei)
+        cursor = ei
+
+    final_total_sec = min(MAX_VIDEO_SEC, max(22.0, cursor + 1.00))
 
     segments = []
     for i, sp in enumerate(raw_specs):
@@ -927,19 +883,173 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
 
     return {
         "segments": segments,
+        "candle_start_sec": round(candle_start_sec, 3),
         "arrow_start_sec": round(arrow_start_sec, 3),
         "arrow_end_sec": round(arrow_end_sec, 3),
+        "reason_start_sec": round(starts[-1], 3),
         "total_sec": round(final_total_sec, 3),
         "tts_ok": tts_ok,
         "tts_err": tts_err,
     }
 
 
+def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, created_at, tmpdir, lang="kr_jp"):
+    """
+    [익절 리플레이 영상 나레이션 · AI 엔진 2초 오프닝 + 진입근거 맨 마지막 배치 (최대 45초 대응)]
+    - kr_jp (X용 · 6단계): 1/6 오프닝 → 2/6 끝까지 확인 훅 → 3/6 수익마감 → 4/6 후원 → 5/6 팔로우 → 6/6 포착근거(마지막)
+    - en (럼블 · 7단계): 1/7 오프닝 → 2/7 끝까지 확인 훅 → 3/7 수익마감 → 4/7 TIP후원 → 5/7 팔로우 → 6/7 채널방문 → 7/7 포착근거(마지막)
+    """
+    base = str(close_info.get("base_coin") or str(close_info.get("symbol", "")).replace("USDT", "")).upper()
+    hook_ko = str(close_info.get("x_hook_ko") or "").strip()
+    hook_jp = str(close_info.get("x_hook_jp") or "").strip()
+    hook_en = str(close_info.get("x_hook_en") or "").strip()
+    if not hook_ko or not hook_jp or not hook_en:
+        t_ko, t_jp, t_en = build_x_hook_triplet(close_info)
+        hook_ko = hook_ko or t_ko
+        hook_jp = hook_jp or t_jp
+        hook_en = hook_en or t_en
+
+    entry_str = fmt_price(entry_p)
+    entry_num = entry_str.replace(",", "")
+    pct_str = f"{total_realized_pct:.2f}"
+    pct_spoken = f"{total_realized_pct:.1f}"
+
+    if lang == "en":
+        voice, rate, gtts_lang = EN_TTS_VOICE, EN_TTS_RATE, "en"
+        dt_utc = datetime.fromtimestamp(created_at, tz=timezone.utc)
+        date_en = dt_utc.strftime("%b %d")
+        date_en_spoken = dt_utc.strftime("%B %d")
+        raw_specs = [
+            _unified_opening_spec("en", step_str="1 / 7"),
+            _unified_hook_spec(base, is_profit=True, lang="en", step_str="2 / 7"),
+            {
+                "step": "3 / 7", "tag": "PROFIT",
+                "l1": f"Entry ${entry_str} · Final Return +{pct_str}%",
+                "l2": "Position closed in profit ❤️",
+                "sub": "",
+                "tts_text": f"Entry price {entry_num} dollars. Closed with a final return of plus {pct_spoken} percent.",
+            },
+            {
+                "step": "4 / 7", "tag": "SUPPORT",
+                "l1": "If this helped you take profit, a coffee or server tip",
+                "l2": "via TIP (Rumble Wallet) at the bottom right is a huge help ☕",
+                "sub": "",
+                "tts_text": "If this helped you take profit, supporting server costs or a cup of coffee using the TIP button with Rumble Wallet at the bottom right would be a huge help.",
+            },
+            _unified_follow_spec("en", step_str="5 / 7"),
+            _rumble_en_channel_cta_spec(step_str="6 / 7"),
+            {
+                "step": "7 / 7", "tag": "REASON",
+                "l1": f'{date_en}, spotted on "{hook_en}"',
+                "l2": f"${base} triggered on the {BRAND_NAME} scanner 🎯",
+                "sub": "",
+                "tts_text": f"Here is the entry rationale. On {date_en_spoken}, {base} was spotted on the scanner based on {hook_en}.",
+            },
+        ]
+    else:
+        voice, rate, gtts_lang = JP_TTS_VOICE, JP_TTS_RATE, "ja"
+        dt_kst = datetime.fromtimestamp(created_at, tz=KST)
+        date_ko, date_jp = f"{dt_kst.month}월 {dt_kst.day}일", f"{dt_kst.month}月{dt_kst.day}日"
+        raw_specs = [
+            _unified_opening_spec("kr_jp", step_str="1 / 6"),
+            _unified_hook_spec(base, is_profit=True, lang="kr_jp", step_str="2 / 6"),
+            {
+                "step": "3 / 6", "tag": "PROFIT",
+                "l1": f"진입가 {entry_str} 달러 · 최종 수익 +{pct_str}%",
+                "l2": "마감되었습니다 ❤️",
+                "sub": f"エントリー ${entry_str} · 最終収益率 +{pct_str}% で決済されました ❤️",
+                "tts_text": f"エントリー価格、{entry_num}ドル。最終収益率、プラス{pct_spoken}パーセントで決済されました。",
+            },
+            {
+                "step": "4 / 6", "tag": "SUPPORT",
+                "l1": "수익실현의 도움이 되셨다면, 프로필 링크(Rumble)에서",
+                "l2": "서버비·커피 한 잔 후원해주시면 큰 힘이 됩니다 ☕",
+                "sub": "利益確定のお役に立てましたら、プロフィールのRumbleリンクからご支援いただけると励みになります ☕",
+                "tts_text": "利益確定のお役に立てましたら、プロフィールのランブルリンクから、サーバー代やコーヒー一杯のご支援をいただけると、大きな励みになります。",
+            },
+            _unified_follow_spec("kr_jp", step_str="5 / 6"),
+            {
+                "step": "6 / 6", "tag": "REASON",
+                "l1": f'{date_ko}, "{hook_ko}" 근거로',
+                "l2": f"${base} 종목이 검색기에 포착되었습니다 🎯",
+                "sub": f"【エントリー根拠】{date_jp}、「{hook_jp}」で{base}を捕捉",
+                "tts_text": f"エントリー根拠です。{date_jp}、「{hook_jp}」の根拠で、{base}がスキャナーに捕捉されました。",
+            },
+        ]
+
+    durs, paths = [], []
+    tts_ok, tts_err = True, ""
+    for idx, sp in enumerate(raw_specs):
+        mp3_p = os.path.join(tmpdir, f"tts_seg_{lang}_{idx}.mp3")
+        ok, err = synth_voice_segment(sp["tts_text"], mp3_p, voice=voice, rate=rate, gtts_lang=gtts_lang)
+        if not ok:
+            tts_ok, tts_err = False, err
+            break
+        durs.append(probe_audio_duration_sec(mp3_p, default_sec=3.5))
+        paths.append(mp3_p)
+
+    if not tts_ok or len(durs) != len(raw_specs):
+        return None, 32.0, False, tts_err
+
+    # 타임라인: 0~1s 썸네일 | 1~3s AI 엔진 2초 | 3~4s 블러 전환 & 차트 즉시 시작
+    play_start_sec = 3.0
+    s0 = 0.35
+    e0 = s0 + durs[0]
+
+    s1 = max(e0 + 0.35, 3.05)
+    e1 = s1 + durs[1]
+
+    s2 = max(e1 + 1.10, 12.20)
+    e2 = s2 + durs[2]
+
+    play_end_sec = max(17.50, e2 + 0.70)
+
+    s3 = max(e2 + 0.55, play_end_sec - 0.50)
+    e3 = s3 + durs[3]
+
+    starts = [s0, s1, s2, s3]
+    ends = [e0, e1, e2, e3]
+    cursor = e3
+    for i in range(4, len(raw_specs)):
+        si = cursor + 0.50
+        ei = si + durs[i]
+        starts.append(si)
+        ends.append(ei)
+        cursor = ei
+
+    final_total_sec = min(MAX_VIDEO_SEC, max(30.0, cursor + 1.00))
+
+    segments = []
+    for i, sp in enumerate(raw_specs):
+        segments.append({
+            "step": sp["step"], "tag": sp["tag"],
+            "l1": sp["l1"], "l2": sp["l2"], "sub": sp["sub"],
+            "audio_path": paths[i], "audio_start": round(starts[i], 3),
+            "audio_dur": round(durs[i], 3), "audio_end": round(ends[i], 3),
+            "sub_start": round(0.0 if i == 0 else starts[i] - 0.14, 3),
+            "sub_end": round(final_total_sec if i == len(raw_specs) - 1 else starts[i + 1] - 0.14, 3),
+        })
+
+    return {
+        "segments": segments,
+        "play_start_sec": round(play_start_sec, 3),
+        "play_end_sec": round(play_end_sec, 3),
+        "reason_start_sec": round(starts[-1], 3),
+        "total_sec": round(final_total_sec, 3),
+    }, final_total_sec, True, ""
+
+
+# =============================================================================
+# 4. 실전 <포착알림차트영상> 엔진 (3D 황소+콧김 · AI 엔진 2초 · 15fps 풀HD)
+# =============================================================================
 def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     """
-    [<포착알림차트영상> 풀HD 세로형 1080x1440 엔진]
-    - lang="kr_jp": X용 (4단계 한/일 자막 · 일본어 음성)
-    - lang="en": 럼블 전용 (5단계 100% 영문 차트·자막·음성 · 마지막 채널 방문 안내 포함)
+    [B.C.S 실전 포착 알림 차트 영상 엔진 v14]
+    - 0~1s: ENTRY → TP1/2/3 완성 썸네일 보존
+    - 1~3s: AI 신경망 엔진(2초 · 3D 얼굴 황소+콧김 · 포착 실측 수치 10종 무작위 점화)
+    - 3~4s: 엔진 블러 페이드아웃되며 캔들 차트 즉시 전개 (레이더 제외)
+    - 자막: 오프닝 → '영상 끝에 진입 근거가 나오니 꼭 확인하세요' → TP목표 → 팔로우 → 진입근거(마지막)
+    - lang="kr_jp": X용 (한/일 자막 · 일본어 음성) | lang="en": Rumble용 (100% 영문 · 영어 음성)
     """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
@@ -1009,7 +1119,7 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
         last_ts_sec = ts_sec
         o_v, h_v, l_v, c_v, v_v = to_float(row["open"]), to_float(row["high"]), to_float(row["low"]), to_float(row["close"]), to_float(row["volume"])
         candles_js.append({"time": ts_sec, "open": _fwd(o_v), "high": _fwd(h_v), "low": _fwd(l_v), "close": _fwd(c_v)})
-        vol_js.append({"time": ts_sec, "value": v_v, "color": "rgba(38, 166, 154, 0.38)" if c_v >= o_v else "rgba(239, 83, 80, 0.38)"})
+        vol_js.append({"time": ts_sec, "value": v_v, "color": "rgba(38,166,154,0.38)" if c_v >= o_v else "rgba(239,83,80,0.38)"})
         ma5_js.append({"time": ts_sec, "value": _fwd(row["ma5"])} if pd.notna(row.get("ma5")) else None)
         ma9_js.append({"time": ts_sec, "value": _fwd(row["ma9"])} if pd.notna(row.get("ma9")) else None)
         ma20_js.append({"time": ts_sec, "value": _fwd(row["ma20"])} if pd.notna(row.get("ma20")) else None)
@@ -1017,7 +1127,7 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
 
     ws_tail = [{"time": candles_js[-1]["time"] + (i * step_sec)} for i in range(1, 31)]
     entry_idx = len(candles_js) - 1
-    replay_start_idx = max(12, int(len(candles_js) * 0.25))
+    replay_start_idx = max(12, int(len(candles_js) * 0.28))
 
     high_idx = int(df["high"].astype(float).idxmax())
     low_idx = int(df["low"].astype(float).idxmin())
@@ -1050,85 +1160,131 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     }.get(track_type, track_type)
 
     decimals = 6 if price < 0.01 else (5 if price < 1 else (4 if price < 10 else (3 if price < 1000 else 2)))
-    min_move = 10 ** (-decimals)
-    lw_script_tags = _get_lw_charts_script_tags()
+    ai_nodes = build_coin_real_agent_nodes(res, is_profit=False, tp3_pct=p3, sl_pct=sl_pct)
 
-    ui_badge = "🎙️ DANPYUNG SIGNAL BRIEFING · EN" if is_en else "🎙️ 단평 포착 브리핑 · KR / JP"
+    ui_badge = f"🎙️ {BRAND_NAME} SIGNAL BRIEFING · EN" if is_en else f"🎙️ {BRAND_NAME} 포착 브리핑 · KR / JP"
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
-    ui_init_step = "1 / 5" if is_en else "1 / 4"
+    ui_init_step = "1 / 6" if is_en else "1 / 5"
     ui_phases = {
         "thumb": "🎯 ENTRY → TP1 · TP2 · TP3 Scenario" if is_en else "🎯 ENTRY → TP1 · TP2 · TP3 예상 시나리오",
-        "scan": "📈 Scanning Bullish Setup..." if is_en else "📈 실시간 포착 차트 스캔 중...",
-        "entry": "🟢 ENTRY Trigger Reached!" if is_en else "🟢 포착 진입 타점(ENTRY) 도달!",
+        "scan": "📈 Bullish Setup Chart Unfolding..." if is_en else "📈 불리쉬 타점 실시간 차트 전개 중...",
+        "entry": "🟢 ENTRY Trigger Locked!" if is_en else "🟢 포착 진입 타점(ENTRY) 도달!",
         "tp1": f"🎯 Target 1 · TP1 (+{p1:g}%)" if is_en else f"🎯 1차 예상 목표가 TP1 (+{p1:g}%)",
         "tp2": f"🚀 Target 2 · TP2 (+{p2:g}%)" if is_en else f"🚀 2차 예상 목표가 TP2 (+{p2:g}%)",
         "tp3": f"🏆 Final Target · TP3 (+{p3:g}%)" if is_en else f"🏆 최종 예상 목표가 TP3 (+{p3:g}%)",
-        "outro": f"🔔 Follow + Visit Channel · {WATERMARK_HANDLE}" if is_en else f"🔔 팔로우 + 알림설정 · {WATERMARK_HANDLE}",
+        "reason": f"🔍 Entry Rationale Revealed! · {WATERMARK_HANDLE}" if is_en else f"🔍 포착 진입 근거 공개! · {WATERMARK_HANDLE}",
+        "outro": f"🔔 Follow + Notifications · {WATERMARK_HANDLE}" if is_en else f"🔔 팔로우 + 알림설정 · {WATERMARK_HANDLE}",
     }
 
-    in_fps, out_fps = 10, 30
     js_errors = []
-
     try:
         from playwright.sync_api import sync_playwright
         with tempfile.TemporaryDirectory() as tmpdir:
+            sfx = generate_sfx_pack(tmpdir)
             plan = _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, lang=lang)
-            segments, total_sec = plan["segments"], plan["total_sec"]
-            arrow_start_sec, arrow_end_sec, tts_ok = plan["arrow_start_sec"], plan["arrow_end_sec"], plan["tts_ok"]
+            segments = plan["segments"]
+            total_sec = plan["total_sec"]
+            candle_start_sec = plan["candle_start_sec"]
+            arrow_start_sec = plan["arrow_start_sec"]
+            arrow_end_sec = plan["arrow_end_sec"]
+            reason_start_sec = plan["reason_start_sec"]
+            tts_ok = plan["tts_ok"]
 
-            total_frames = max(180, int(round(total_sec * in_fps)))
-            thumb_end_f = 12
-            candle_start_f = thumb_end_f
-            candle_end_f = max(candle_start_f + 40, int(round(arrow_start_sec * in_fps)))
-            arrow_start_f = candle_end_f
-            arrow_end_f = min(total_frames - 8, max(arrow_start_f + 45, int(round(arrow_end_sec * in_fps))))
+            total_frames = max(240, int(round(total_sec * IN_FPS)))
+            tts_tracks = [(seg["audio_path"], seg["audio_start"], 1.22) for seg in segments if seg.get("audio_path")] if tts_ok else []
+            tp_span = max(0.5, arrow_end_sec - arrow_start_sec)
+            sfx_tracks = [
+                (sfx["whoosh"], 1.00, 0.28),
+                (sfx["tick"], 1.45, 0.22),
+                (sfx["tick"], 2.05, 0.20),
+                (sfx["lock"], 2.45, 0.32),
+                (sfx["tp1"], arrow_start_sec + tp_span * 0.28, 0.28),
+                (sfx["tp2"], arrow_start_sec + tp_span * 0.62, 0.28),
+                (sfx["tp3"], arrow_start_sec + tp_span * 0.94, 0.34),
+                (sfx["lock"], reason_start_sec, 0.24),
+            ]
 
-            sub_meta_js = [{"step": s["step"], "tag": s["tag"], "l1": s["l1"], "l2": s["l2"], "sub": s["sub"]} for s in segments]
+            sub_meta_js = [
+                {
+                    "step": s["step"], "tag": s["tag"], "l1": s["l1"], "l2": s["l2"], "sub": s["sub"],
+                    "a0": s["audio_start"], "a1": s["audio_end"], "s0": s["sub_start"], "s1": s["sub_end"],
+                }
+                for s in segments
+            ]
+
+            cfg_obj = {
+                "candles": candles_js, "vols": vol_js, "ma5": ma5_js, "ma9": ma9_js, "ma20": ma20_js,
+                "tAll": time_strs, "wsTail": ws_tail, "fibLevels": fib_levels_js,
+                "fibStart": fib_start_time, "fibEnd": fib_end_time,
+                "entryIdx": entry_idx, "startIdx": replay_start_idx,
+                "lowPiv": low_piv, "highPiv": high_piv, "upComp": up_comp, "downComp": down_comp, "decimals": decimals,
+                "yBot": y_bot_bound, "yTop": y_top_bound,
+                "entryY": _fwd(price), "tp1Y": _fwd(tp1_p), "tp2Y": _fwd(tp2_p), "tp3Y": _fwd(tp3_p), "slY": _fwd(sl_p),
+                "p1": p1, "p2": p2, "p3": p3, "slPct": sl_pct,
+                "inFps": IN_FPS, "totalFrames": total_frames,
+                "candleStart": candle_start_sec, "arrowStart": arrow_start_sec, "arrowEnd": arrow_end_sec,
+                "segs": sub_meta_js, "uiP": ui_phases, "aiNodes": ai_nodes,
+            }
+
+            intro_html = build_ai_intro_html(
+                f"${base}USDT.P",
+                f"SIGNAL LOCK-ON · {score} PTS",
+                is_profit=False,
+                footer_stat=f"⚡ CAPTURE PRICE ${fmt_price(price)} · SL -{sl_pct}% · TP3 +{p3:g}% · 10 AGENTS VERIFIED",
+            )
+            wave_bars = "".join('<div class="wbar"></div>' for _ in range(14))
             sub_jp_display = "none" if is_en else "block"
 
-            html_content = f"""<!DOCTYPE html><html><head><meta charset="utf-8">{lw_script_tags}
+            html_tpl = """<!DOCTYPE html><html><head><meta charset="utf-8">__LW_JS__
 <style>
-*{{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}}
-body{{background:#131722;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Segoe UI',-apple-system,Roboto,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}}
-.tv-wrap{{width:960px;height:1280px;background:#131722;display:flex;flex-direction:column}}
-.tv-topbar{{height:112px;background:#181c27;border-bottom:1px solid #2a2e39;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}}
-.tb-row{{display:flex;align-items:center;justify-content:space-between}}
-.tv-left,.tv-right{{display:flex;align-items:center;gap:10px}}
-.tv-symbol{{font-size:26px;font-weight:900;color:#fff;letter-spacing:0.2px}}
-.tv-tf-badge{{background:#2a2e39;color:#e0e3eb;font-size:13.5px;font-weight:800;padding:4px 10px;border-radius:5px}}
-.tv-score-pill{{background:#2962ff;color:#fff;font-size:13px;font-weight:800;padding:5px 12px;border-radius:6px}}
-.tv-handle-pill{{background:rgba(255,255,255,0.08);border:1px solid #3d4354;color:#f0f3fa;font-size:13.5px;font-weight:800;padding:5px 11px;border-radius:6px}}
-.tv-ohlc{{display:flex;gap:12px;font-size:14px;font-weight:700;color:#9598a1}}
-.tv-val-up{{color:#26a69a}}.tv-val-dn{{color:#ef5350}}
-#chart-box{{position:relative;width:960px;height:836px;overflow:hidden}}
-.tv-ma-legend{{position:absolute;top:12px;left:14px;z-index:20;display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;font-weight:700;background:rgba(19,23,34,0.88);padding:6px 12px;border-radius:6px;border:1px solid #2a2e39}}
-#fib-overlay{{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}}
-.fib-band{{position:absolute;pointer-events:none}}
-.fib-lbl{{position:absolute;font-size:11px;font-weight:700;line-height:1;padding:2px 6px;border-radius:3px;background:rgba(19,23,34,0.86);border:1px solid rgba(255,255,255,0.10);white-space:nowrap}}
-#arrow-overlay{{position:absolute;inset:0;pointer-events:none;z-index:26;opacity:0}}
-#tp-svg{{position:absolute;inset:0;width:960px;height:836px;overflow:visible}}
-.tp-tag{{position:absolute;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;color:#0b111e;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,0.55);opacity:0;transform:translate(-50%,-100%)}}
-.tp-tag-1{{background:#4cc9f0;border:1.5px solid #fff}}.tp-tag-2{{background:#06d6a0;border:1.5px solid #fff}}.tp-tag-3{{background:#ffd166;border:1.5px solid #fff;font-size:15px}}
-.phase-pill{{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:28;background:rgba(15,20,34,0.90);border:1.8px solid #4cc9f0;color:#eef6ff;font-size:17px;font-weight:900;padding:8px 20px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,0.50);white-space:nowrap}}
-#bottom-panel{{height:300px;width:960px;background:linear-gradient(180deg,#121725 0%,#0c101a 100%);border-top:2px solid #272e40;padding:16px 24px;display:flex;flex-direction:column;justify-content:center;gap:12px}}
-.sub-head{{display:flex;align-items:center;justify-content:space-between}}
-.sub-badge{{background:#2962ff;color:#fff;font-size:13.5px;font-weight:800;padding:5px 14px;border-radius:999px;letter-spacing:0.3px}}
-.sub-step{{background:rgba(255,255,255,0.08);border:1px solid #3a4258;color:#cbd5e1;font-size:13px;font-weight:800;padding:4px 12px;border-radius:999px}}
-.sub-box{{width:100%;background:rgba(24,30,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:16px;padding:18px 22px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:10px;justify-content:center;min-height:212px}}
-.sub-l1{{font-size:27px;font-weight:900;color:#fff;line-height:1.34;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}}
-.sub-l2{{font-size:25px;font-weight:900;color:#ffd166;line-height:1.32;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}}
-.sub-jp{{display:{sub_jp_display};font-size:17px;font-weight:700;color:#93c5fd;line-height:1.32;border-top:1px solid rgba(255,255,255,0.10);padding-top:8px;margin-top:2px;word-break:keep-all}}
-.tv-footer{{height:32px;background:#0a0d14;border-top:1px solid #1f2430;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}}
-.prog-wrap{{width:150px;height:5px;background:#222632;border-radius:3px;overflow:hidden}}.prog-fill{{height:100%;width:0%;background:linear-gradient(90deg,#2962ff,#00e676)}}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Segoe UI',-apple-system,Roboto,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}
+.tv-wrap{width:960px;height:1280px;background:#0b101d;display:flex;flex-direction:column}
+.tv-topbar{height:112px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}
+.tb-row{display:flex;align-items:center;justify-content:space-between}
+.tv-left,.tv-right{display:flex;align-items:center;gap:10px}
+.tv-symbol{font-size:26px;font-weight:900;color:#fff;letter-spacing:0.2px}
+.tv-tf-badge{background:#233150;color:#e0e7f1;font-size:13.5px;font-weight:800;padding:4px 10px;border-radius:5px}
+.tv-score-pill{background:linear-gradient(90deg,#2563eb,#00b4d8);color:#fff;font-size:13px;font-weight:800;padding:5px 12px;border-radius:6px}
+.tv-handle-pill{background:rgba(255,255,255,0.08);border:1px solid #3d4862;color:#f0f6ff;font-size:13.5px;font-weight:800;padding:5px 11px;border-radius:6px}
+.tv-ohlc{display:flex;gap:12px;font-size:14px;font-weight:700;color:#94a3b8}
+.tv-val-up{color:#26a69a}.tv-val-dn{color:#ef5350}
+#chart-box{position:relative;width:960px;height:836px;overflow:hidden;border:4px solid transparent}
+.tv-ma-legend{position:absolute;top:12px;left:14px;z-index:20;display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;font-weight:700;background:rgba(11,16,29,0.88);padding:6px 12px;border-radius:6px;border:1px solid #24304a}
+#fib-overlay{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
+.fib-band{position:absolute;pointer-events:none}
+.fib-lbl{position:absolute;font-size:11px;font-weight:700;line-height:1;padding:2px 6px;border-radius:3px;background:rgba(11,16,29,0.86);border:1px solid rgba(255,255,255,0.10);white-space:nowrap}
+#arrow-overlay{position:absolute;inset:0;pointer-events:none;z-index:26;opacity:0}
+#tp-svg{position:absolute;inset:0;width:960px;height:836px;overflow:visible}
+.tp-tag{position:absolute;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;color:#0b111e;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,0.55);opacity:0;transform:translate(-50%,-100%)}
+.tp-tag-1{background:#4cc9f0;border:1.5px solid #fff}.tp-tag-2{background:#06d6a0;border:1.5px solid #fff}.tp-tag-3{background:#ffd166;border:1.5px solid #fff;font-size:15px}
+.phase-pill{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:28;background:rgba(12,18,32,0.90);border:1.8px solid #00e5ff;color:#eef6ff;font-size:16px;font-weight:900;padding:7px 20px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,0.50);white-space:nowrap}
+#bottom-panel{height:300px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:12px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
+.b-head{display:flex;align-items:center;justify-content:space-between}
+.b-head-l{display:flex;align-items:center;gap:8px}
+.sub-badge{background:#2563eb;color:#fff;font-size:13px;font-weight:800;padding:4px 13px;border-radius:999px}
+.sub-step{background:rgba(255,255,255,0.08);border:1px solid #3a4664;color:#cbd5e1;font-size:12.5px;font-weight:800;padding:3px 10px;border-radius:999px}
+.wave-wrap{display:flex;align-items:center;gap:4px;height:26px;padding:4px 12px;background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.38);border-radius:999px}
+.wbar{width:4px;height:6px;border-radius:3px;background:linear-gradient(180deg,#00e5ff,#00e676)}
+.b-main{display:flex;align-items:center;gap:14px;flex:1}
+.bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:190px;flex-shrink:0}
+.bot-tag{margin-top:-6px;font-size:12px;font-weight:900;color:#00e5ff;background:rgba(0,229,255,0.12);border:1.2px solid rgba(0,229,255,0.55);padding:3px 12px;border-radius:999px;letter-spacing:0.6px}
+.sub-box{flex:1;margin-left:4px;background:rgba(20,28,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:16px;padding:15px 18px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:8px;justify-content:center;min-height:208px}
+.sub-l1{font-size:22.5px;font-weight:900;color:#fff;line-height:1.34;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
+.sub-l2{font-size:20.5px;font-weight:900;color:#ffd166;line-height:1.30;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
+.sub-jp{display:__SUB_JP_DISP__;font-size:14.8px;font-weight:700;color:#93c5fd;line-height:1.32;border-top:1px solid rgba(255,255,255,0.10);padding-top:7px;word-break:keep-all}
+.tv-footer{height:32px;background:#070a12;border-top:1px solid #1c2436;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}
+.prog-wrap{width:150px;height:5px;background:#1e2638;border-radius:3px;overflow:hidden}.prog-fill{height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#00e676)}
+__AI_INTRO_CSS__
 </style></head><body><div class="tv-wrap">
   <div class="tv-topbar">
-    <div class="tb-row"><div class="tv-left"><span class="tv-symbol">${base}USDT.P</span><span class="tv-tf-badge">{tf_label}</span></div><div class="tv-right"><span class="tv-score-pill">{track_badge} · {score} pts</span><span class="tv-handle-pill">{WATERMARK_HANDLE}</span></div></div>
-    <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">{fmt_price(price)}</span></span><span>H <span id="oh-h" class="tv-val-up">{fmt_price(price)}</span></span><span>L <span id="oh-l" class="tv-val-up">{fmt_price(price)}</span></span><span>C <span id="oh-c" class="tv-val-up">{fmt_price(price)}</span></span></div><span id="top-time" style="font-size:13px;font-weight:700;color:#b2b5be">{time_strs[-1]}</span></div>
+    <div class="tb-row"><div class="tv-left"><span class="tv-symbol">__SYM__</span><span class="tv-tf-badge">__TFLBL__</span></div><div class="tv-right"><span class="tv-score-pill">__TRK_BADGE__</span><span class="tv-handle-pill">__HANDLE__</span></div></div>
+    <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">-</span></span><span>H <span id="oh-h" class="tv-val-up">-</span></span><span>L <span id="oh-l" class="tv-val-up">-</span></span><span>C <span id="oh-c" class="tv-val-up">-</span></span></div><span id="top-time" style="font-size:13px;font-weight:700;color:#b2b5be">-</span></div>
   </div>
   <div id="chart-box">
-    <div class="tv-ma-legend" id="ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span><span style="color:#ff9800">▤ {fib_dir_tag}</span></div>
+    <div class="tv-ma-legend" id="ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span><span style="color:#ff9800">▤ __FIB_TAG__</span></div>
     <div id="fib-overlay"></div>
-    <div class="phase-pill" id="phase-pill">{ui_phases['thumb']}</div>
+    <div class="phase-pill" id="phase-pill">__INIT_PHASE__</div>
     <div id="arrow-overlay">
       <svg id="tp-svg" viewBox="0 0 960 836">
         <defs>
@@ -1144,70 +1300,84 @@ body{{background:#131722;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto San
         <circle id="pt-tp3" cx="0" cy="0" r="7.5" fill="#ffd166" stroke="#fff" stroke-width="2.4" opacity="0"/>
         <polygon id="tp-head" points="0,0 -20,-10 -14,0 -20,10" fill="#ffd166" stroke="#fff" stroke-width="1.2"/>
       </svg>
-      <div id="tag-tp1" class="tp-tag tp-tag-1">TP1 ${fmt_price(tp1_p)} (+{p1:g}%)</div>
-      <div id="tag-tp2" class="tp-tag tp-tag-2">TP2 ${fmt_price(tp2_p)} (+{p2:g}%)</div>
-      <div id="tag-tp3" class="tp-tag tp-tag-3">🎯 TP3 ${fmt_price(tp3_p)} (+{p3:g}%)</div>
+      <div id="tag-tp1" class="tp-tag tp-tag-1">TP1 $__T1S__ (+__P1__%)</div>
+      <div id="tag-tp2" class="tp-tag tp-tag-2">TP2 $__T2S__ (+__P2__%)</div>
+      <div id="tag-tp3" class="tp-tag tp-tag-3">🎯 TP3 $__T3S__ (+__P3__%)</div>
     </div>
+    __AI_INTRO_HTML__
   </div>
   <div id="bottom-panel">
-    <div class="sub-head"><span class="sub-badge">{ui_badge}</span><span class="sub-step" id="sub-step">{ui_init_step}</span></div>
-    <div class="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div>
+    <div class="b-head">
+      <div class="b-head-l"><span class="sub-badge">__UI_BADGE__</span><span class="sub-step" id="sub-step">__INIT_STEP__</span></div>
+      <div class="wave-wrap">__WAVE_BARS__</div>
+    </div>
+    <div class="b-main">
+      __BULL_BOT_HTML__
+      <div class="sub-box" id="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div>
+    </div>
   </div>
-  <div class="tv-footer"><span>{ui_footer}</span><div class="prog-wrap"><div class="prog-fill" id="prog-fill"></div></div></div>
-</div><script>
-const lowPiv={low_piv},highPiv={high_piv},upComp={up_comp},downComp={down_comp},decimals={decimals};
-function invScale(y){{if(y>highPiv)return highPiv+(y-highPiv)/Math.max(upComp,1e-6);if(y<lowPiv)return lowPiv-(lowPiv-y)/Math.max(downComp,1e-6);return y;}}
-function fmtReal(val){{const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{{minimumFractionDigits:2,maximumFractionDigits:2}}):p.toFixed(decimals);}}
-const cAll={json.dumps(candles_js)},vAll={json.dumps(vol_js)},m5All={json.dumps(ma5_js)},m9All={json.dumps(ma9_js)},m20All={json.dumps(ma20_js)},tAll={json.dumps(time_strs)},wsTail={json.dumps(ws_tail)},fibLevels={json.dumps(fib_levels_js)},subMeta={json.dumps(sub_meta_js, ensure_ascii=False)},uiP={json.dumps(ui_phases, ensure_ascii=False)};
-const fibStartTime={fib_start_time},fibEndTime={fib_end_time},entryIdx={entry_idx},replayStartIdx={replay_start_idx};
-const entryYVal={_fwd(price)},tp1YVal={_fwd(tp1_p)},tp2YVal={_fwd(tp2_p)},tp3YVal={_fwd(tp3_p)};
+  <div class="tv-footer"><span>__UI_FOOTER__</span><div class="prog-wrap"><div class="prog-fill" id="prog-fill"></div></div></div>
+</div>
+<script>
+const C = __CFG_JSON__;
+__BULL_3D_JS__
+function invScale(y){return y>C.highPiv?C.highPiv+(y-C.highPiv)/Math.max(C.upComp,1e-6):(y<C.lowPiv?C.lowPiv-(C.lowPiv-y)/Math.max(C.downComp,1e-6):y);}
+function fmtReal(val){const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):p.toFixed(C.decimals);}
 
-const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:836,layout:{{background:{{type:'solid',color:'#131722'}},textColor:'#d1d4dc',fontSize:12}},grid:{{vertLines:{{color:'#1e222d'}},horzLines:{{color:'#1e222d'}}}},watermark:{{visible:true,fontSize:66,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.14)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#2a2e39',scaleMargins:{{top:0.06,bottom:0.09}},entireTextOnly:true}},timeScale:{{borderColor:'#2a2e39',timeVisible:true,rightOffset:2}},localization:{{priceFormatter:fmtReal}}}});
-chart.addLineSeries({{color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}}).setData([{{time:cAll[0].time,value:{y_bot_bound}}},{{time:wsTail[wsTail.length-1].time,value:{y_top_bound}}}]);
-const candleSeries=chart.addCandlestickSeries({{upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{{type:'custom',minMove:{min_move},formatter:fmtReal}}}});
-fibLevels.forEach(fl=>chart.addLineSeries({{color:fl.color,lineWidth:fl.lineWidth,lineStyle:fl.lineStyle,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}}).setData([{{time:fibStartTime,value:fl.yVal}},{{time:fibEndTime,value:fl.yVal}}]));
-const ma5Series=chart.addLineSeries({{color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}});
-const ma9Series=chart.addLineSeries({{color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}});
-const ma20Series=chart.addLineSeries({{color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false}});
-const volSeries=chart.addHistogramSeries({{priceFormat:{{type:'volume'}},priceScaleId:'vol_scale',priceLineVisible:false,lastValueVisible:false}});
-chart.priceScale('vol_scale').applyOptions({{scaleMargins:{{top:0.90,bottom:0.0}}}});
-[{{p:tp3YVal,c:'#ffd166',t:'TP3 (+{p3:g}%)'}},{{p:tp2YVal,c:'#06d6a0',t:'TP2 (+{p2:g}%)'}},{{p:tp1YVal,c:'#4cc9f0',t:'TP1 (+{p1:g}%)'}},{{p:{_fwd(sl_p)},c:'#ef476f',t:'SL (-{sl_pct}%)'}}].forEach(x=>candleSeries.createPriceLine({{price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}}));
-candleSeries.setData(cAll.concat(wsTail));chart.timeScale().fitContent();
+const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
+  width:952,height:828,
+  layout:{background:{type:'solid',color:'#0b101d'},textColor:'#d1d4dc',fontSize:12},
+  grid:{vertLines:{color:'#162033'},horzLines:{color:'#162033'}},
+  watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},
+  rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:true},
+  timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},
+  localization:{priceFormatter:fmtReal}
+});
+chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}).setData([{time:C.candles[0].time,value:C.yBot},{time:C.wsTail[C.wsTail.length-1].time,value:C.yTop}]);
+const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtReal}});
+C.fibLevels.forEach(fl=>chart.addLineSeries({color:fl.color,lineWidth:fl.lineWidth,lineStyle:fl.lineStyle,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}).setData([{time:C.fibStart,value:fl.yVal},{time:C.fibEnd,value:fl.yVal}]));
+const ma5Series=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
+const ma9Series=chart.addLineSeries({color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
+const ma20Series=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false});
+const volSeries=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'vol_scale',priceLineVisible:false,lastValueVisible:false});
+chart.priceScale('vol_scale').applyOptions({scaleMargins:{top:0.90,bottom:0.0}});
+[{p:C.tp3Y,c:'#ffd166',t:'TP3 (+'+C.p3+'%)'},{p:C.tp2Y,c:'#06d6a0',t:'TP2 (+'+C.p2+'%)'},{p:C.tp1Y,c:'#4cc9f0',t:'TP1 (+'+C.p1+'%)'},{p:C.slY,c:'#ef476f',t:'SL (-'+C.slPct+'%)'}].forEach(x=>candleSeries.createPriceLine({price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}));
+candleSeries.setData(C.candles.concat(C.wsTail));chart.timeScale().fitContent();
 
 const elO=document.getElementById('oh-o'),elH=document.getElementById('oh-h'),elL=document.getElementById('oh-l'),elC=document.getElementById('oh-c'),elTime=document.getElementById('top-time'),elM5=document.getElementById('lg-m5'),elM9=document.getElementById('lg-m9'),elM20=document.getElementById('lg-m20');
-const elProg=document.getElementById('prog-fill'),elPhase=document.getElementById('phase-pill'),elArrowOv=document.getElementById('arrow-overlay');
+const elProg=document.getElementById('prog-fill'),elPhase=document.getElementById('phase-pill'),elArrowOv=document.getElementById('arrow-overlay'),cbox=document.getElementById('chart-box');
 const elP1=document.getElementById('tp-path-1'),elP2=document.getElementById('tp-path-2'),elP3=document.getElementById('tp-path-3');
 const elPtE=document.getElementById('pt-entry'),elPt1=document.getElementById('pt-tp1'),elPt2=document.getElementById('pt-tp2'),elPt3=document.getElementById('pt-tp3'),elHead=document.getElementById('tp-head');
 const elTag1=document.getElementById('tag-tp1'),elTag2=document.getElementById('tag-tp2'),elTag3=document.getElementById('tag-tp3');
-const elSubStep=document.getElementById('sub-step'),elSubL1=document.getElementById('sub-l1'),elSubL2=document.getElementById('sub-l2'),elSubJp=document.getElementById('sub-jp');
+const elSubStep=document.getElementById('sub-step'),elSubL1=document.getElementById('sub-l1'),elSubL2=document.getElementById('sub-l2'),elSubJp=document.getElementById('sub-jp'),elSubBox=document.getElementById('sub-box');
 let len1=1,len2=1,len3=1,geoReady=false;
 
-function buildFibAndArrowGeometry(){{
+function buildFibAndArrowGeometry(){
   const psW=(chart.priceScale('right')&&chart.priceScale('right').width)?chart.priceScale('right').width():86;
-  const plotRight=Math.max(360,960-(psW||86)-6);
-  try{{
+  const plotRight=Math.max(360,952-(psW||86)-6);
+  try{
     const ov=document.getElementById('fib-overlay'),maBox=document.getElementById('ma-legend');
     const maRight=maBox?(maBox.offsetLeft+maBox.offsetWidth+10):410,maBottom=maBox?(maBox.offsetTop+maBox.offsetHeight+6):48;
-    if(ov&&fibLevels.length>0){{
+    if(ov&&C.fibLevels.length>0){
       ov.innerHTML='';
-      const rawX=chart.timeScale().timeToCoordinate(fibStartTime);
+      const rawX=chart.timeScale().timeToCoordinate(C.fibStart);
       const xStart=(rawX!==null&&isFinite(rawX))?Math.max(8,Math.min(plotRight-220,rawX)):12;
-      const byR={{}}; fibLevels.forEach(fl=>{{const y=candleSeries.priceToCoordinate(fl.yVal);if(y!==null&&isFinite(y))byR[fl.label]=y;}});
-      const drawB=(r1,r2,bg)=>{{if(byR[r1]!==undefined&&byR[r2]!==undefined){{const hY=Math.abs(byR[r2]-byR[r1]);if(hY>=2){{const b=document.createElement('div');b.className='fib-band';b.style.left=xStart+'px';b.style.width=Math.max(20,plotRight-xStart)+'px';b.style.top=Math.min(byR[r1],byR[r2])+'px';b.style.height=hY+'px';b.style.background=bg;ov.appendChild(b);}}}}}};
+      const byR={}; C.fibLevels.forEach(fl=>{const y=candleSeries.priceToCoordinate(fl.yVal);if(y!==null&&isFinite(y))byR[fl.label]=y;});
+      const drawB=(r1,r2,bg)=>{if(byR[r1]!==undefined&&byR[r2]!==undefined){const hY=Math.abs(byR[r2]-byR[r1]);if(hY>=2){const b=document.createElement('div');b.className='fib-band';b.style.left=xStart+'px';b.style.width=Math.max(20,plotRight-xStart)+'px';b.style.top=Math.min(byR[r1],byR[r2])+'px';b.style.height=hY+'px';b.style.background=bg;ov.appendChild(b);}}};
       drawB('0.5','0.618','rgba(255,152,0,0.09)'); drawB('0.382','0.5','rgba(77,208,225,0.045)');
       const placedY=[];
-      [...fibLevels].sort((a,b)=>b.priority-a.priority).forEach(fl=>{{
+      [...C.fibLevels].sort((a,b)=>b.priority-a.priority).forEach(fl=>{
         const y=byR[fl.label]; if(y===undefined||y<12||y>785||placedY.some(py=>Math.abs(py-y)<15))return;
         placedY.push(y); const tag=document.createElement('div'); tag.className='fib-lbl';
         let lX=xStart+6; if(y<maBottom&&lX<maRight)lX=Math.min(plotRight-140,maRight);
         tag.style.left=lX+'px';tag.style.top=Math.max(8,y-8)+'px';tag.style.color=fl.color;tag.textContent=fl.label+' ('+fl.priceStr+')'; ov.appendChild(tag);
-      }});
-    }}
-  }}catch(e){{}}
+      });
+    }
+  }catch(e){}
 
-  let x0=chart.timeScale().timeToCoordinate(cAll[entryIdx].time); if(x0===null||!isFinite(x0))x0=plotRight*0.72;
+  let x0=chart.timeScale().timeToCoordinate(C.candles[C.entryIdx].time); if(x0===null||!isFinite(x0))x0=plotRight*0.72;
   const aw=Math.max(90,plotRight-x0-12),x1=x0+aw*0.32,x2=x0+aw*0.64,x3=x0+aw*0.94;
-  let y0=candleSeries.priceToCoordinate(entryYVal),y1=candleSeries.priceToCoordinate(tp1YVal),y2=candleSeries.priceToCoordinate(tp2YVal),y3=candleSeries.priceToCoordinate(tp3YVal);
+  let y0=candleSeries.priceToCoordinate(C.entryY),y1=candleSeries.priceToCoordinate(C.tp1Y),y2=candleSeries.priceToCoordinate(C.tp2Y),y3=candleSeries.priceToCoordinate(C.tp3Y);
   if(y0===null||!isFinite(y0))y0=500;if(y1===null||!isFinite(y1))y1=y0-95;if(y2===null||!isFinite(y2))y2=y0-190;if(y3===null||!isFinite(y3))y3=y0-290;
   const mkQ=(ax,ay,bx,by)=>'M '+ax.toFixed(1)+' '+ay.toFixed(1)+' Q '+(ax+(bx-ax)*0.58).toFixed(1)+' '+(ay-(ay-by)*0.28).toFixed(1)+' '+bx.toFixed(1)+' '+by.toFixed(1);
   elP1.setAttribute('d',mkQ(x0,y0,x1,y1));elP2.setAttribute('d',mkQ(x0,y0,x2,y2));elP3.setAttribute('d',mkQ(x0,y0,x3,y3));
@@ -1215,68 +1385,171 @@ function buildFibAndArrowGeometry(){{
   elP1.style.strokeDasharray=len1.toFixed(1);elP2.style.strokeDasharray=len2.toFixed(1);elP3.style.strokeDasharray=len3.toFixed(1);
   elPtE.setAttribute('cx',x0.toFixed(1));elPtE.setAttribute('cy',y0.toFixed(1));elPt1.setAttribute('cx',x1.toFixed(1));elPt1.setAttribute('cy',y1.toFixed(1));
   elPt2.setAttribute('cx',x2.toFixed(1));elPt2.setAttribute('cy',y2.toFixed(1));elPt3.setAttribute('cx',x3.toFixed(1));elPt3.setAttribute('cy',y3.toFixed(1));
-  const pT=(el,tx,ty)=>{{el.style.left=Math.max(95,Math.min(plotRight-95,tx)).toFixed(1)+'px';el.style.top=Math.max(98,ty-14).toFixed(1)+'px';}};
+  const pT=(el,tx,ty)=>{el.style.left=Math.max(95,Math.min(plotRight-95,tx)).toFixed(1)+'px';el.style.top=Math.max(98,ty-14).toFixed(1)+'px';};
   pT(elTag1,x1,y1);pT(elTag2,x2,y2);pT(elTag3,x3,y3); geoReady=true;
-}}
+}
 
-function setTpArrowStage(stage,frac){{
+function setTpArrowStage(stage,frac){
   if(!geoReady)buildFibAndArrowGeometry();
   const ease=1-Math.pow(1-Math.max(0.02,Math.min(1.0,frac)),2.2);
   [elP1,elP2,elP3,elPt1,elPt2,elPt3,elTag1,elTag2,elTag3].forEach(x=>x.style.opacity='0');
-  if(stage<=0){{elArrowOv.style.opacity='0';return;}}
+  if(stage<=0){elArrowOv.style.opacity='0';return;}
   elArrowOv.style.opacity='1';
   let ap=elP1,al=len1;
-  if(stage===1){{elP1.style.opacity='1';if(ease>=0.88){{elPt1.style.opacity='1';elTag1.style.opacity='1';}}}}
-  else if(stage===2){{elP1.style.opacity='0.30';elP1.style.strokeDashoffset='0';elPt1.style.opacity='0.85';elTag1.style.opacity='0.78';elP2.style.opacity='1';ap=elP2;al=len2;if(ease>=0.88){{elPt2.style.opacity='1';elTag2.style.opacity='1';}}}}
-  else{{elP1.style.opacity='0.24';elP1.style.strokeDashoffset='0';elP2.style.opacity='0.28';elP2.style.strokeDashoffset='0';elPt1.style.opacity='0.80';elPt2.style.opacity='0.85';elTag1.style.opacity='0.72';elTag2.style.opacity='0.78';elP3.style.opacity='1';ap=elP3;al=len3;if(ease>=0.88){{elPt3.style.opacity='1';elTag3.style.opacity='1';}}}}
+  if(stage===1){elP1.style.opacity='1';if(ease>=0.88){elPt1.style.opacity='1';elTag1.style.opacity='1';}}
+  else if(stage===2){elP1.style.opacity='0.30';elP1.style.strokeDashoffset='0';elPt1.style.opacity='0.85';elTag1.style.opacity='0.78';elP2.style.opacity='1';ap=elP2;al=len2;if(ease>=0.88){elPt2.style.opacity='1';elTag2.style.opacity='1';}}
+  else{elP1.style.opacity='0.24';elP1.style.strokeDashoffset='0';elP2.style.opacity='0.28';elP2.style.strokeDashoffset='0';elPt1.style.opacity='0.80';elPt2.style.opacity='0.85';elTag1.style.opacity='0.72';elTag2.style.opacity='0.78';elP3.style.opacity='1';ap=elP3;al=len3;if(ease>=0.88){elPt3.style.opacity='1';elTag3.style.opacity='1';}}
   const curL=al*ease; ap.style.strokeDashoffset=(al-curL).toFixed(1);
   const pt=ap.getPointAtLength(curL),pp=ap.getPointAtLength(Math.max(0,curL-3.5));
   elHead.setAttribute('transform','translate('+pt.x.toFixed(1)+','+pt.y.toFixed(1)+') rotate('+(Math.atan2(pt.y-pp.y,pt.x-pp.x)*180/Math.PI).toFixed(1)+')');
-}}
+}
 
-function setSubtitle(idx){{
-  if(!subMeta.length)return;
-  const seg=subMeta[Math.max(0,Math.min(subMeta.length-1,idx||0))];
-  elSubStep.textContent=seg.step;elSubL1.textContent=seg.l1;elSubL2.textContent=seg.l2;elSubJp.textContent=seg.sub||'';
-  elSubL2.style.color=(seg.tag==='TARGETS')?'#00e676':((seg.tag==='CHANNEL')?'#4cc9f0':'#ffd166');
-}}
+__AI_INTRO_JS__
 
-const THUMB_END={thumb_end_f},CANDLE_START={candle_start_f},CANDLE_END={candle_end_f},ARROW_START={arrow_start_f},ARROW_END={arrow_end_f};
-window.__renderFrame=function(f,subIdx){{
-  setSubtitle(subIdx);
-  const isThumb=(f<THUMB_END),isCandle=(f>=CANDLE_START&&f<CANDLE_END),isArrow=(f>=ARROW_START&&f<=ARROW_END);
-  let showIdx=entryIdx,frac=1.0;
-  if(isThumb){{elProg.style.width='0.0%';elPhase.textContent=uiP.thumb;elPhase.style.borderColor='#ffd166';}}
-  else if(isCandle){{const p=(f-CANDLE_START)/Math.max(1,CANDLE_END-CANDLE_START);elProg.style.width=(p*50).toFixed(1)+'%';const pos=replayStartIdx+p*(entryIdx-replayStartIdx);showIdx=Math.min(entryIdx,Math.floor(pos));frac=Math.min(1,Math.max(0.2,pos-Math.floor(pos)));if(f>=CANDLE_END-1){{showIdx=entryIdx;frac=1;}}elPhase.textContent=(showIdx>=entryIdx)?uiP.entry:uiP.scan;elPhase.style.borderColor='#00e676';}}
-  else if(isArrow){{const p=(f-ARROW_START)/Math.max(1,ARROW_END-ARROW_START);elProg.style.width=(50+p*50).toFixed(1)+'%';if(p<0.333){{elPhase.textContent=uiP.tp1;elPhase.style.borderColor='#4cc9f0';}}else if(p<0.666){{elPhase.textContent=uiP.tp2;elPhase.style.borderColor='#06d6a0';}}else{{elPhase.textContent=uiP.tp3;elPhase.style.borderColor='#ffd166';}}}}
-  else{{elProg.style.width='100.0%';elPhase.textContent=uiP.outro;elPhase.style.borderColor='#4cc9f0';}}
+window.__renderFrame=function(fi){
+  const t = fi / C.inFps;
+  const totalSec = C.totalFrames / C.inFps;
+  const isThumb = (t < 1.0);
+  const isIntroHold = (t >= 1.0 && t < C.candleStart);
+  const isCandle = (t >= C.candleStart && t < C.arrowStart);
+  const isArrow = (t >= C.arrowStart && t <= C.arrowEnd);
+  const isLoop = (t > totalSec - 0.65);
+
+  let seg = C.segs[C.segs.length - 1];
+  for(const s of C.segs){ if(t >= s.s0 && t < s.s1){ seg = s; break; } }
+  elSubStep.textContent = seg.step;
+  elSubL1.textContent = seg.l1;
+  elSubL2.textContent = seg.l2;
+  elSubJp.textContent = seg.sub || '';
+  if(seg.tag === 'REASON'){
+    elSubL1.style.fontSize='20.5px'; elSubL2.style.fontSize='19.5px'; elSubL2.style.color='#00ff9d';
+    elSubBox.style.borderColor='rgba(0,255,157,0.72)';
+  } else if(seg.tag === 'HOOK'){
+    elSubL1.style.fontSize='21.5px'; elSubL2.style.fontSize='19.5px'; elSubL2.style.color='#38bdf8';
+    elSubBox.style.borderColor='rgba(56,189,248,0.68)';
+  } else {
+    elSubL1.style.fontSize='22.5px'; elSubL2.style.fontSize='20.5px';
+    elSubL2.style.color = (seg.tag==='TARGETS') ? '#00e676' : ((seg.tag==='CHANNEL') ? '#4cc9f0' : '#ffd166');
+    elSubBox.style.borderColor='rgba(76,201,240,0.48)';
+  }
+
+  let showIdx = C.entryIdx, frac = 1.0;
+  if(isThumb){
+    showIdx = C.entryIdx; elProg.style.width='0%';
+    elPhase.textContent = C.uiP.thumb; elPhase.style.borderColor='#00e5ff';
+  } else if(isIntroHold){
+    showIdx = C.startIdx; elProg.style.width='0%';
+    elPhase.textContent = C.uiP.scan; elPhase.style.borderColor='#00e5ff';
+  } else if(isCandle){
+    const p = (t - C.candleStart) / Math.max(0.1, C.arrowStart - C.candleStart);
+    elProg.style.width = (p * 50.0).toFixed(1) + '%';
+    const pos = C.startIdx + p * (C.entryIdx - C.startIdx);
+    showIdx = Math.min(C.entryIdx, Math.floor(pos));
+    frac = Math.min(1.0, Math.max(0.20, pos - Math.floor(pos)));
+    if(t >= C.arrowStart - 0.12){ showIdx = C.entryIdx; frac = 1.0; }
+    elPhase.textContent = (showIdx >= C.entryIdx - 1) ? C.uiP.entry : C.uiP.scan;
+    elPhase.style.borderColor = '#00e676';
+  } else if(isArrow){
+    const p = (t - C.arrowStart) / Math.max(0.1, C.arrowEnd - C.arrowStart);
+    elProg.style.width = (50.0 + p * 50.0).toFixed(1) + '%';
+    if(p < 0.333){ elPhase.textContent=C.uiP.tp1; elPhase.style.borderColor='#4cc9f0'; }
+    else if(p < 0.666){ elPhase.textContent=C.uiP.tp2; elPhase.style.borderColor='#06d6a0'; }
+    else { elPhase.textContent=C.uiP.tp3; elPhase.style.borderColor='#ffd166'; }
+  } else {
+    elProg.style.width='100%';
+    elPhase.textContent = (seg.tag==='REASON') ? C.uiP.reason : C.uiP.outro;
+    elPhase.style.borderColor = (seg.tag==='REASON') ? '#00ff9d' : '#00e5ff';
+  }
+
   const dispC=[];
-  for(let i=0;i<=showIdx;i++){{const s=cAll[i];if(i===showIdx&&isCandle&&frac<0.999){{const cN=s.open+(s.close-s.open)*frac;dispC.push({{time:s.time,open:s.open,high:Math.max(s.open,cN,s.open+(s.high-s.open)*frac),low:Math.min(s.open,cN,s.open+(s.low-s.open)*frac),close:cN}});}}else dispC.push(s);}}
-  for(let i=showIdx+1;i<cAll.length;i++)dispC.push({{time:cAll[i].time}});
-  for(let i=0;i<wsTail.length;i++)dispC.push(wsTail[i]);
-  candleSeries.setData(dispC);volSeries.setData(vAll.slice(0,showIdx+1));ma5Series.setData(m5All.slice(0,showIdx+1).filter(Boolean));ma9Series.setData(m9All.slice(0,showIdx+1).filter(Boolean));ma20Series.setData(m20All.slice(0,showIdx+1).filter(Boolean));
-  const lb=dispC[showIdx],cls=(lb.close>=lb.open)?'tv-val-up':'tv-val-dn';
-  elO.textContent=fmtReal(lb.open);elO.className=cls;elH.textContent=fmtReal(lb.high);elH.className=cls;elL.textContent=fmtReal(lb.low);elL.className=cls;elC.textContent=fmtReal(lb.close);elC.className=cls;elTime.textContent=tAll[showIdx];
-  elM5.textContent=m5All[showIdx]?fmtReal(m5All[showIdx].value):'-';elM9.textContent=m9All[showIdx]?fmtReal(m9All[showIdx].value):'-';elM20.textContent=m20All[showIdx]?fmtReal(m20All[showIdx].value):'-';
-  candleSeries.setMarkers(showIdx>=entryIdx?[{{time:cAll[entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}}]:[]);
-  if(isThumb||f>ARROW_END)setTpArrowStage(3,1.0);
-  else if(isCandle)setTpArrowStage(0,0.0);
-  else{{const p=(f-ARROW_START)/Math.max(1,ARROW_END-ARROW_START);if(p<0.333)setTpArrowStage(1,p/0.333);else if(p<0.666)setTpArrowStage(2,(p-0.333)/0.333);else setTpArrowStage(3,(p-0.666)/0.334);}}
-}};
-requestAnimationFrame(()=>requestAnimationFrame(()=>{{buildFibAndArrowGeometry();window.__renderFrame(0,0);window.__SIG_VID_READY=true;}}));
+  for(let i=0;i<=showIdx;i++){
+    const s=C.candles[i];
+    if(i===showIdx && isCandle && frac<0.999){
+      const cN=s.open+(s.close-s.open)*frac;
+      dispC.push({time:s.time,open:s.open,high:Math.max(s.open,cN,s.open+(s.high-s.open)*frac),low:Math.min(s.open,cN,s.open+(s.low-s.open)*frac),close:cN});
+    } else dispC.push(s);
+  }
+  for(let i=showIdx+1;i<C.candles.length;i++)dispC.push({time:C.candles[i].time});
+  for(let i=0;i<C.wsTail.length;i++)dispC.push(C.wsTail[i]);
+  candleSeries.setData(dispC);
+  volSeries.setData(C.vols.slice(0,showIdx+1));
+  ma5Series.setData(C.ma5.slice(0,showIdx+1).filter(Boolean));
+  ma9Series.setData(C.ma9.slice(0,showIdx+1).filter(Boolean));
+  ma20Series.setData(C.ma20.slice(0,showIdx+1).filter(Boolean));
+
+  const lb=dispC[showIdx], cls=(lb.close>=lb.open)?'tv-val-up':'tv-val-dn';
+  elO.textContent=fmtReal(lb.open);elO.className=cls;elH.textContent=fmtReal(lb.high);elH.className=cls;
+  elL.textContent=fmtReal(lb.low);elL.className=cls;elC.textContent=fmtReal(lb.close);elC.className=cls;
+  elTime.textContent=C.tAll[showIdx];
+  elM5.textContent=C.ma5[showIdx]?fmtReal(C.ma5[showIdx].value):'-';
+  elM9.textContent=C.ma9[showIdx]?fmtReal(C.ma9[showIdx].value):'-';
+  elM20.textContent=C.ma20[showIdx]?fmtReal(C.ma20[showIdx].value):'-';
+  candleSeries.setMarkers(showIdx>=C.entryIdx?[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}]:[]);
+
+  let bMode='scan', bTag='SCANNING', bCol='transparent', tagCol='#00e5ff';
+  if(isThumb || t > C.arrowEnd){
+    setTpArrowStage(3, 1.0);
+    if(isLoop){ bMode='scan'; bTag='READY'; tagCol='#00e5ff'; }
+    else if(seg.tag==='REASON'){ bMode='reason'; bTag='SIGNAL KEY'; tagCol='#00ff9d'; }
+    else { bMode='tp3'; bTag='TP3 TARGET'; tagCol='#ffd166'; }
+  } else if(isIntroHold || isCandle){
+    setTpArrowStage(0, 0.0);
+    if(isCandle && showIdx>=C.entryIdx-2){ bMode='lock'; bTag='LOCK-ON'; tagCol='#00ff9d'; }
+  } else {
+    const p=(t-C.arrowStart)/Math.max(0.1,C.arrowEnd-C.arrowStart);
+    if(p<0.333){setTpArrowStage(1,p/0.333);bMode='tp1';bTag='TP1 TARGET';bCol='#4cc9f0';tagCol='#4cc9f0';}
+    else if(p<0.666){setTpArrowStage(2,(p-0.333)/0.333);bMode='tp2';bTag='TP2 TARGET';bCol='#06d6a0';tagCol='#06d6a0';}
+    else{setTpArrowStage(3,(p-0.666)/0.334);bMode='tp3';bTag='TP3 TARGET';bCol='#ffd166';tagCol='#ffd166';}
+  }
+  cbox.style.borderColor=bCol;
+
+  // AI 신경망 엔진(1~3s 표시 → 3~4s 블러 페이드) + 하단 3D 얼굴 황소 & 콧김 + 실시간 파형
+  renderAIIntroOverlay(t);
+  window.renderCyberBull3D('bot-bull-cv', t, bMode, { phase: 0.0 });
+  const bt=document.getElementById('bot-mode-tag');
+  if(bt){ bt.textContent=bTag; bt.style.color=tagCol; bt.style.borderColor=tagCol; }
+  const spk = C.segs.some(s=>t>=s.a0 && t<=s.a1);
+  document.querySelectorAll('.wbar').forEach((bar,i)=>{
+    bar.style.height=(spk?(6+Math.abs(Math.sin(t*14+i*0.9))*15):(4+Math.abs(Math.sin(t*2.5+i))*3)).toFixed(1)+'px';
+    bar.style.opacity=spk?'1':'0.35';
+  });
+};
+
+requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  buildFibAndArrowGeometry();
+  window.__renderFrame(0);
+  window.__SIG_VID_READY=true;
+}));
 </script></body></html>"""
+
+            html_content = (
+                html_tpl
+                .replace("__LW_JS__", _get_lw_charts_script_tags())
+                .replace("__AI_INTRO_CSS__", AI_INTRO_CSS)
+                .replace("__AI_INTRO_HTML__", intro_html)
+                .replace("__AI_INTRO_JS__", get_ai_intro_js())
+                .replace("__BULL_3D_JS__", get_bull_3d_js())
+                .replace("__BULL_BOT_HTML__", build_bull_bot_html(184, canvas_id="bot-bull-cv", tag_id="bot-mode-tag", init_tag="SCANNING"))
+                .replace("__SUB_JP_DISP__", sub_jp_display)
+                .replace("__SYM__", f"${base}USDT.P")
+                .replace("__TFLBL__", tf_label)
+                .replace("__TRK_BADGE__", f"{track_badge} · {score} pts")
+                .replace("__HANDLE__", WATERMARK_HANDLE)
+                .replace("__FIB_TAG__", fib_dir_tag)
+                .replace("__INIT_PHASE__", ui_phases["thumb"])
+                .replace("__T1S__", fmt_price(tp1_p)).replace("__T2S__", fmt_price(tp2_p)).replace("__T3S__", fmt_price(tp3_p))
+                .replace("__P1__", f"{p1:g}").replace("__P2__", f"{p2:g}").replace("__P3__", f"{p3:g}")
+                .replace("__UI_BADGE__", ui_badge)
+                .replace("__INIT_STEP__", ui_init_step)
+                .replace("__WAVE_BARS__", wave_bars)
+                .replace("__UI_FOOTER__", ui_footer)
+                .replace("__CFG_JSON__", json.dumps(cfg_obj, ensure_ascii=False))
+            )
 
             html_path = os.path.join(tmpdir, f"signal_video_{lang}.html")
             out_mp4 = os.path.join(tmpdir, f"signal_video_{lang}.mp4")
             with open(html_path, "w", encoding="utf-8") as f:
                 f.write(html_content)
-
-            def _sub_idx_for_f(fi_num):
-                t_s = fi_num / float(in_fps)
-                for si, seg in enumerate(segments):
-                    if seg["sub_start"] <= t_s < seg["sub_end"]:
-                        return si
-                return len(segments) - 1
 
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
@@ -1286,30 +1559,22 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{{buildFibAndArrowGeometry()
                     page.goto(Path(html_path).resolve().as_uri(), wait_until="load", timeout=25000)
                     page.wait_for_function("window.__SIG_VID_READY === true", timeout=15000)
                     page.wait_for_timeout(140)
-
-                    prev_sub = -1
                     for fi in range(total_frames):
-                        dst_png = os.path.join(tmpdir, f"sf_{fi:04d}.png")
-                        cur_sub = _sub_idx_for_f(fi)
-                        if ((1 <= fi < thumb_end_f) or (fi > arrow_end_f + 1)) and cur_sub == prev_sub:
-                            shutil.copyfile(os.path.join(tmpdir, f"sf_{fi - 1:04d}.png"), dst_png)
-                        else:
-                            page.evaluate(f"window.__renderFrame({fi}, {cur_sub})")
-                            page.screenshot(path=dst_png, type="png")
-                            prev_sub = cur_sub
+                        page.evaluate(f"window.__renderFrame({fi})")
+                        page.screenshot(path=os.path.join(tmpdir, f"sf_{fi:04d}.png"), type="png")
                 finally:
                     browser.close()
 
-            video_bytes, enc_err = _encode_hd_mp4(
-                os.path.join(tmpdir, "sf_%04d.png"), out_mp4, in_fps, out_fps,
-                segments=segments if tts_ok else None, total_sec=total_sec,
+            video_bytes, enc_err = encode_hd_mp4_with_sfx(
+                os.path.join(tmpdir, "sf_%04d.png"), out_mp4, total_sec,
+                tts_tracks=tts_tracks, sfx_tracks=sfx_tracks, in_fps=IN_FPS, out_fps=OUT_FPS,
             )
             if not video_bytes:
                 LAST_VIDEO_ERROR = f"포착 영상({lang}) ffmpeg 오류: {enc_err}"
                 print(f"[포착 차트 영상 실패] {LAST_VIDEO_ERROR}")
                 return None
 
-            print(f"[포착 차트 영상 완료({lang})] {symbol} ({tf_name}, {len(df)}봉 · {VIDEO_W}x{VIDEO_H}) | {len(segments)}단계 · {total_sec:.1f}초 · TTS={'OK' if tts_ok else 'OFF'}")
+            print(f"[B.C.S 포착 차트 영상 완료({lang})] {symbol} ({tf_name}, {len(df)}봉 · {VIDEO_W}x{VIDEO_H} {IN_FPS}fps) | {len(segments)}단계 · {total_sec:.1f}초 · TTS={'OK' if tts_ok else 'OFF'}")
             return {"video": video_bytes, "width": VIDEO_W, "height": VIDEO_H, "duration": round(total_sec, 1)}
     except Exception as e:
         err_extra = f" | JS: {js_errors[0][:120]}" if js_errors else ""
@@ -1318,294 +1583,17 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{{buildFibAndArrowGeometry()
         return None
 
 
-def _render_tradingview_lightweight_chart(df, res, chart_tf="60"):
-    """[정적 초고화질 PNG 폴백 렌더러 · 1920x2560]"""
-    if not _ensure_playwright():
-        return None
-    symbol = res.get("symbol", "")
-    base = res.get("base_coin") or res.get("base") or symbol.replace("USDT", "")
-    score = res.get("score", 88)
-    track_type = res.get("track_type", "TRACK_A")
-    is_long = bool(res.get("is_long_term") or track_type == "TRACK_D")
-    sub_s = str(res.get("sub_strategy", "")).upper()
-
-    latest_row = df.iloc[-1]
-    price = to_float(latest_row["close"], to_float(res.get("price")))
-    open_last, high_last, low_last = to_float(latest_row["open"], price), to_float(latest_row["high"], price), to_float(latest_row["low"], price)
-    orig_entry = to_float(res.get("price"), price)
-    ratio_adj = price / orig_entry if orig_entry > 0 else 1.0
-    sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
-    sl_p = to_float(res.get("stop_price"), price * (1.0 - sl_pct / 100.0)) * ratio_adj
-    tps = res.get("tps") or [price * 1.08, price * 1.15, price * 1.22]
-    tp_pcts = res.get("tp_pcts") or [8.0, 15.0, 22.0]
-    tp1_p, tp2_p, tp3_p = to_float(tps[0]) * ratio_adj, to_float(tps[1]) * ratio_adj, to_float(tps[2]) * ratio_adj
-    p1, p2, p3 = round(to_float(tp_pcts[0], 8.0), 1), round(to_float(tp_pcts[1], 15.0), 1), round(to_float(tp_pcts[2], 22.0), 1)
-
-    candle_min_low, candle_max_high = to_float(df["low"].min(), price * 0.97), to_float(df["high"].max(), price * 1.02)
-    low_piv, high_piv = min(candle_min_low, price * 0.988), max(candle_max_high, price * 1.010)
-    if high_piv <= low_piv:
-        low_piv, high_piv = price * 0.985, price * 1.015
-    core_span = max(high_piv - low_piv, price * 0.018)
-    up_comp = float(np.clip((core_span * 0.36) / max(tp3_p - high_piv, price * 0.02), 0.04, 1.0)) if tp3_p > high_piv else 1.0
-    down_comp = float(np.clip((core_span * 0.14) / max(low_piv - sl_p, price * 0.008), 0.06, 1.0)) if sl_p < low_piv else 1.0
-
-    def _fwd(val):
-        v = to_float(val, price)
-        return (high_piv + (v - high_piv) * up_comp) if v > high_piv else ((low_piv - (low_piv - v) * down_comp) if v < low_piv else v)
-
-    candles_js, ma5_js, ma9_js, ma20_js = [], [], [], []
-    for _, row in df.iterrows():
-        ts_sec = int(to_float(row["timestamp"]) // 1000) + (9 * 3600)
-        candles_js.append({"time": ts_sec, "open": _fwd(row["open"]), "high": _fwd(row["high"]), "low": _fwd(row["low"]), "close": _fwd(row["close"])})
-        if pd.notna(row.get("ma5")):
-            ma5_js.append({"time": ts_sec, "value": _fwd(row["ma5"])})
-        if pd.notna(row.get("ma9")):
-            ma9_js.append({"time": ts_sec, "value": _fwd(row["ma9"])})
-        if pd.notna(row.get("ma20")):
-            ma20_js.append({"time": ts_sec, "value": _fwd(row["ma20"])})
-
-    tf_str = str(chart_tf).upper().strip()
-    step_sec = {"720": 43200, "240": 14400, "60": 3600, "15": 900}.get(tf_str, 43200 if is_long else 3600)
-    whitespace_js = [{"time": candles_js[-1]["time"] + (i * step_sec)} for i in range(1, 7)]
-    y_bot_bound, y_top_bound = min(_fwd(sl_p), _fwd(candle_min_low)) - core_span * 0.05, max(_fwd(tp3_p), _fwd(candle_max_high)) + core_span * 0.06
-    kst_str = datetime.fromtimestamp(to_float(latest_row["timestamp"]) / 1000.0, tz=KST).strftime("%Y-%m-%d %H:%M KST")
-    tf_name = {"720": "12H", "240": "4H", "60": "1H", "15": "15m"}.get(tf_str, "12H" if is_long else "1H")
-    tf_label = f"{tf_name} · LONG-TERM" if is_long else f"{tf_name} · BYBIT"
-    track_badge = {
-        "TRACK_A": "TRACK A · TTM Squeeze", "TRACK_B": "TRACK B · 24H Breakout",
-        "TRACK_C": "TRACK C · Deep Pullback",
-        "TRACK_D": "LONG-TERM · Track D6 Spring" if ("D6" in sub_s or "스프링" in sub_s) else "LONG-TERM · Track D Macro",
-        "TRACK_E": "TRACK E · SFP Reversal", "TRACK_F": "TRACK F · BTC RS Leader",
-        "TRACK_G": "TRACK G · Short Squeeze", "TRACK_H": "TRACK H · Top5 DNA",
-    }.get(track_type, track_type)
-    decimals = 6 if price < 0.01 else (5 if price < 1 else (4 if price < 10 else (3 if price < 1000 else 2)))
-    min_move = 10 ** (-decimals)
-    lw_script_tags = _get_lw_charts_script_tags()
-
-    html_content = f"""<!DOCTYPE html><html><head><meta charset="utf-8">{lw_script_tags}
-<style>
-*{{box-sizing:border-box;margin:0;padding:0}}
-body{{background:#131722;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-system,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}}
-.tv-wrap{{width:960px;height:1280px;display:flex;flex-direction:column}}
-.tv-topbar{{height:112px;background:#181c27;border-bottom:1px solid #2a2e39;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}}
-.tb-row{{display:flex;align-items:center;justify-content:space-between}}
-.tv-symbol{{font-size:26px;font-weight:900;color:#fff}}.tv-tf-badge{{background:#2a2e39;color:#e0e3eb;font-size:13.5px;font-weight:800;padding:4px 10px;border-radius:5px;margin-left:8px}}
-.tv-score-pill{{background:#2962ff;color:#fff;font-size:13px;font-weight:800;padding:5px 12px;border-radius:6px}}
-#chart-box{{position:relative;width:960px;height:836px}}
-#bottom-panel{{height:300px;background:#0f1422;border-top:2px solid #272e40;padding:18px 24px;display:flex;flex-direction:column;justify-content:center;gap:14px}}
-.cc-cta{{background:rgba(41,98,255,0.18);border:1.5px solid rgba(76,201,240,0.45);border-radius:12px;padding:14px 20px;font-size:23px;font-weight:900;color:#fff;text-align:center}}
-.cc-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}
-.cc-box{{background:#181e2e;border:1px solid #2a3144;border-radius:12px;padding:15px 10px;text-align:center}}
-.cc-k{{font-size:13px;color:#9598a1;display:block}}.cc-v{{font-size:21px;font-weight:900;color:#fff;display:block;margin-top:4px}}
-.tv-footer{{height:32px;background:#0a0d14;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}}
-</style></head><body><div class="tv-wrap">
-  <div class="tv-topbar">
-    <div class="tb-row"><div><span class="tv-symbol">${base}USDT.P</span><span class="tv-tf-badge">{tf_label}</span></div><span class="tv-score-pill">{track_badge} · {score} pts</span></div>
-    <div class="tb-row"><span style="font-size:14px;color:#26a69a">O {fmt_price(open_last)} H {fmt_price(high_last)} L {fmt_price(low_last)} C {fmt_price(price)}</span><span style="font-size:13px;color:#b2b5be">{kst_str}</span></div>
-  </div>
-  <div id="chart-box"></div>
-  <div id="bottom-panel">
-    <div class="cc-cta">{WATERMARK_HANDLE} 팔로우+알림설정 해주세요 ♥</div>
-    <div class="cc-grid">
-      <div class="cc-box"><span class="cc-k">포착 현재가</span><span class="cc-v">${fmt_price(price)}</span></div>
-      <div class="cc-box"><span class="cc-k">손절가 (SL)</span><span class="cc-v" style="color:#ef476f">${fmt_price(sl_p)}</span></div>
-      <div class="cc-box"><span class="cc-k">1차 · 2차 목표</span><span class="cc-v" style="color:#4cc9f0">+{p1:g}% / +{p2:g}%</span></div>
-      <div class="cc-box"><span class="cc-k">최종 목표 (TP3)</span><span class="cc-v" style="color:#ffd166">${fmt_price(tp3_p)}</span></div>
-    </div>
-  </div>
-  <div class="tv-footer"><span>{VIDEO_FOOTER_NFA_KR}</span><span>{WATERMARK_HANDLE}</span></div>
-</div><script>
-const lowPiv={low_piv},highPiv={high_piv},upComp={up_comp},downComp={down_comp},decimals={decimals};
-function invScale(y){{if(y>highPiv)return highPiv+(y-highPiv)/Math.max(upComp,1e-6);if(y<lowPiv)return lowPiv-(lowPiv-y)/Math.max(downComp,1e-6);return y;}}
-function fmtReal(val){{const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{{minimumFractionDigits:2,maximumFractionDigits:2}}):p.toFixed(decimals);}}
-const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:836,layout:{{background:{{type:'solid',color:'#131722'}},textColor:'#d1d4dc'}},grid:{{vertLines:{{color:'#1e222d'}},horzLines:{{color:'#1e222d'}}}},rightPriceScale:{{borderColor:'#2a2e39'}},timeScale:{{borderColor:'#2a2e39',timeVisible:true}},localization:{{priceFormatter:fmtReal}}}});
-const cs=chart.addCandlestickSeries({{upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{{type:'custom',minMove:{min_move},formatter:fmtReal}}}});
-const cData={json.dumps(candles_js)};
-cs.setData([...cData,...{json.dumps(whitespace_js)}]);
-cs.setMarkers([{{time:cData[cData.length-1].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}}]);
-chart.addLineSeries({{color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma5_js)});
-chart.addLineSeries({{color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma9_js)});
-chart.addLineSeries({{color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma20_js)});
-[{{p:{_fwd(tp3_p)},c:'#ffd166',t:'TP3 (+{p3:g}%)'}},{{p:{_fwd(tp2_p)},c:'#06d6a0',t:'TP2 (+{p2:g}%)'}},{{p:{_fwd(tp1_p)},c:'#4cc9f0',t:'TP1 (+{p1:g}%)'}},{{p:{_fwd(sl_p)},c:'#ef476f',t:'SL (-{sl_pct}%)'}}].forEach(x=>cs.createPriceLine({{price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}}));
-chart.addLineSeries({{color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false}}).setData([{{time:cData[0].time,value:{y_bot_bound}}},{{time:cData[cData.length-1].time,value:{y_top_bound}}}]);
-chart.timeScale().fitContent();
-requestAnimationFrame(()=>{{window.__CHART_DONE=true;}});
-</script></body></html>"""
-
-    tmp_html_path = None
-    try:
-        from playwright.sync_api import sync_playwright
-        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as f:
-            f.write(html_content)
-            tmp_html_path = f.name
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
-            try:
-                page = browser.new_page(viewport={"width": CHART_CSS_W, "height": CHART_CSS_H}, device_scale_factor=2.0)
-                page.goto(Path(tmp_html_path).resolve().as_uri(), wait_until="load", timeout=25000)
-                page.wait_for_function("window.__CHART_DONE === true", timeout=10000)
-                page.wait_for_timeout(180)
-                return page.screenshot(type="png")
-            finally:
-                browser.close()
-    except Exception as e:
-        print(f"[정적 차트 폴백 예외] {symbol}: {e}")
-        return None
-    finally:
-        if tmp_html_path and os.path.exists(tmp_html_path):
-            try:
-                os.remove(tmp_html_path)
-            except Exception:
-                pass
-
-
-def generate_signal_chart_bytes(res):
-    symbol, price = res.get("symbol", ""), to_float(res.get("price"))
-    if not symbol or price <= 0:
-        return None
-    is_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
-    df, actual_tf = _load_signal_chart_df(symbol, is_long)
-    if df.empty or len(df) < 20:
-        return None
-    return _render_tradingview_lightweight_chart(df, res, chart_tf=actual_tf)
-
-
-def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, created_at, tmpdir, base_total_sec=30.5, lang="kr_jp"):
-    """
-    [익절 리플레이 영상 자막 + 음성 싱크]
-    - kr_jp (X용 · 5단계): 1/5 오프닝 · 2/5 포착근거 · 3/5 수익마감 · 4/5 Rumble 프로필 링크 후원 · 5/5 팔로우
-    - en (럼블 전용 · 6단계): 1/6 오프닝 · 2/6 포착근거 · 3/6 수익마감 · 4/6 TIP 럼블월렛 후원 · 5/6 팔로우 · 6/6 실시간 차트 영상 채널 방문 안내
-    """
-    base = str(close_info.get("base_coin") or str(close_info.get("symbol", "")).replace("USDT", "")).upper()
-    hook_ko = str(close_info.get("x_hook_ko") or "").strip()
-    hook_jp = str(close_info.get("x_hook_jp") or "").strip()
-    hook_en = str(close_info.get("x_hook_en") or "").strip()
-    if not hook_ko or not hook_jp or not hook_en:
-        t_ko, t_jp, t_en = build_x_hook_triplet(close_info)
-        hook_ko = hook_ko or t_ko
-        hook_jp = hook_jp or t_jp
-        hook_en = hook_en or t_en
-
-    entry_str = fmt_price(entry_p)
-    entry_num = entry_str.replace(",", "")
-    pct_str = f"{total_realized_pct:.2f}"
-    pct_spoken = f"{total_realized_pct:.1f}"
-
-    if lang == "en":
-        voice, rate, gtts_lang = EN_TTS_VOICE, EN_TTS_RATE, "en"
-        dt_utc = datetime.fromtimestamp(created_at, tz=timezone.utc)
-        date_en = dt_utc.strftime("%b %d")
-        date_en_spoken = dt_utc.strftime("%B %d")
-        raw_specs = [
-            _unified_opening_spec("en", step_str="1 / 6"),
-            {
-                "step": "2 / 6", "tag": "SIGNAL",
-                "l1": f'{date_en}, spotted on "{hook_en}"',
-                "l2": f"${base} triggered on the bullish scanner",
-                "sub": "",
-                "tts_text": f"On {date_en_spoken}, {base} was spotted on the scanner based on {hook_en}.",
-            },
-            {
-                "step": "3 / 6", "tag": "PROFIT",
-                "l1": f"Entry ${entry_str} · Final Return +{pct_str}%",
-                "l2": "Position closed in profit ❤️",
-                "sub": "",
-                "tts_text": f"Entry price {entry_num} dollars. Closed with a final return of plus {pct_spoken} percent.",
-            },
-            {
-                "step": "4 / 6", "tag": "SUPPORT",
-                "l1": "If this helped you take profit, a coffee or server tip",
-                "l2": "via TIP (Rumble Wallet) at the bottom right is a huge help ☕",
-                "sub": "",
-                "tts_text": "If this helped you take profit, supporting server costs or a cup of coffee using the TIP button with Rumble Wallet at the bottom right would be a huge help.",
-            },
-            _unified_ending_spec("en", step_str="5 / 6"),
-            _rumble_en_channel_cta_spec(step_str="6 / 6"),
-        ]
-    else:
-        voice, rate, gtts_lang = JP_TTS_VOICE, JP_TTS_RATE, "ja"
-        dt_kst = datetime.fromtimestamp(created_at, tz=KST)
-        date_ko, date_jp = f"{dt_kst.month}월 {dt_kst.day}일", f"{dt_kst.month}月{dt_kst.day}日"
-        raw_specs = [
-            _unified_opening_spec("kr_jp", step_str="1 / 5"),
-            {
-                "step": "2 / 5", "tag": "SIGNAL",
-                "l1": f'{date_ko}, "{hook_ko}" 근거로',
-                "l2": f"${base} 종목이 검색기에 포착되었습니다",
-                "sub": f"{date_jp}、「{hook_jp}」で{base}を捕捉",
-                "tts_text": f"{date_jp}、「{hook_jp}」の根拠で、{base}がスキャナーに捕捉されました。",
-            },
-            {
-                "step": "3 / 5", "tag": "PROFIT",
-                "l1": f"진입가격 {entry_str} 달러 · 최종 수익률 +{pct_str}%",
-                "l2": "마감되었습니다 ❤️",
-                "sub": f"エントリー ${entry_str} · 最終収益率 +{pct_str}% で決済されました ❤️",
-                "tts_text": f"エントリー価格、{entry_num}ドル。最終収益率、プラス{pct_spoken}パーセントで決済されました。",
-            },
-            {
-                "step": "4 / 5", "tag": "SUPPORT",
-                "l1": "수익실현의 도움이 되셨다면, 프로필 링크(Rumble)에서",
-                "l2": "서버비·커피 한 잔 후원해주시면 큰 힘이 됩니다 ☕",
-                "sub": "利益確定のお役に立てましたら、プロフィールのRumbleリンクからサーバー代やコーヒー1杯のご支援をいただけると大きな励みになります ☕",
-                "tts_text": "利益確定のお役に立てましたら、プロフィールのランブルリンクから、サーバー代やコーヒー一杯のご支援をいただけると、大きな励みになります。",
-            },
-            _unified_ending_spec("kr_jp", step_str="5 / 5"),
-        ]
-
-    durs, paths = [], []
-    tts_ok, tts_err = True, ""
-    for idx, sp in enumerate(raw_specs):
-        mp3_p = os.path.join(tmpdir, f"tts_seg_{lang}_{idx}.mp3")
-        ok, err = _synth_voice_segment(sp["tts_text"], mp3_p, voice=voice, rate=rate, gtts_lang=gtts_lang)
-        if not ok:
-            tts_ok, tts_err = False, err
-            break
-        durs.append(_probe_audio_duration_sec(mp3_p, default_sec=3.5))
-        paths.append(mp3_p)
-
-    if not tts_ok or len(durs) != len(raw_specs):
-        return [], base_total_sec, False, tts_err
-
-    s0 = 0.25
-    e0 = s0 + durs[0]
-    s1 = max(e0 + 0.50, 2.30)
-    e1 = s1 + durs[1]
-    s2 = max(e1 + 1.00, 15.00)
-    e2 = s2 + durs[2]
-    s3 = max(e2 + 0.70, 22.00)
-    e3 = s3 + durs[3]
-    s4 = max(e3 + 0.70, 28.00)
-    e4 = s4 + durs[4]
-
-    starts = [s0, s1, s2, s3, s4]
-    ends = [e0, e1, e2, e3, e4]
-    if len(raw_specs) >= 6:
-        s5 = e4 + 0.55
-        e5 = s5 + durs[5]
-        starts.append(s5)
-        ends.append(e5)
-        final_total_sec = max(base_total_sec, e5 + 0.90)
-    else:
-        final_total_sec = max(base_total_sec, e4 + 0.90)
-
-    segments = []
-    for i, sp in enumerate(raw_specs):
-        segments.append({
-            "step": sp["step"], "tag": sp["tag"],
-            "l1": sp["l1"], "l2": sp["l2"], "sub": sp["sub"],
-            "audio_path": paths[i], "audio_start": round(starts[i], 3),
-            "audio_dur": round(durs[i], 3), "audio_end": round(ends[i], 3),
-            "sub_start": round(0.0 if i == 0 else starts[i] - 0.15, 3),
-            "sub_end": round(final_total_sec if i == len(raw_specs) - 1 else starts[i + 1] - 0.15, 3),
-        })
-    return segments, final_total_sec, True, ""
-
-
+# =============================================================================
+# 5. 실전 <익절 리플레이 영상> 엔진 (3D 황소+콧김 · AI 엔진 2초 · PROFIT 단일표기)
+# =============================================================================
 def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="kr_jp"):
     """
-    [익절 리플레이 풀HD 세로형 1080x1440 엔진]
-    - lang="kr_jp": X용 (5단계 한/일 자막 · 일본어 음성 · 4/5 Rumble 프로필 링크 후원 안내 포함)
-    - lang="en": 럼블 전용 (6단계 100% 영문 차트·자막·음성 · 4/6 TIP 럼블월렛 후원 · 6/6 채널 방문 안내 포함)
+    [B.C.S 실전 익절 리플레이 영상 엔진 v14]
+    - 0~1s: ENTRY → EXIT 완성 아치 + 콜아웃 썸네일 보존
+    - 1~3s: AI 신경망 엔진(2초 · 3D 얼굴 황소+콧김 · 포착 실측 수치 10종 무작위 점화)
+    - 3~4s: 엔진 블러 페이드아웃되며 캔들 리플레이 즉시 시작 (레이더 제외 · 상단 PROFIT 단일표기)
+    - TP1/TP2/TP3 돌파 시 엣지 글로우 + 충격파 + TP3 폭죽 + 자체 SFX 동기화
+    - 자막: 오프닝 → '영상 끝에 진입 근거가 나오니 꼭 확인하세요' → 수익마감 → 후원 → 팔로우 → [채널(EN)] → 진입근거(마지막)
     """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
@@ -1713,103 +1701,165 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
         last_ts_sec = ts_sec
         o_v, h_v, l_v, c_v, v_v = to_float(row["open"]), to_float(row["high"]), to_float(row["low"]), to_float(row["close"]), to_float(row["volume"])
         candles_js.append({"time": ts_sec, "open": o_v, "high": h_v, "low": l_v, "close": c_v})
-        vol_js.append({"time": ts_sec, "value": v_v, "color": "rgba(38, 166, 154, 0.38)" if c_v >= o_v else "rgba(239, 83, 80, 0.38)"})
+        vol_js.append({"time": ts_sec, "value": v_v, "color": "rgba(38,166,154,0.38)" if c_v >= o_v else "rgba(239,83,80,0.38)"})
         ma5_js.append({"time": ts_sec, "value": to_float(row["ma5"])} if pd.notna(row.get("ma5")) else None)
         ma9_js.append({"time": ts_sec, "value": to_float(row["ma9"])} if pd.notna(row.get("ma9")) else None)
         ma20_js.append({"time": ts_sec, "value": to_float(row["ma20"])} if pd.notna(row.get("ma20")) else None)
         time_strs.append(datetime.fromtimestamp(ts_ms / 1000.0, tz=tz_use).strftime(f"%Y-%m-%d %H:%M {tz_suffix}"))
 
+    hit1_i = hit2_i = hit3_i = None
+    for idx_i in range(entry_idx, exit_idx + 1):
+        b = candles_js[idx_i]
+        if hit1_i is None and b["high"] >= tp1_p:
+            hit1_i = idx_i
+        if hit2_i is None and (b["close"] >= tp2_p or b["high"] >= tp3_p):
+            hit2_i = idx_i
+        if hit3_i is None and b["high"] >= tp3_p:
+            hit3_i = idx_i
+
     tail_bars = max(5, min(42, int(round(len(candles_js) * 0.08))))
     ws_tail = [{"time": candles_js[-1]["time"] + (i * step_sec)} for i in range(1, tail_bars + 1)]
     decimals = 6 if entry_p < 0.01 else (5 if entry_p < 1 else (4 if entry_p < 10 else (3 if entry_p < 1000 else 2)))
-    min_move = 10 ** (-decimals)
-    lw_script_tags = _get_lw_charts_script_tags()
 
     pos_badge = "LONG-TERM REPLAY" if is_long else f"{track_type.replace('_', ' ')} REPLAY"
     price_diff_abs = abs(exit_p - entry_p)
     price_diff_prefix = "+" if exit_p >= entry_p else "-"
     exit_headline = f"+{total_realized_pct:.2f}% ({price_diff_prefix}{fmt_price(price_diff_abs)}) · {hold_str}"
 
-    t_ko, _, t_en = build_x_hook_triplet(close_info)
-    hook_card = (str(close_info.get("x_hook_en") or "").strip() or t_en) if is_en else (str(close_info.get("x_hook_ko") or "").strip() or t_ko)
-
-    ui_badge = "🎙️ DANPYUNG PROFIT REPLAY · EN" if is_en else "🎙️ 단평 익절 리플레이 · KR / JP"
+    ui_badge = f"🎙️ {BRAND_NAME} PROFIT REPLAY · EN" if is_en else f"🎙️ {BRAND_NAME} 익절 리플레이 · KR / JP"
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
-    ui_init_step = "1 / 6" if is_en else "1 / 5"
-    ui_clean_lbls = ("Entry Price", "Peak Gain", "Final Return", "Holding Time") if is_en else ("진입가격", "최고 상승폭", "최종 수익률", "보유 기간")
+    ui_init_step = "1 / 7" if is_en else "1 / 6"
     ui_stages = {
-        "prep": "🟢 ENTRY Spotted · Starting Replay" if is_en else "🟢 ENTRY 포착 완료 · 리플레이 시작",
         "tp3": "🚀 TP3 50% Secured · Trailing Active" if is_en else "🚀 TP3 50% 익절 · 트레일링 가동",
         "tp2": "🛡️ TP2 Confirmed · Stop Moved to TP1" if is_en else "🛡️ TP2 안착 · TP1 방어선 고정",
         "tp1": "✅ TP1 Hit · Holding 100%" if is_en else "✅ TP1 돌파 · 100% 홀딩",
     }
+    ai_nodes = build_coin_real_agent_nodes(close_info, is_profit=True, tp3_pct=max_fav_val, sl_pct=sl_pct, real_pct=total_realized_pct)
 
-    in_fps, out_fps = 10, 30
-    base_frames, thumb_end, play_start, play_end, outro_static_start = 305, 20, 30, 259, 270
     js_errors = []
-
     try:
         from playwright.sync_api import sync_playwright
         with tempfile.TemporaryDirectory() as tmpdir:
-            segments, final_total_sec, tts_ok, tts_err = _build_profit_narration_plan(
-                close_info, entry_p, total_realized_pct, created_at, tmpdir, base_total_sec=base_frames / float(in_fps), lang=lang
+            sfx = generate_sfx_pack(tmpdir)
+            plan, final_total_sec, tts_ok, tts_err = _build_profit_narration_plan(
+                close_info, entry_p, total_realized_pct, created_at, tmpdir, lang=lang
             )
-            make_voiced = bool(tts_ok)
-            make_clean = bool(include_clean) or (not make_voiced)
-            voiced_frames = max(base_frames, int(round(final_total_sec * in_fps))) if make_voiced else base_frames
-            sub_meta_js = [{"step": s["step"], "tag": s["tag"], "l1": s["l1"], "l2": s["l2"], "sub": s["sub"]} for s in segments]
-            init_mode = "sub" if (make_voiced and not make_clean) else "clean"
+
+            if plan is None:
+                # TTS 실패 시에도 3D 황소 + 무음 폴백 영상 정상 생성
+                play_start_sec, play_end_sec, reason_start_sec = 3.0, 17.5, 22.0
+                segments = []
+            else:
+                segments = plan["segments"]
+                play_start_sec = plan["play_start_sec"]
+                play_end_sec = plan["play_end_sec"]
+                reason_start_sec = plan["reason_start_sec"]
+                final_total_sec = plan["total_sec"]
+
+            total_frames = max(320, int(round(final_total_sec * IN_FPS)))
+
+            def _bar_to_sec(bi):
+                if bi is None:
+                    return None
+                return play_start_sec + ((bi - entry_idx) / max(1, exit_idx - entry_idx)) * (play_end_sec - play_start_sec)
+
+            tts_tracks = [(s["audio_path"], s["audio_start"], 1.22) for s in segments if s.get("audio_path")] if tts_ok else []
+            sfx_tracks = [
+                (sfx["whoosh"], 1.00, 0.28),
+                (sfx["tick"], 1.45, 0.22),
+                (sfx["tick"], 2.05, 0.20),
+                (sfx["lock"], 2.45, 0.30),
+                (sfx["lock"], reason_start_sec, 0.24),
+            ]
+            for k, bi, vol in (("tp1", hit1_i, 0.30), ("tp2", hit2_i, 0.32), ("tp3", hit3_i, 0.38)):
+                ts_ev = _bar_to_sec(bi)
+                if ts_ev is not None:
+                    sfx_tracks.append((sfx[k], ts_ev, vol))
+
+            sub_meta_js = [
+                {
+                    "step": s["step"], "tag": s["tag"], "l1": s["l1"], "l2": s["l2"], "sub": s["sub"],
+                    "a0": s["audio_start"], "a1": s["audio_end"], "s0": s["sub_start"], "s1": s["sub_end"],
+                }
+                for s in segments
+            ]
+
+            cfg_obj = {
+                "candles": candles_js, "vols": vol_js, "ma5": ma5_js, "ma9": ma9_js, "ma20": ma20_js,
+                "tAll": time_strs, "wsTail": ws_tail,
+                "entryIdx": entry_idx, "exitIdx": exit_idx,
+                "entryP": entry_p, "exitP": exit_p, "tp1P": tp1_p, "tp2P": tp2_p, "tp3P": tp3_p, "slP": sl_p,
+                "p1": p1, "p2": p2, "p3": p3, "slPct": sl_pct, "realPct": total_realized_pct,
+                "hit1T": _bar_to_sec(hit1_i) if hit1_i is not None else -99.0,
+                "hit2T": _bar_to_sec(hit2_i) if hit2_i is not None else -99.0,
+                "hit3T": _bar_to_sec(hit3_i) if hit3_i is not None else -99.0,
+                "yMin": y_min_anchor, "yMax": y_max_anchor, "decimals": decimals,
+                "inFps": IN_FPS, "totalFrames": total_frames,
+                "playStart": play_start_sec, "playEnd": play_end_sec,
+                "segs": sub_meta_js, "uiS": ui_stages, "aiNodes": ai_nodes,
+            }
+
+            intro_html = build_ai_intro_html(
+                f"${base}USDT.P",
+                f"PROFIT CLOSED · +{total_realized_pct:.2f}%",
+                is_profit=True,
+                footer_stat=f"⚡ ENTRY ${fmt_price(entry_p)} → PEAK +{max_fav_val:.1f}% → FINAL +{total_realized_pct:.2f}% · TELEMETRY",
+            )
+            wave_bars = "".join('<div class="wbar"></div>' for _ in range(14))
             sub_jp_display = "none" if is_en else "block"
 
-            html_content = f"""<!DOCTYPE html><html><head><meta charset="utf-8">{lw_script_tags}
+            html_tpl = """<!DOCTYPE html><html><head><meta charset="utf-8">__LW_JS__
 <style>
-*{{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}}
-body{{background:#131722;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Segoe UI',-apple-system,Roboto,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}}
-.tv-wrap{{width:960px;height:1280px;background:#131722;display:flex;flex-direction:column}}
-.tv-topbar{{height:112px;background:#181c27;border-bottom:1px solid #2a2e39;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}}
-.tb-row{{display:flex;align-items:center;justify-content:space-between}}
-.tv-left,.tv-right{{display:flex;align-items:center;gap:10px}}
-.tv-symbol{{font-size:26px;font-weight:900;color:#fff}}.tv-tf-badge{{background:#2a2e39;color:#e0e3eb;font-size:14px;font-weight:800;padding:4px 10px;border-radius:5px}}
-.tv-replay-pill{{background:#2962ff;color:#fff;font-size:13px;font-weight:800;padding:5px 12px;border-radius:6px}}
-.tv-handle-pill{{background:rgba(255,255,255,0.08);border:1px solid #3d4354;color:#f0f3fa;font-size:14px;font-weight:800;padding:5px 12px;border-radius:6px}}
-.tv-ohlc{{display:flex;gap:12px;font-size:14px;font-weight:700;color:#9598a1}}.tv-val-up{{color:#26a69a}}.tv-val-dn{{color:#ef5350}}
-#chart-box{{position:relative;width:960px;height:836px;overflow:hidden}}
-.tv-ma-legend{{position:absolute;top:10px;left:14px;z-index:20;display:flex;gap:12px;font-size:12.5px;font-weight:700;background:rgba(19,23,34,0.88);padding:5px 12px;border-radius:6px;border:1px solid #2a2e39}}
-.live-hud{{position:absolute;top:48px;left:50%;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}}
-.pnl-pill{{background:rgba(15,20,32,0.90);border:2.5px solid #26a69a;border-radius:14px;padding:10px 30px;display:flex;flex-direction:column;align-items:center;min-width:238px;box-shadow:0 10px 28px rgba(0,0,0,0.55)}}
-.pnl-label{{font-size:13px;font-weight:800;color:#9aa3b2;letter-spacing:1.2px}}.pnl-val{{font-size:44px;font-weight:900;color:#00e676;line-height:1.1;margin-top:2px}}
-.stage-pill{{background:rgba(41,98,255,0.28);border:1.5px solid #4cc9f0;color:#e0f7fa;font-size:15px;font-weight:800;padding:7px 16px;border-radius:9px;display:none;white-space:nowrap}}
-#result-overlay{{position:absolute;inset:0;pointer-events:none;z-index:30;opacity:0}}
-#arc-svg{{position:absolute;inset:0;width:960px;height:836px;overflow:visible}}
-.tv-callout{{position:absolute;background:linear-gradient(135deg,#2962ff 0%,#1d4ed8 100%);color:#fff;border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,0.62);white-space:nowrap}}
-.tv-callout-exit{{padding:11px 18px}}.tv-callout-exit .co-main{{font-size:23px;font-weight:900}}.tv-callout-exit .co-sub{{font-size:16px;font-weight:800;color:#e8f0ff;margin-top:4px;display:flex;gap:12px}}
-.tv-callout-entry{{padding:10px 16px}}.tv-callout-entry .co-main{{font-size:20px;font-weight:900}}.tv-callout-entry .co-sub{{font-size:15px;font-weight:700;color:#e0ecff;margin-top:3px}}
-.co-caret-down{{position:absolute;bottom:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:9px solid #1f52df}}
-.co-caret-up{{position:absolute;top:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:9px solid #2962ff}}
-#bottom-panel{{height:300px;width:960px;background:linear-gradient(180deg,#121725 0%,#0c101a 100%);border-top:2px solid #272e40;padding:16px 24px;display:flex;flex-direction:column;justify-content:center}}
-#clean-card{{display:flex;flex-direction:column;gap:14px;height:100%;justify-content:center}}
-.cc-hook{{background:rgba(41,98,255,0.16);border:1px solid rgba(76,201,240,0.35);border-radius:12px;padding:12px 18px;font-size:19px;font-weight:800;color:#e8f1ff;text-align:center}}
-.cc-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}
-.cc-box{{background:#181e2e;border:1px solid #2a3144;border-radius:12px;padding:14px 12px;display:flex;flex-direction:column;align-items:center;gap:6px}}
-.cc-k{{font-size:13px;font-weight:700;color:#9598a1}}.cc-v{{font-size:22px;font-weight:900;color:#fff}}.cc-v-profit{{color:#00e676;font-size:25px}}
-#sub-card{{display:none;flex-direction:column;justify-content:center;gap:12px;height:100%}}
-.sub-head{{display:flex;align-items:center;justify-content:space-between}}
-.sub-badge{{background:#2962ff;color:#fff;font-size:13.5px;font-weight:800;padding:5px 14px;border-radius:999px;letter-spacing:0.3px}}
-.sub-step{{background:rgba(255,255,255,0.08);border:1px solid #3a4258;color:#cbd5e1;font-size:13px;font-weight:800;padding:4px 12px;border-radius:999px}}
-.sub-box{{width:100%;background:rgba(24,30,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:16px;padding:18px 22px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:10px;justify-content:center;min-height:212px}}
-.sub-l1{{font-size:27px;font-weight:900;color:#fff;line-height:1.34;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}}
-.sub-l2{{font-size:25px;font-weight:900;color:#ffd166;line-height:1.32;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}}
-.sub-jp{{display:{sub_jp_display};font-size:17px;font-weight:700;color:#93c5fd;line-height:1.32;border-top:1px solid rgba(255,255,255,0.10);padding-top:8px;margin-top:2px;word-break:keep-all}}
-.tv-footer{{height:32px;background:#0a0d14;border-top:1px solid #1f2430;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}}
-.prog-wrap{{width:150px;height:5px;background:#222632;border-radius:3px;overflow:hidden}}.prog-fill{{height:100%;width:0%;background:linear-gradient(90deg,#2962ff,#00e676)}}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Segoe UI',-apple-system,Roboto,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}
+.tv-wrap{width:960px;height:1280px;background:#0b101d;display:flex;flex-direction:column}
+.tv-topbar{height:112px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}
+.tb-row{display:flex;align-items:center;justify-content:space-between}
+.tv-left,.tv-right{display:flex;align-items:center;gap:10px}
+.tv-symbol{font-size:26px;font-weight:900;color:#fff}.tv-tf-badge{background:#233150;color:#e0e7f1;font-size:14px;font-weight:800;padding:4px 10px;border-radius:5px}
+.tv-replay-pill{background:linear-gradient(90deg,#059669,#00e676);color:#06121b;font-size:13px;font-weight:900;padding:5px 12px;border-radius:6px}
+.tv-handle-pill{background:rgba(255,255,255,0.08);border:1px solid #3d4862;color:#f0f6ff;font-size:14px;font-weight:800;padding:5px 12px;border-radius:6px}
+.tv-ohlc{display:flex;gap:12px;font-size:14px;font-weight:700;color:#94a3b8}.tv-val-up{color:#26a69a}.tv-val-dn{color:#ef5350}
+#chart-box{position:relative;width:960px;height:836px;overflow:hidden;border:4px solid transparent}
+.tv-ma-legend{position:absolute;top:10px;left:14px;z-index:20;display:flex;gap:12px;font-size:12.5px;font-weight:700;background:rgba(11,16,29,0.88);padding:5px 12px;border-radius:6px;border:1px solid #24304a}
+.live-hud{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.pnl-pill{background:rgba(10,16,28,0.92);border:2.5px solid #26a69a;border-radius:14px;padding:10px 30px;display:flex;flex-direction:column;align-items:center;min-width:236px;box-shadow:0 10px 28px rgba(0,0,0,0.55)}
+.pnl-label{font-size:13px;font-weight:900;color:#94a3b8;letter-spacing:2px}.pnl-val{font-size:44px;font-weight:900;color:#00e676;line-height:1.1;margin-top:2px}
+.stage-pill{background:rgba(41,98,255,0.28);border:1.5px solid #4cc9f0;color:#e0f7fa;font-size:15px;font-weight:800;padding:7px 16px;border-radius:999px;display:none;white-space:nowrap}
+#fx-canvas{position:absolute;inset:0;width:960px;height:836px;pointer-events:none;z-index:29}
+#result-overlay{position:absolute;inset:0;pointer-events:none;z-index:30;opacity:0}
+#arc-svg{position:absolute;inset:0;width:960px;height:836px;overflow:visible}
+.tv-callout{position:absolute;background:linear-gradient(135deg,#2962ff 0%,#1d4ed8 100%);color:#fff;border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,0.62);white-space:nowrap}
+.tv-callout-exit{padding:11px 18px}.tv-callout-exit .co-main{font-size:23px;font-weight:900}.tv-callout-exit .co-sub{font-size:16px;font-weight:800;color:#e8f0ff;margin-top:4px;display:flex;gap:12px}
+.tv-callout-entry{padding:10px 16px}.tv-callout-entry .co-main{font-size:20px;font-weight:900}.tv-callout-entry .co-sub{font-size:15px;font-weight:700;color:#e0ecff;margin-top:3px}
+.co-caret-down{position:absolute;bottom:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:9px solid #1f52df}
+.co-caret-up{position:absolute;top:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:9px solid #2962ff}
+#bottom-panel{height:300px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:12px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
+.b-head{display:flex;align-items:center;justify-content:space-between}
+.b-head-l{display:flex;align-items:center;gap:8px}
+.sub-badge{background:#2563eb;color:#fff;font-size:13px;font-weight:800;padding:4px 13px;border-radius:999px}
+.sub-step{background:rgba(255,255,255,0.08);border:1px solid #3a4664;color:#cbd5e1;font-size:12.5px;font-weight:800;padding:3px 10px;border-radius:999px}
+.wave-wrap{display:flex;align-items:center;gap:4px;height:26px;padding:4px 12px;background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.38);border-radius:999px}
+.wbar{width:4px;height:6px;border-radius:3px;background:linear-gradient(180deg,#00e5ff,#00e676)}
+.b-main{display:flex;align-items:center;gap:14px;flex:1}
+.bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:190px;flex-shrink:0}
+.bot-tag{margin-top:-6px;font-size:12px;font-weight:900;color:#00e5ff;background:rgba(0,229,255,0.12);border:1.2px solid rgba(0,229,255,0.55);padding:3px 12px;border-radius:999px;letter-spacing:0.6px}
+.sub-box{flex:1;margin-left:4px;background:rgba(20,28,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:16px;padding:15px 18px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:8px;justify-content:center;min-height:208px}
+.sub-l1{font-size:22.5px;font-weight:900;color:#fff;line-height:1.34;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
+.sub-l2{font-size:20.5px;font-weight:900;color:#ffd166;line-height:1.30;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
+.sub-jp{display:__SUB_JP_DISP__;font-size:14.8px;font-weight:700;color:#93c5fd;line-height:1.32;border-top:1px solid rgba(255,255,255,0.10);padding-top:7px;word-break:keep-all}
+.tv-footer{height:32px;background:#070a12;border-top:1px solid #1c2436;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}
+.prog-wrap{width:150px;height:5px;background:#1e2638;border-radius:3px;overflow:hidden}.prog-fill{height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#00e676)}
+__AI_INTRO_CSS__
 </style></head><body><div class="tv-wrap">
   <div class="tv-topbar">
-    <div class="tb-row"><div class="tv-left"><span class="tv-symbol">${base}USDT.P</span><span class="tv-tf-badge">{tf_label} · REPLAY</span></div><div class="tv-right"><span class="tv-replay-pill">{pos_badge}</span><span class="tv-handle-pill">{WATERMARK_HANDLE}</span></div></div>
-    <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">{fmt_price(entry_p)}</span></span><span>H <span id="oh-h" class="tv-val-up">{fmt_price(entry_p)}</span></span><span>L <span id="oh-l" class="tv-val-up">{fmt_price(entry_p)}</span></span><span>C <span id="oh-c" class="tv-val-up">{fmt_price(entry_p)}</span></span></div><span id="top-time" style="font-size:13px;font-weight:700;color:#b2b5be">{time_strs[exit_idx]}</span></div>
+    <div class="tb-row"><div class="tv-left"><span class="tv-symbol">__SYM__</span><span class="tv-tf-badge">__TFLBL__ · REPLAY</span></div><div class="tv-right"><span class="tv-replay-pill">__POS_BADGE__</span><span class="tv-handle-pill">__HANDLE__</span></div></div>
+    <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">-</span></span><span>H <span id="oh-h" class="tv-val-up">-</span></span><span>L <span id="oh-l" class="tv-val-up">-</span></span><span>C <span id="oh-c" class="tv-val-up">-</span></span></div><span id="top-time" style="font-size:13px;font-weight:700;color:#b2b5be">-</span></div>
   </div>
   <div id="chart-box">
     <div class="tv-ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span></div>
-    <div class="live-hud" id="live-hud"><div class="pnl-pill" id="pnl-box"><span class="pnl-label">LIVE RETURN</span><span class="pnl-val" id="pnl-val">+0.0%</span></div><div id="stage-pill" class="stage-pill"></div></div>
+    <div class="live-hud" id="live-hud"><div class="pnl-pill" id="pnl-box"><span class="pnl-label">PROFIT</span><span class="pnl-val" id="pnl-val">+0.0%</span></div><div id="stage-pill" class="stage-pill"></div></div>
+    <canvas id="fx-canvas" width="960" height="836"></canvas>
     <div id="result-overlay">
       <svg id="arc-svg" viewBox="0 0 960 836">
         <line id="exit-guide" x1="0" y1="0" x2="0" y2="0" stroke="#60a5fa" stroke-width="2.2" stroke-dasharray="5,4" opacity="0"/>
@@ -1819,54 +1869,80 @@ body{{background:#131722;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto San
         <circle id="dot-exit" cx="0" cy="0" r="6.5" fill="#2962ff" stroke="#fff" stroke-width="2.2"/>
         <polygon id="arc-head" points="0,0 -15,-7 -11,0 -15,7" fill="#3b82f6" stroke="#fff" stroke-width="0.8"/>
       </svg>
-      <div id="callout-exit" class="tv-callout tv-callout-exit"><div class="co-main">{exit_headline}</div><div class="co-sub"><span>EXIT ${fmt_price(exit_p)}</span><span>🕒 {exit_dt_str}</span></div><div id="caret-exit" class="co-caret-down"></div></div>
-      <div id="callout-entry" class="tv-callout tv-callout-entry"><div id="caret-entry" class="co-caret-up"></div><div class="co-main">ENTRY ${fmt_price(entry_p)}</div><div class="co-sub">🕒 {entry_dt_str}</div></div>
+      <div id="callout-exit" class="tv-callout tv-callout-exit"><div class="co-main">__EXIT_HEAD__</div><div class="co-sub"><span>EXIT $__EXIT_P__</span><span>🕒 __EXIT_DT__</span></div><div id="caret-exit" class="co-caret-down"></div></div>
+      <div id="callout-entry" class="tv-callout tv-callout-entry"><div id="caret-entry" class="co-caret-up"></div><div class="co-main">ENTRY $__ENTRY_P__</div><div class="co-sub">🕒 __ENTRY_DT__</div></div>
     </div>
+    __AI_INTRO_HTML__
   </div>
   <div id="bottom-panel">
-    <div id="clean-card"><div class="cc-hook">📌 {html.escape(hook_card)}</div><div class="cc-grid"><div class="cc-box"><span class="cc-k">{ui_clean_lbls[0]}</span><span class="cc-v">${fmt_price(entry_p)}</span></div><div class="cc-box"><span class="cc-k">{ui_clean_lbls[1]}</span><span class="cc-v" style="color:#4cc9f0">+{max_fav_val:.1f}%</span></div><div class="cc-box"><span class="cc-k">{ui_clean_lbls[2]}</span><span class="cc-v cc-v-profit">+{total_realized_pct:.2f}%</span></div><div class="cc-box"><span class="cc-k">{ui_clean_lbls[3]}</span><span class="cc-v">{hold_str}</span></div></div></div>
-    <div id="sub-card"><div class="sub-head"><span class="sub-badge">{ui_badge}</span><span class="sub-step" id="sub-step">{ui_init_step}</span></div><div class="sub-box" id="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div></div>
+    <div class="b-head">
+      <div class="b-head-l"><span class="sub-badge">__UI_BADGE__</span><span class="sub-step" id="sub-step">__INIT_STEP__</span></div>
+      <div class="wave-wrap">__WAVE_BARS__</div>
+    </div>
+    <div class="b-main">
+      __BULL_BOT_HTML__
+      <div class="sub-box" id="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div>
+    </div>
   </div>
-  <div class="tv-footer"><span>{ui_footer}</span><div class="prog-wrap"><div class="prog-fill" id="prog-fill"></div></div></div>
-</div><script>
-const cAll={json.dumps(candles_js)},vAll={json.dumps(vol_js)},m5All={json.dumps(ma5_js)},m9All={json.dumps(ma9_js)},m20All={json.dumps(ma20_js)},tAll={json.dumps(time_strs)},wsTail={json.dumps(ws_tail)},subMeta={json.dumps(sub_meta_js, ensure_ascii=False)},uiS={json.dumps(ui_stages, ensure_ascii=False)};
-const entryIdx={entry_idx},exitIdx={exit_idx},entryP={entry_p},exitP={exit_p},tp1P={tp1_p},tp2P={tp2_p},tp3P={tp3_p},slP={sl_p},decimals={decimals},yMinAnchor={y_min_anchor},yMaxAnchor={y_max_anchor};
-function fmtP(v){{if(!v||v<=0)return '0.0000';return v>=1000?v.toLocaleString('en-US',{{minimumFractionDigits:2,maximumFractionDigits:2}}):v.toFixed(decimals);}}
+  <div class="tv-footer"><span>__UI_FOOTER__</span><div class="prog-wrap"><div class="prog-fill" id="prog-fill"></div></div></div>
+</div>
+<script>
+const C = __CFG_JSON__;
+__BULL_3D_JS__
+function fmtP(v){if(!v||v<=0)return'0.0000';return v>=1000?v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):v.toFixed(C.decimals);}
 const HEART_SVG='<svg style="display:inline-block;width:0.95em;height:0.95em;vertical-align:-0.12em;margin-left:4px" viewBox="0 0 24 24" fill="#ff3b5c"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
 const COFFEE_SVG='<svg style="display:inline-block;width:1.0em;height:1.0em;vertical-align:-0.14em;margin-left:5px" viewBox="0 0 24 24" fill="none"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z" fill="#d97706" stroke="#fde68a" stroke-width="1.6"/><path d="M16 10h2.2a2.3 2.3 0 0 1 0 4.6H16" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/><path d="M8 6.2c0-1 .8-1.4.8-2.2M11.5 6.2c0-1 .8-1.4.8-2.2" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/><path d="M3 21h14" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/></svg>';
-function setTextWithIcons(el,txt){{
+function setTextWithIcons(el,txt){
   const s=String(txt||'');
-  if(s.indexOf('❤️')===-1&&s.indexOf('☕')===-1){{el.textContent=s;return;}}
+  if(s.indexOf('❤️')===-1&&s.indexOf('☕')===-1){el.textContent=s;return;}
   const esc=s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   el.innerHTML=esc.split('❤️').join(HEART_SVG).split('☕').join(COFFEE_SVG);
-}}
-const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:836,layout:{{background:{{type:'solid',color:'#131722'}},textColor:'#d1d4dc',fontSize:12}},grid:{{vertLines:{{color:'#1e222d'}},horzLines:{{color:'#1e222d'}}}},watermark:{{visible:true,fontSize:66,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.14)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#2a2e39',scaleMargins:{{top:0.06,bottom:0.09}},entireTextOnly:true}},timeScale:{{borderColor:'#2a2e39',timeVisible:true,rightOffset:2}},localization:{{priceFormatter:fmtP}}}});
-chart.addLineSeries({{color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}}).setData([{{time:cAll[0].time,value:yMinAnchor}},{{time:wsTail[wsTail.length-1].time,value:yMaxAnchor}}]);
-const candleSeries=chart.addCandlestickSeries({{upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{{type:'custom',minMove:{min_move},formatter:fmtP}}}});
-const ma5Series=chart.addLineSeries({{color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}});
-const ma9Series=chart.addLineSeries({{color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}});
-const ma20Series=chart.addLineSeries({{color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false}});
-const volSeries=chart.addHistogramSeries({{priceFormat:{{type:'volume'}},priceScaleId:'vol_scale',priceLineVisible:false,lastValueVisible:false}});
-chart.priceScale('vol_scale').applyOptions({{scaleMargins:{{top:0.90,bottom:0.0}}}});
-[{{p:tp3P,c:'#ffd166',t:'TP3 (+{p3:g}%)'}},{{p:tp2P,c:'#06d6a0',t:'TP2 (+{p2:g}%)'}},{{p:tp1P,c:'#4cc9f0',t:'TP1 (+{p1:g}%)'}},{{p:slP,c:'#ef476f',t:'SL (-{sl_pct}%)'}}].forEach(x=>candleSeries.createPriceLine({{price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}}));
-candleSeries.setData(cAll.concat(wsTail));chart.timeScale().fitContent();
+}
+
+const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
+  width:952,height:828,
+  layout:{background:{type:'solid',color:'#0b101d'},textColor:'#d1d4dc',fontSize:12},
+  grid:{vertLines:{color:'#162033'},horzLines:{color:'#162033'}},
+  watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},
+  rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:true},
+  timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},
+  localization:{priceFormatter:fmtP}
+});
+chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}).setData([{time:C.candles[0].time,value:C.yMin},{time:C.wsTail[C.wsTail.length-1].time,value:C.yMax}]);
+const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtP}});
+const ma5Series=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
+const ma9Series=chart.addLineSeries({color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
+const ma20Series=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false});
+const volSeries=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'vol_scale',priceLineVisible:false,lastValueVisible:false});
+chart.priceScale('vol_scale').applyOptions({scaleMargins:{top:0.90,bottom:0.0}});
+[{p:C.tp3P,c:'#ffd166',t:'TP3 (+'+C.p3+'%)'},{p:C.tp2P,c:'#06d6a0',t:'TP2 (+'+C.p2+'%)'},{p:C.tp1P,c:'#4cc9f0',t:'TP1 (+'+C.p1+'%)'},{p:C.slP,c:'#ef476f',t:'SL (-'+C.slPct+'%)'}].forEach(x=>candleSeries.createPriceLine({price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}));
+candleSeries.setData(C.candles.concat(C.wsTail));chart.timeScale().fitContent();
 
 const elO=document.getElementById('oh-o'),elH=document.getElementById('oh-h'),elL=document.getElementById('oh-l'),elC=document.getElementById('oh-c'),elTime=document.getElementById('top-time'),elM5=document.getElementById('lg-m5'),elM9=document.getElementById('lg-m9'),elM20=document.getElementById('lg-m20');
-const elHud=document.getElementById('live-hud'),elPnl=document.getElementById('pnl-val'),elPnlBox=document.getElementById('pnl-box'),elStage=document.getElementById('stage-pill'),elProg=document.getElementById('prog-fill');
+const elHud=document.getElementById('live-hud'),elPnl=document.getElementById('pnl-val'),elPnlBox=document.getElementById('pnl-box'),elStage=document.getElementById('stage-pill'),elProg=document.getElementById('prog-fill'),cbox=document.getElementById('chart-box');
 const elOverlay=document.getElementById('result-overlay'),elArcPath=document.getElementById('arc-path'),elArcHead=document.getElementById('arc-head'),elExitGuide=document.getElementById('exit-guide'),elEntryGuide=document.getElementById('entry-guide'),elDotEntry=document.getElementById('dot-entry'),elDotExit=document.getElementById('dot-exit'),elCoExit=document.getElementById('callout-exit'),elCoEntry=document.getElementById('callout-entry'),elCaretExit=document.getElementById('caret-exit'),elCaretEntry=document.getElementById('caret-entry');
-const elCleanCard=document.getElementById('clean-card'),elSubCard=document.getElementById('sub-card'),elSubBox=document.getElementById('sub-box'),elSubStep=document.getElementById('sub-step'),elSubL1=document.getElementById('sub-l1'),elSubL2=document.getElementById('sub-l2'),elSubJp=document.getElementById('sub-jp');
+const elSubStep=document.getElementById('sub-step'),elSubL1=document.getElementById('sub-l1'),elSubL2=document.getElementById('sub-l2'),elSubJp=document.getElementById('sub-jp'),elSubBox=document.getElementById('sub-box');
+const fx=document.getElementById('fx-canvas').getContext('2d');
 let arcTotalLen=1,geometryReady=false,showExitGuide=false,showEntryGuide=false;
 
-function setupResultOverlayGeometry(){{
+// TP3 폭죽 파티클 70개
+const parts=[];
+for(let i=0;i<70;i++){
+  const ang=(i/70)*Math.PI*2+(i%7)*0.11, spd=90+(i*37%210);
+  const cols=['#00e5ff','#00e676','#ffd166','#38bdf8','#ffffff','#06d6a0'];
+  parts.push({ang,spd,sz:3+(i%5),col:cols[i%cols.length],spin:(i%2?1:-1)*(2+i%4)});
+}
+
+function setupResultOverlayGeometry(){
   const psW=(chart.priceScale('right')&&chart.priceScale('right').width)?chart.priceScale('right').width():86;
-  const plotRight=Math.max(360,960-(psW||86)-8),totalSlots=cAll.length+wsTail.length;
-  let x1=chart.timeScale().timeToCoordinate(cAll[entryIdx].time),x2=chart.timeScale().timeToCoordinate(cAll[exitIdx].time);
-  if(x1===null||!isFinite(x1))x1=32+(entryIdx/Math.max(1,totalSlots))*(plotRight-64);
-  if(x2===null||!isFinite(x2))x2=32+(exitIdx/Math.max(1,totalSlots))*(plotRight-64);
-  let y1=candleSeries.priceToCoordinate(entryP),y1Low=candleSeries.priceToCoordinate(cAll[entryIdx].low),y2=candleSeries.priceToCoordinate(exitP),y2High=candleSeries.priceToCoordinate(cAll[exitIdx].high);
+  const plotRight=Math.max(360,952-(psW||86)-8),totalSlots=C.candles.length+C.wsTail.length;
+  let x1=chart.timeScale().timeToCoordinate(C.candles[C.entryIdx].time),x2=chart.timeScale().timeToCoordinate(C.candles[C.exitIdx].time);
+  if(x1===null||!isFinite(x1))x1=32+(C.entryIdx/Math.max(1,totalSlots))*(plotRight-64);
+  if(x2===null||!isFinite(x2))x2=32+(C.exitIdx/Math.max(1,totalSlots))*(plotRight-64);
+  let y1=candleSeries.priceToCoordinate(C.entryP),y1Low=candleSeries.priceToCoordinate(C.candles[C.entryIdx].low),y2=candleSeries.priceToCoordinate(C.exitP),y2High=candleSeries.priceToCoordinate(C.candles[C.exitIdx].high);
   if(y1===null||!isFinite(y1))y1=560;if(y1Low===null||!isFinite(y1Low))y1Low=y1;if(y2===null||!isFinite(y2))y2=260;if(y2High===null||!isFinite(y2High))y2High=y2;
   y1=Math.max(110,Math.min(700,y1));y1Low=Math.max(y1,Math.min(710,y1Low));y2=Math.max(120,Math.min(640,y2));y2High=Math.max(95,Math.min(y2,y2High));
-  let peakY=y2High;for(let i=entryIdx;i<=exitIdx;i++){{const hy=candleSeries.priceToCoordinate(cAll[i].high);if(hy!==null&&isFinite(hy)&&hy<peakY)peakY=hy;}}
+  let peakY=y2High;for(let i=C.entryIdx;i<=C.exitIdx;i++){const hy=candleSeries.priceToCoordinate(C.candles[i].high);if(hy!==null&&isFinite(hy)&&hy<peakY)peakY=hy;}
   const dx=x2-x1,dy=y1-y2;
   const cx=(dx>=40)?Math.min(plotRight-14,x1+dx*0.90+14):Math.min(plotRight-14,Math.max(x1,x2)+64);
   const cy=(dx>=40)?Math.min(740,y1-dy*0.04+14):Math.min(740,y1-dy*0.25+16);
@@ -1878,16 +1954,17 @@ function setupResultOverlayGeometry(){{
   elCoExit.style.left=exitLeft.toFixed(1)+'px';elCoExit.style.top=exitTop.toFixed(1)+'px';
   const exitCaretX=Math.max(16,Math.min(exitW-30,x2-exitLeft-9));elCaretExit.style.left=exitCaretX.toFixed(1)+'px';
   const exitTipX=exitLeft+exitCaretX+9,exitTipY=exitTop+exitH+9;
-  if((y2-exitTipY)>14){{elExitGuide.setAttribute('x1',exitTipX.toFixed(1));elExitGuide.setAttribute('y1',exitTipY.toFixed(1));elExitGuide.setAttribute('x2',x2.toFixed(1));elExitGuide.setAttribute('y2',(y2-7).toFixed(1));showExitGuide=true;}}
+  if((y2-exitTipY)>14){elExitGuide.setAttribute('x1',exitTipX.toFixed(1));elExitGuide.setAttribute('y1',exitTipY.toFixed(1));elExitGuide.setAttribute('x2',x2.toFixed(1));elExitGuide.setAttribute('y2',(y2-7).toFixed(1));showExitGuide=true;}
   const entryW=elCoEntry.offsetWidth||240,entryH=elCoEntry.offsetHeight||66;
   let entryLeft=Math.max(14,Math.min(plotRight-entryW-10,x1-entryW*0.35)),entryTop=Math.min(798-entryH,Math.max(y1Low+46,exitTop+exitH+16));
   elCoEntry.style.left=entryLeft.toFixed(1)+'px';elCoEntry.style.top=entryTop.toFixed(1)+'px';
   const entryCaretX=Math.max(16,Math.min(entryW-30,x1-entryLeft-9));elCaretEntry.style.left=entryCaretX.toFixed(1)+'px';
   const entryTipX=entryLeft+entryCaretX+9,entryTipY=entryTop-9;
-  if((entryTipY-y1)>16){{elEntryGuide.setAttribute('x1',x1.toFixed(1));elEntryGuide.setAttribute('y1',(y1+7).toFixed(1));elEntryGuide.setAttribute('x2',entryTipX.toFixed(1));elEntryGuide.setAttribute('y2',entryTipY.toFixed(1));showEntryGuide=true;}}
+  if((entryTipY-y1)>16){elEntryGuide.setAttribute('x1',x1.toFixed(1));elEntryGuide.setAttribute('y1',(y1+7).toFixed(1));elEntryGuide.setAttribute('x2',entryTipX.toFixed(1));elEntryGuide.setAttribute('y2',entryTipY.toFixed(1));showEntryGuide=true;}
   geometryReady=true;
-}}
-function setResultOverlayVisual(op,ap,sc){{
+}
+
+function setResultOverlayVisual(op,ap,sc){
   if(!geometryReady)setupResultOverlayGeometry();
   elOverlay.style.opacity=op.toFixed(2);if(op<=0.01)return;
   const p=Math.max(0.02,Math.min(1.0,ap)),curLen=arcTotalLen*p;
@@ -1898,80 +1975,205 @@ function setResultOverlayVisual(op,ap,sc){{
   const ba=sc?Math.min(1.0,op):0,er=(p>=0.85?ba:0);
   elCoEntry.style.opacity=ba.toFixed(2);elCoExit.style.opacity=er.toFixed(2);
   elEntryGuide.setAttribute('opacity',(showEntryGuide&&ba>0.5)?'0.80':'0');elExitGuide.setAttribute('opacity',(showExitGuide&&er>0.5)?'0.80':'0');
-}}
-window.__setBottomMode=function(mode,subIdx){{
-  if(mode==='sub'&&subMeta.length>0){{
-    elCleanCard.style.display='none';elSubCard.style.display='flex';
-    const seg=subMeta[Math.max(0,Math.min(subMeta.length-1,subIdx||0))];
-    elSubStep.textContent=seg.step;
-    setTextWithIcons(elSubL1,seg.l1);setTextWithIcons(elSubL2,seg.l2);setTextWithIcons(elSubJp,seg.sub||'');
-    if(seg.tag==='SUPPORT'){{
-      elSubBox.style.padding='14px 20px';
-      elSubBox.style.gap='7px';
-      elSubL1.style.fontSize='23.5px';
-      elSubL2.style.fontSize='22.5px';
-      elSubJp.style.fontSize='15.5px';
-      elSubL2.style.color='#fde68a';
-    }} else {{
-      elSubBox.style.padding='18px 22px';
-      elSubBox.style.gap='10px';
-      elSubL1.style.fontSize='27px';
-      elSubL2.style.fontSize='25px';
-      elSubJp.style.fontSize='17px';
-      elSubL2.style.color=(seg.tag==='PROFIT')?'#00e676':((seg.tag==='CHANNEL')?'#4cc9f0':'#ffd166');
-    }}
-  }} else {{elSubCard.style.display='none';elCleanCard.style.display='flex';}}
-}};
-const THUMB_END={thumb_end},PLAY_START={play_start},PLAY_END={play_end},postSteps=Math.max(1,exitIdx-entryIdx);
-window.__renderFrame=function(f){{
-  let showIdx=entryIdx,frac=1.0,isThumb=(f<THUMB_END),isPrep=(f>=THUMB_END&&f<PLAY_START),isPlay=(f>=PLAY_START&&f<=PLAY_END);
-  if(isThumb||isPrep){{showIdx=isThumb?exitIdx:entryIdx;elProg.style.width='0.0%';}}
-  else if(isPlay){{const p=(f-PLAY_START)/(PLAY_END-PLAY_START);elProg.style.width=(p*100).toFixed(1)+'%';const pos=entryIdx+p*postSteps;showIdx=Math.min(exitIdx,Math.floor(pos));frac=Math.min(1.0,Math.max(0.15,pos-Math.floor(pos)));if(f===PLAY_END){{showIdx=exitIdx;frac=1.0;}}}}
-  else{{showIdx=exitIdx;elProg.style.width='100.0%';}}
+}
+
+function drawFX(t, showIdx, hit1, hit2, hit3){
+  fx.clearRect(0,0,960,836);
+  const cx=chart.timeScale().timeToCoordinate(C.candles[showIdx].time)||620;
+  const cy=candleSeries.priceToCoordinate(C.candles[showIdx].high)||240;
+  let borderCol='transparent', glowCss='none';
+  const pulse=(hitT, col, radMax)=>{
+    if(hitT < 0) return false;
+    const dt=t-hitT;
+    if(dt>=0 && dt<=0.85){
+      const p=dt/0.85;
+      fx.save();fx.globalAlpha=(1-p)*0.85;fx.beginPath();fx.arc(cx,cy,18+p*radMax,0,Math.PI*2);fx.strokeStyle=col;fx.lineWidth=4*(1-p)+1;fx.stroke();fx.restore();
+      return true;
+    }
+    return false;
+  };
+  if(t >= C.playStart){
+    if(pulse(C.hit1T,'#4cc9f0',110)){borderCol='#4cc9f0';glowCss='inset 0 0 38px rgba(76,201,240,0.45)';}
+    if(pulse(C.hit2T,'#06d6a0',135)){borderCol='#06d6a0';glowCss='inset 0 0 44px rgba(6,214,160,0.50)';}
+    if(hit3){
+      borderCol='#00e676';glowCss='inset 0 0 50px rgba(0,230,118,0.42)';
+      pulse(C.hit3T,'#00e676',180);
+      const dt3=t-C.hit3T;
+      if(C.hit3T > 0 && dt3>=0 && dt3<=2.6){
+        const bx=480, by=220;
+        parts.forEach(pt=>{
+          const px=bx+Math.cos(pt.ang)*pt.spd*dt3, py=by+Math.sin(pt.ang)*pt.spd*dt3+115*dt3*dt3;
+          fx.save();fx.globalAlpha=Math.max(0,1-dt3/2.6);fx.translate(px,py);fx.rotate(dt3*pt.spin);
+          fx.fillStyle=pt.col;fx.fillRect(-pt.sz,-pt.sz*0.6,pt.sz*2,pt.sz*1.2);fx.restore();
+        });
+      }
+    }
+  }
+  cbox.style.borderColor=borderCol;cbox.style.boxShadow=glowCss;
+}
+
+__AI_INTRO_JS__
+
+window.__renderFrame=function(fi){
+  const t = fi / C.inFps;
+  const totalSec = C.totalFrames / C.inFps;
+  const isThumb = (t < 1.0);
+  const isIntroHold = (t >= 1.0 && t < C.playStart);
+  const isPlay = (t >= C.playStart && t <= C.playEnd);
+  const isLoop = (t > totalSec - 0.65);
+
+  let seg = C.segs.length ? C.segs[C.segs.length-1] : {step:'',tag:'PROFIT',l1:'ENTRY $'+fmtP(C.entryP),l2:'+'+C.realPct.toFixed(2)+'%',sub:''};
+  for(const s of C.segs){ if(t >= s.s0 && t < s.s1){ seg = s; break; } }
+  elSubStep.textContent = seg.step || '';
+  setTextWithIcons(elSubL1, seg.l1);
+  setTextWithIcons(elSubL2, seg.l2);
+  setTextWithIcons(elSubJp, seg.sub || '');
+  if(seg.tag === 'SUPPORT'){
+    elSubL1.style.fontSize='19.5px'; elSubL2.style.fontSize='19px'; elSubJp.style.fontSize='13.5px';
+    elSubL2.style.color='#fde68a'; elSubBox.style.borderColor='rgba(253,230,138,0.62)';
+  } else if(seg.tag === 'REASON'){
+    elSubL1.style.fontSize='20px'; elSubL2.style.fontSize='19.5px'; elSubJp.style.fontSize='14px';
+    elSubL2.style.color='#00ff9d'; elSubBox.style.borderColor='rgba(0,255,157,0.72)';
+  } else if(seg.tag === 'HOOK'){
+    elSubL1.style.fontSize='21.5px'; elSubL2.style.fontSize='19.5px'; elSubJp.style.fontSize='14.5px';
+    elSubL2.style.color='#38bdf8'; elSubBox.style.borderColor='rgba(56,189,248,0.68)';
+  } else {
+    elSubL1.style.fontSize='22.5px'; elSubL2.style.fontSize='20.5px'; elSubJp.style.fontSize='14.8px';
+    elSubL2.style.color = (seg.tag==='PROFIT') ? '#00e676' : ((seg.tag==='CHANNEL') ? '#4cc9f0' : '#ffd166');
+    elSubBox.style.borderColor='rgba(76,201,240,0.48)';
+  }
+
+  let showIdx = C.entryIdx, frac = 1.0;
+  const postSteps = Math.max(1, C.exitIdx - C.entryIdx);
+  if(isThumb || t > C.playEnd){ showIdx = C.exitIdx; elProg.style.width = isThumb ? '0%' : '100%'; }
+  else if(isIntroHold){ showIdx = C.entryIdx; elProg.style.width = '0%'; }
+  else if(isPlay){
+    const p = (t - C.playStart) / Math.max(0.1, C.playEnd - C.playStart);
+    elProg.style.width = (p * 100.0).toFixed(1) + '%';
+    const pos = C.entryIdx + p * postSteps;
+    showIdx = Math.min(C.exitIdx, Math.floor(pos));
+    frac = Math.min(1.0, Math.max(0.15, pos - Math.floor(pos)));
+    if(t >= C.playEnd - 0.08){ showIdx = C.exitIdx; frac = 1.0; }
+  }
+
   const dispC=[];
-  for(let i=0;i<=showIdx;i++){{const src=cAll[i];if(i===showIdx&&i>entryIdx&&frac<0.999){{const cN=src.open+(src.close-src.open)*frac;dispC.push({{time:src.time,open:src.open,high:Math.max(src.open,cN,src.open+(src.high-src.open)*frac),low:Math.min(src.open,cN,src.open+(src.low-src.open)*frac),close:cN}});}}else dispC.push(src);}}
-  for(let i=showIdx+1;i<cAll.length;i++)dispC.push({{time:cAll[i].time}});
-  for(let i=0;i<wsTail.length;i++)dispC.push(wsTail[i]);
-  candleSeries.setData(dispC);volSeries.setData(vAll.slice(0,showIdx+1));ma5Series.setData(m5All.slice(0,showIdx+1).filter(Boolean));ma9Series.setData(m9All.slice(0,showIdx+1).filter(Boolean));ma20Series.setData(m20All.slice(0,showIdx+1).filter(Boolean));
-  const lb=dispC[showIdx],cls=(lb.close>=lb.open)?'tv-val-up':'tv-val-dn';
-  elO.textContent=fmtP(lb.open);elO.className=cls;elH.textContent=fmtP(lb.high);elH.className=cls;elL.textContent=fmtP(lb.low);elL.className=cls;elC.textContent=fmtP(lb.close);elC.className=cls;elTime.textContent=tAll[showIdx];
-  elM5.textContent=m5All[showIdx]?fmtP(m5All[showIdx].value):'-';elM9.textContent=m9All[showIdx]?fmtP(m9All[showIdx].value):'-';elM20.textContent=m20All[showIdx]?fmtP(m20All[showIdx].value):'-';
-  const mk=[{{time:cAll[entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}}];
-  if(isThumb||f>PLAY_END)mk.push({{time:cAll[exitIdx].time,position:'aboveBar',color:'#ffd166',shape:'arrowDown',text:'EXIT',size:2}});
+  for(let i=0;i<=showIdx;i++){
+    const src=C.candles[i];
+    if(i===showIdx && i>C.entryIdx && isPlay && frac<0.999){
+      const cN=src.open+(src.close-src.open)*frac;
+      dispC.push({time:src.time,open:src.open,high:Math.max(src.open,cN,src.open+(src.high-src.open)*frac),low:Math.min(src.open,cN,src.open+(src.low-src.open)*frac),close:cN});
+    } else dispC.push(src);
+  }
+  for(let i=showIdx+1;i<C.candles.length;i++)dispC.push({time:C.candles[i].time});
+  for(let i=0;i<C.wsTail.length;i++)dispC.push(C.wsTail[i]);
+  candleSeries.setData(dispC);
+  volSeries.setData(C.vols.slice(0,showIdx+1));
+  ma5Series.setData(C.ma5.slice(0,showIdx+1).filter(Boolean));
+  ma9Series.setData(C.ma9.slice(0,showIdx+1).filter(Boolean));
+  ma20Series.setData(C.ma20.slice(0,showIdx+1).filter(Boolean));
+
+  const lb=dispC[showIdx], cls=(lb.close>=lb.open)?'tv-val-up':'tv-val-dn';
+  elO.textContent=fmtP(lb.open);elO.className=cls;elH.textContent=fmtP(lb.high);elH.className=cls;
+  elL.textContent=fmtP(lb.low);elL.className=cls;elC.textContent=fmtP(lb.close);elC.className=cls;
+  elTime.textContent=C.tAll[showIdx];
+  elM5.textContent=C.ma5[showIdx]?fmtP(C.ma5[showIdx].value):'-';
+  elM9.textContent=C.ma9[showIdx]?fmtP(C.ma9[showIdx].value):'-';
+  elM20.textContent=C.ma20[showIdx]?fmtP(C.ma20[showIdx].value):'-';
+
+  const mk=[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}];
+  if(isThumb || t > C.playEnd) mk.push({time:C.candles[C.exitIdx].time,position:'aboveBar',color:'#ffd166',shape:'arrowDown',text:'EXIT',size:2});
   candleSeries.setMarkers(mk);
-  if(isThumb){{elHud.style.opacity='0';setResultOverlayVisual(1.0,1.0,true);}}
-  else if(isPrep||isPlay){{
-    elHud.style.opacity='1';setResultOverlayVisual(0.0,0.0,false);
-    let h1=false,h2=false,h3=false;
-    for(let i=entryIdx;i<=showIdx;i++){{const b=dispC[i];if(b.high>=tp1P)h1=true;if(b.close>=tp2P||b.high>=tp3P)h2=true;if(b.high>=tp3P)h3=true;}}
-    const lp=isPrep?0.0:((lb.close-entryP)/entryP*100.0);
-    elPnl.textContent=(lp>=0?'+':'')+lp.toFixed(1)+'%';elPnl.style.color=lp>=0?'#00e676':'#ef5350';elPnlBox.style.borderColor=lp>=0?'#26a69a':'#ef5350';
-    if(isPrep){{elStage.style.display='block';elStage.style.borderColor='#00e676';elStage.textContent=uiS.prep;}}
-    else if(h3){{elStage.style.display='block';elStage.style.borderColor='#ffd166';elStage.textContent=uiS.tp3;}}
-    else if(h2){{elStage.style.display='block';elStage.style.borderColor='#06d6a0';elStage.textContent=uiS.tp2;}}
-    else if(h1){{elStage.style.display='block';elStage.style.borderColor='#4cc9f0';elStage.textContent=uiS.tp1;}}
-    else elStage.style.display='none';
-  }} else {{elHud.style.opacity='0';setResultOverlayVisual(1.0,Math.min(1.0,(f-PLAY_END)/10.0),true);}}
-}};
-requestAnimationFrame(()=>requestAnimationFrame(()=>{{setupResultOverlayGeometry();window.__setBottomMode('{init_mode}',0);window.__renderFrame(0);window.__REPLAY_READY=true;}}));
+
+  let h1=false, h2=false, h3=false;
+  for(let i=C.entryIdx;i<=showIdx;i++){
+    const b=dispC[i];
+    if(b.high>=C.tp1P)h1=true;
+    if(b.close>=C.tp2P||b.high>=C.tp3P)h2=true;
+    if(b.high>=C.tp3P)h3=true;
+  }
+
+  if(isThumb){
+    elHud.style.opacity='0';
+    setResultOverlayVisual(1.0, 1.0, true);
+  } else if(isIntroHold || isPlay){
+    elHud.style.opacity='1';
+    setResultOverlayVisual(0.0, 0.0, false);
+    const lp = isIntroHold ? 0.0 : ((lb.close - C.entryP) / C.entryP * 100.0);
+    elPnl.textContent = (lp>=0?'+':'') + lp.toFixed(1) + '%';
+    if(h3){
+      elPnl.style.color='#00e676';elPnlBox.style.borderColor='#00e676';elPnlBox.style.boxShadow='0 0 32px rgba(0,230,118,0.50)';
+      elStage.style.display='block';elStage.style.borderColor='#00e676';elStage.textContent=C.uiS.tp3;
+    } else if(h2){
+      elPnl.style.color='#00e676';elPnlBox.style.borderColor='#06d6a0';elPnlBox.style.boxShadow='0 0 24px rgba(6,214,160,0.40)';
+      elStage.style.display='block';elStage.style.borderColor='#06d6a0';elStage.textContent=C.uiS.tp2;
+    } else if(h1){
+      elPnl.style.color='#4cc9f0';elPnlBox.style.borderColor='#4cc9f0';elPnlBox.style.boxShadow='0 0 20px rgba(76,201,240,0.35)';
+      elStage.style.display='block';elStage.style.borderColor='#4cc9f0';elStage.textContent=C.uiS.tp1;
+    } else {
+      elPnl.style.color=lp>=0?'#00e676':'#ef5350';elPnlBox.style.borderColor=lp>=0?'#26a69a':'#ef5350';elPnlBox.style.boxShadow='0 10px 28px rgba(0,0,0,0.55)';
+      elStage.style.display='none';
+    }
+  } else {
+    elHud.style.opacity='0';
+    setResultOverlayVisual(1.0, Math.min(1.0, (t - C.playEnd) / 0.85), true);
+  }
+
+  let bMode='scan', bTag='SCANNING', tagCol='#00e5ff';
+  if(isLoop){ bMode='scan'; bTag='READY'; tagCol='#00e5ff'; }
+  else if(seg.tag==='REASON'){ bMode='reason'; bTag='SIGNAL KEY'; tagCol='#00ff9d'; }
+  else if(h3){ bMode='tp3'; bTag='TP3 HIT!'; tagCol='#ffd166'; }
+  else if(h2){ bMode='tp2'; bTag='TP2 SHIELD'; tagCol='#06d6a0'; }
+  else if(h1){ bMode='tp1'; bTag='TP1 HIT'; tagCol='#4cc9f0'; }
+
+  drawFX(t, showIdx, h1, h2, h3);
+  renderAIIntroOverlay(t);
+  window.renderCyberBull3D('bot-bull-cv', t, bMode, { phase: 0.0 });
+  const bt=document.getElementById('bot-mode-tag');
+  if(bt){ bt.textContent=bTag; bt.style.color=tagCol; bt.style.borderColor=tagCol; }
+  const spk = C.segs.some(s=>t>=s.a0 && t<=s.a1);
+  document.querySelectorAll('.wbar').forEach((bar,i)=>{
+    bar.style.height=(spk?(6+Math.abs(Math.sin(t*14+i*0.9))*15):(4+Math.abs(Math.sin(t*2.5+i))*3)).toFixed(1)+'px';
+    bar.style.opacity=spk?'1':'0.35';
+  });
+};
+
+requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  setupResultOverlayGeometry();
+  window.__renderFrame(0);
+  window.__REPLAY_READY=true;
+}));
 </script></body></html>"""
 
+            html_content = (
+                html_tpl
+                .replace("__LW_JS__", _get_lw_charts_script_tags())
+                .replace("__AI_INTRO_CSS__", AI_INTRO_CSS)
+                .replace("__AI_INTRO_HTML__", intro_html)
+                .replace("__AI_INTRO_JS__", get_ai_intro_js())
+                .replace("__BULL_3D_JS__", get_bull_3d_js())
+                .replace("__BULL_BOT_HTML__", build_bull_bot_html(184, canvas_id="bot-bull-cv", tag_id="bot-mode-tag", init_tag="SCANNING"))
+                .replace("__SUB_JP_DISP__", sub_jp_display)
+                .replace("__SYM__", f"${base}USDT.P")
+                .replace("__TFLBL__", tf_label)
+                .replace("__POS_BADGE__", pos_badge)
+                .replace("__HANDLE__", WATERMARK_HANDLE)
+                .replace("__EXIT_HEAD__", html.escape(exit_headline))
+                .replace("__EXIT_P__", fmt_price(exit_p))
+                .replace("__EXIT_DT__", exit_dt_str)
+                .replace("__ENTRY_P__", fmt_price(entry_p))
+                .replace("__ENTRY_DT__", entry_dt_str)
+                .replace("__UI_BADGE__", ui_badge)
+                .replace("__INIT_STEP__", ui_init_step)
+                .replace("__WAVE_BARS__", wave_bars)
+                .replace("__UI_FOOTER__", ui_footer)
+                .replace("__CFG_JSON__", json.dumps(cfg_obj, ensure_ascii=False))
+            )
+
             html_path = os.path.join(tmpdir, f"replay_vertical_{lang}.html")
-            out_clean_mp4 = os.path.join(tmpdir, f"replay_clean_{lang}.mp4")
-            out_voiced_mp4 = os.path.join(tmpdir, f"replay_voiced_{lang}.mp4")
+            out_mp4 = os.path.join(tmpdir, f"replay_voiced_{lang}.mp4")
             with open(html_path, "w", encoding="utf-8") as f:
                 f.write(html_content)
 
-            def _sub_idx_for_frame(fi_num):
-                if not segments:
-                    return 0
-                t_sec = fi_num / float(in_fps)
-                for si, seg in enumerate(segments):
-                    if seg["sub_start"] <= t_sec < seg["sub_end"]:
-                        return si
-                return len(segments) - 1
-
-            total_max_frames = max(base_frames if make_clean else 0, voiced_frames if make_voiced else 0)
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
                 try:
@@ -1979,59 +2181,31 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{{setupResultOverlayGeometry
                     page.on("pageerror", lambda err: js_errors.append(str(err)))
                     page.goto(Path(html_path).resolve().as_uri(), wait_until="load", timeout=25000)
                     page.wait_for_function("window.__REPLAY_READY === true", timeout=15000)
-                    page.wait_for_timeout(120)
-
-                    prev_sub_idx = -1
-                    for fi in range(total_max_frames):
-                        chart_is_static = (1 <= fi < thumb_end) or ((thumb_end + 1) <= fi < play_start) or (fi > outro_static_start)
-                        cur_sub_idx = _sub_idx_for_frame(fi) if make_voiced else 0
-                        clean_png = os.path.join(tmpdir, f"c_{fi:04d}.png")
-                        sub_png = os.path.join(tmpdir, f"s_{fi:04d}.png")
-
-                        need_chart = not chart_is_static
-                        need_clean = make_clean and (fi < base_frames) and need_chart
-                        need_sub = make_voiced and (fi < voiced_frames) and (need_chart or cur_sub_idx != prev_sub_idx)
-
-                        if need_chart:
-                            page.evaluate(f"window.__renderFrame({fi})")
-                        if make_clean and fi < base_frames:
-                            if need_clean or fi == 0:
-                                page.evaluate("window.__setBottomMode('clean', 0)")
-                                page.screenshot(path=clean_png, type="png")
-                            else:
-                                ref_fi = 0 if fi < thumb_end else (thumb_end if fi < play_start else outro_static_start)
-                                shutil.copyfile(os.path.join(tmpdir, f"c_{ref_fi:04d}.png"), clean_png)
-                        if make_voiced and fi < voiced_frames:
-                            if need_sub or fi == 0:
-                                page.evaluate(f"window.__setBottomMode('sub', {cur_sub_idx})")
-                                page.screenshot(path=sub_png, type="png")
-                            else:
-                                shutil.copyfile(os.path.join(tmpdir, f"s_{fi - 1:04d}.png"), sub_png)
-                            prev_sub_idx = cur_sub_idx
+                    page.wait_for_timeout(140)
+                    for fi in range(total_frames):
+                        page.evaluate(f"window.__renderFrame({fi})")
+                        page.screenshot(path=os.path.join(tmpdir, f"s_{fi:04d}.png"), type="png")
                 finally:
                     browser.close()
 
-            clean_bytes = None
-            if make_clean:
-                clean_bytes, c_err = _encode_hd_mp4(os.path.join(tmpdir, "c_%04d.png"), out_clean_mp4, in_fps, out_fps)
-                if not clean_bytes:
-                    LAST_VIDEO_ERROR = f"클린 영상({lang}) 오류: {c_err}"
+            voiced_bytes, v_err = encode_hd_mp4_with_sfx(
+                os.path.join(tmpdir, "s_%04d.png"), out_mp4, final_total_sec,
+                tts_tracks=tts_tracks, sfx_tracks=sfx_tracks, in_fps=IN_FPS, out_fps=OUT_FPS,
+            )
+            voiced_error = v_err or (tts_err if not tts_ok else "")
+            if not voiced_bytes:
+                LAST_VIDEO_ERROR = f"익절 리플레이({lang}) ffmpeg 오류: {voiced_error}"
+                print(f"[익절 리플레이 실패] {LAST_VIDEO_ERROR}")
+                return None
 
-            voiced_bytes, voiced_error = None, (tts_err if not make_voiced else "")
-            if make_voiced and segments:
-                voiced_bytes, v_err = _encode_hd_mp4(
-                    os.path.join(tmpdir, "s_%04d.png"), out_voiced_mp4, in_fps, out_fps,
-                    segments=segments, total_sec=final_total_sec,
-                )
-                if not voiced_bytes:
-                    voiced_error = f"음성 합성({lang}) 오류: {v_err}"
-
-            print(f"[익절 리플레이 완료({lang})] {symbol} ({tf_label}, {len(df_win)}봉 · {VIDEO_W}x{VIDEO_H}) | {len(segments)}단계 · TTS={'OK' if voiced_bytes else 'FAIL'} ({voiced_frames / in_fps:.1f}초)")
+            print(f"[B.C.S 익절 리플레이 완료({lang})] {symbol} ({tf_label}, {len(df_win)}봉 · {VIDEO_W}x{VIDEO_H} {IN_FPS}fps) | {len(segments)}단계 · {final_total_sec:.1f}초 · TTS={'OK' if tts_ok else 'OFF'}")
             return {
-                "clean": clean_bytes, "voiced": voiced_bytes,
-                "width": VIDEO_W, "height": VIDEO_H,
-                "clean_duration": round(base_frames / float(in_fps), 1),
-                "voiced_duration": round(voiced_frames / float(in_fps), 1),
+                "clean": None,
+                "voiced": voiced_bytes,
+                "width": VIDEO_W,
+                "height": VIDEO_H,
+                "clean_duration": round(final_total_sec, 1),
+                "voiced_duration": round(final_total_sec, 1),
                 "voiced_error": voiced_error,
             }
     except Exception as e:
@@ -2049,6 +2223,162 @@ def generate_profit_replay_video_bytes(close_info, lang="kr_jp"):
     return None
 
 
+# =============================================================================
+# 6. 정적 초고화질 PNG 폴백 렌더러 (1920x2560 · @BCS_scanner 리브랜딩)
+# =============================================================================
+def _render_tradingview_lightweight_chart(df, res, chart_tf="60"):
+    if not _ensure_playwright():
+        return None
+    symbol = res.get("symbol", "")
+    base = res.get("base_coin") or res.get("base") or symbol.replace("USDT", "")
+    score = res.get("score", 88)
+    track_type = res.get("track_type", "TRACK_A")
+    is_long = bool(res.get("is_long_term") or track_type == "TRACK_D")
+    sub_s = str(res.get("sub_strategy", "")).upper()
+
+    latest_row = df.iloc[-1]
+    price = to_float(latest_row["close"], to_float(res.get("price")))
+    open_last, high_last, low_last = to_float(latest_row["open"], price), to_float(latest_row["high"], price), to_float(latest_row["low"], price)
+    orig_entry = to_float(res.get("price"), price)
+    ratio_adj = price / orig_entry if orig_entry > 0 else 1.0
+    sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
+    sl_p = to_float(res.get("stop_price"), price * (1.0 - sl_pct / 100.0)) * ratio_adj
+    tps = res.get("tps") or [price * 1.08, price * 1.15, price * 1.22]
+    tp_pcts = res.get("tp_pcts") or [8.0, 15.0, 22.0]
+    tp1_p, tp2_p, tp3_p = to_float(tps[0]) * ratio_adj, to_float(tps[1]) * ratio_adj, to_float(tps[2]) * ratio_adj
+    p1, p2, p3 = round(to_float(tp_pcts[0], 8.0), 1), round(to_float(tp_pcts[1], 15.0), 1), round(to_float(tp_pcts[2], 22.0), 1)
+
+    candle_min_low, candle_max_high = to_float(df["low"].min(), price * 0.97), to_float(df["high"].max(), price * 1.02)
+    low_piv, high_piv = min(candle_min_low, price * 0.988), max(candle_max_high, price * 1.010)
+    if high_piv <= low_piv:
+        low_piv, high_piv = price * 0.985, price * 1.015
+    core_span = max(high_piv - low_piv, price * 0.018)
+    up_comp = float(np.clip((core_span * 0.36) / max(tp3_p - high_piv, price * 0.02), 0.04, 1.0)) if tp3_p > high_piv else 1.0
+    down_comp = float(np.clip((core_span * 0.14) / max(low_piv - sl_p, price * 0.008), 0.06, 1.0)) if sl_p < low_piv else 1.0
+
+    def _fwd(val):
+        v = to_float(val, price)
+        return (high_piv + (v - high_piv) * up_comp) if v > high_piv else ((low_piv - (low_piv - v) * down_comp) if v < low_piv else v)
+
+    candles_js, ma5_js, ma9_js, ma20_js = [], [], [], []
+    for _, row in df.iterrows():
+        ts_sec = int(to_float(row["timestamp"]) // 1000) + (9 * 3600)
+        candles_js.append({"time": ts_sec, "open": _fwd(row["open"]), "high": _fwd(row["high"]), "low": _fwd(row["low"]), "close": _fwd(row["close"])})
+        if pd.notna(row.get("ma5")):
+            ma5_js.append({"time": ts_sec, "value": _fwd(row["ma5"])})
+        if pd.notna(row.get("ma9")):
+            ma9_js.append({"time": ts_sec, "value": _fwd(row["ma9"])})
+        if pd.notna(row.get("ma20")):
+            ma20_js.append({"time": ts_sec, "value": _fwd(row["ma20"])})
+
+    tf_str = str(chart_tf).upper().strip()
+    step_sec = {"720": 43200, "240": 14400, "60": 3600, "15": 900}.get(tf_str, 43200 if is_long else 3600)
+    whitespace_js = [{"time": candles_js[-1]["time"] + (i * step_sec)} for i in range(1, 7)]
+    y_bot_bound, y_top_bound = min(_fwd(sl_p), _fwd(candle_min_low)) - core_span * 0.05, max(_fwd(tp3_p), _fwd(candle_max_high)) + core_span * 0.06
+    kst_str = datetime.fromtimestamp(to_float(latest_row["timestamp"]) / 1000.0, tz=KST).strftime("%Y-%m-%d %H:%M KST")
+    tf_name = {"720": "12H", "240": "4H", "60": "1H", "15": "15m"}.get(tf_str, "12H" if is_long else "1H")
+    tf_label = f"{tf_name} · LONG-TERM" if is_long else f"{tf_name} · BYBIT"
+    track_badge = {
+        "TRACK_A": "TRACK A · TTM Squeeze", "TRACK_B": "TRACK B · 24H Breakout",
+        "TRACK_C": "TRACK C · Deep Pullback",
+        "TRACK_D": "LONG-TERM · Track D6 Spring" if ("D6" in sub_s or "스프링" in sub_s) else "LONG-TERM · Track D Macro",
+        "TRACK_E": "TRACK E · SFP Reversal", "TRACK_F": "TRACK F · BTC RS Leader",
+        "TRACK_G": "TRACK G · Short Squeeze", "TRACK_H": "TRACK H · Top5 DNA",
+    }.get(track_type, track_type)
+    decimals = 6 if price < 0.01 else (5 if price < 1 else (4 if price < 10 else (3 if price < 1000 else 2)))
+    min_move = 10 ** (-decimals)
+
+    html_content = f"""<!DOCTYPE html><html><head><meta charset="utf-8">{_get_lw_charts_script_tags()}
+<style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-system,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}}
+.tv-wrap{{width:960px;height:1280px;display:flex;flex-direction:column}}
+.tv-topbar{{height:112px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}}
+.tb-row{{display:flex;align-items:center;justify-content:space-between}}
+.tv-symbol{{font-size:26px;font-weight:900;color:#fff}}.tv-tf-badge{{background:#233150;color:#e0e7f1;font-size:13.5px;font-weight:800;padding:4px 10px;border-radius:5px;margin-left:8px}}
+.tv-score-pill{{background:#2563eb;color:#fff;font-size:13px;font-weight:800;padding:5px 12px;border-radius:6px}}
+#chart-box{{position:relative;width:960px;height:836px}}
+#bottom-panel{{height:300px;background:#0c1220;border-top:2px solid #24324f;padding:18px 24px;display:flex;flex-direction:column;justify-content:center;gap:14px}}
+.cc-cta{{background:rgba(37,99,235,0.18);border:1.5px solid rgba(76,201,240,0.45);border-radius:12px;padding:14px 20px;font-size:23px;font-weight:900;color:#fff;text-align:center}}
+.cc-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}
+.cc-box{{background:#161e30;border:1px solid #2a344c;border-radius:12px;padding:15px 10px;text-align:center}}
+.cc-k{{font-size:13px;color:#94a3b8;display:block}}.cc-v{{font-size:21px;font-weight:900;color:#fff;display:block;margin-top:4px}}
+.tv-footer{{height:32px;background:#070a12;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}}
+</style></head><body><div class="tv-wrap">
+  <div class="tv-topbar">
+    <div class="tb-row"><div><span class="tv-symbol">${base}USDT.P</span><span class="tv-tf-badge">{tf_label}</span></div><span class="tv-score-pill">{track_badge} · {score} pts</span></div>
+    <div class="tb-row"><span style="font-size:14px;color:#26a69a">O {fmt_price(open_last)} H {fmt_price(high_last)} L {fmt_price(low_last)} C {fmt_price(price)}</span><span style="font-size:13px;color:#b2b5be">{kst_str}</span></div>
+  </div>
+  <div id="chart-box"></div>
+  <div id="bottom-panel">
+    <div class="cc-cta">{WATERMARK_HANDLE} ({BRAND_NAME}) 팔로우+알림설정 해주세요 ♥</div>
+    <div class="cc-grid">
+      <div class="cc-box"><span class="cc-k">포착 현재가</span><span class="cc-v">${fmt_price(price)}</span></div>
+      <div class="cc-box"><span class="cc-k">손절가 (SL)</span><span class="cc-v" style="color:#ef476f">${fmt_price(sl_p)}</span></div>
+      <div class="cc-box"><span class="cc-k">1차 · 2차 목표</span><span class="cc-v" style="color:#4cc9f0">+{p1:g}% / +{p2:g}%</span></div>
+      <div class="cc-box"><span class="cc-k">최종 목표 (TP3)</span><span class="cc-v" style="color:#ffd166">${fmt_price(tp3_p)}</span></div>
+    </div>
+  </div>
+  <div class="tv-footer"><span>{VIDEO_FOOTER_NFA_KR}</span><span>{WATERMARK_HANDLE}</span></div>
+</div><script>
+const lowPiv={low_piv},highPiv={high_piv},upComp={up_comp},downComp={down_comp},decimals={decimals};
+function invScale(y){{if(y>highPiv)return highPiv+(y-highPiv)/Math.max(upComp,1e-6);if(y<lowPiv)return lowPiv-(lowPiv-y)/Math.max(downComp,1e-6);return y;}}
+function fmtReal(val){{const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{{minimumFractionDigits:2,maximumFractionDigits:2}}):p.toFixed(decimals);}}
+const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:836,layout:{{background:{{type:'solid',color:'#0b101d'}},textColor:'#d1d4dc'}},grid:{{vertLines:{{color:'#162033'}},horzLines:{{color:'#162033'}}}},watermark:{{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#24304a'}},timeScale:{{borderColor:'#24304a',timeVisible:true}},localization:{{priceFormatter:fmtReal}}}});
+const cs=chart.addCandlestickSeries({{upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{{type:'custom',minMove:{min_move},formatter:fmtReal}}}});
+const cData={json.dumps(candles_js)};
+cs.setData([...cData,...{json.dumps(whitespace_js)}]);
+cs.setMarkers([{{time:cData[cData.length-1].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}}]);
+chart.addLineSeries({{color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma5_js)});
+chart.addLineSeries({{color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma9_js)});
+chart.addLineSeries({{color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma20_js)});
+[{{p:{_fwd(tp3_p)},c:'#ffd166',t:'TP3 (+{p3:g}%)'}},{{p:{_fwd(tp2_p)},c:'#06d6a0',t:'TP2 (+{p2:g}%)'}},{{p:{_fwd(tp1_p)},c:'#4cc9f0',t:'TP1 (+{p1:g}%)'}},{{p:{_fwd(sl_p)},c:'#ef476f',t:'SL (-{sl_pct}%)'}}].forEach(x=>cs.createPriceLine({{price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}}));
+chart.addLineSeries({{color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false}}).setData([{{time:cData[0].time,value:{y_bot_bound}}},{{time:cData[cData.length-1].time,value:{y_top_bound}}}]);
+chart.timeScale().fitContent();
+requestAnimationFrame(()=>{{window.__CHART_DONE=true;}});
+</script></body></html>"""
+
+    tmp_html_path = None
+    try:
+        from playwright.sync_api import sync_playwright
+        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as f:
+            f.write(html_content)
+            tmp_html_path = f.name
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
+            try:
+                page = browser.new_page(viewport={"width": CHART_CSS_W, "height": CHART_CSS_H}, device_scale_factor=2.0)
+                page.goto(Path(tmp_html_path).resolve().as_uri(), wait_until="load", timeout=25000)
+                page.wait_for_function("window.__CHART_DONE === true", timeout=10000)
+                page.wait_for_timeout(180)
+                return page.screenshot(type="png")
+            finally:
+                browser.close()
+    except Exception as e:
+        print(f"[정적 차트 폴백 예외] {symbol}: {e}")
+        return None
+    finally:
+        if tmp_html_path and os.path.exists(tmp_html_path):
+            try:
+                os.remove(tmp_html_path)
+            except Exception:
+                pass
+
+
+def generate_signal_chart_bytes(res):
+    symbol, price = res.get("symbol", ""), to_float(res.get("price"))
+    if not symbol or price <= 0:
+        return None
+    is_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
+    df, actual_tf = _load_signal_chart_df(symbol, is_long)
+    if df.empty or len(df) < 20:
+        return None
+    return _render_tradingview_lightweight_chart(df, res, chart_tf=actual_tf)
+
+
+# =============================================================================
+# 7. 텔레그램 발송기 (텍스트 · 무손실 PNG · 풀HD MP4)
+# =============================================================================
 def send_telegram_single(text, reply_markup=None):
     token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
     chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
@@ -2083,7 +2413,7 @@ def send_telegram_photo_with_caption(photo_bytes, caption_text="", reply_markup=
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendDocument")
     for attempt in range(3):
         try:
-            files = {"document": ("danpyung_chart_hd.png", photo_bytes, "image/png")}
+            files = {"document": ("bcs_chart_hd.png", photo_bytes, "image/png")}
             data = {"chat_id": chat_id}
             if caption_text:
                 data["caption"] = caption_text
