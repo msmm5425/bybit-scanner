@@ -39,7 +39,7 @@
       "max_high_price": 0.004804,
       "peak_ts_ms": 1795442400000,
       "max_favorable_pct": 11.02,
-      "hold_minutes": 12998,
+      "hold_minutes": 12912,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -88,7 +88,7 @@
       "max_favorable_pct": 23.25,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 10663,
+      "hold_minutes": 10576,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
@@ -183,7 +183,7 @@
       "max_high_price": 0.021775,
       "peak_ts_ms": 1795251600000,
       "max_favorable_pct": 64.13,
-      "hold_minutes": 13858,
+      "hold_minutes": 13772,
       "tp1_hit": true,
       "tp1_alerted": true,
       "tp2_armed_ts_ms": 0,
@@ -283,7 +283,7 @@
       "max_high_price": 0.02066,
       "peak_ts_ms": 1795154400000,
       "max_favorable_pct": 17.32,
-      "hold_minutes": 15504,
+      "hold_minutes": 15418,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -332,7 +332,7 @@
       "max_favorable_pct": 9.07,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 11975,
+      "hold_minutes": 11889,
       "tp3_at": 0,
       "sl_at": 0,
       "tp1_hit": true,
@@ -379,7 +379,7 @@
       "max_high_price": 0.10983,
       "peak_ts_ms": 1795464000000,
       "max_favorable_pct": 16.56,
-      "hold_minutes": 12728,
+      "hold_minutes": 12641,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -423,7 +423,7 @@
       "max_high_price": 0.01606,
       "peak_ts_ms": 1795269600000,
       "max_favorable_pct": 33.94,
-      "hold_minutes": 13566,
+      "hold_minutes": 13479,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -467,7 +467,7 @@
       "max_high_price": 5.3761,
       "peak_ts_ms": 1795341600000,
       "max_favorable_pct": 80.49,
-      "hold_minutes": 14061,
+      "hold_minutes": 13975,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp1_hit": true,
@@ -518,7 +518,7 @@
       "max_favorable_pct": 6.9,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 11987,
+      "hold_minutes": 11901,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
@@ -567,7 +567,7 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 9031,
+      "hold_minutes": 8945,
       "expired_at": 0,
       "last_checked_ts": 1795991305
     },
@@ -610,7 +610,7 @@
       "max_high_price": 0.5284,
       "peak_ts_ms": 1795226400000,
       "max_favorable_pct": 27.54,
-      "hold_minutes": 13106,
+      "hold_minutes": 13019,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -659,7 +659,7 @@
       "max_favorable_pct": 7.71,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 10708,
+      "hold_minutes": 10621,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
@@ -704,7 +704,7 @@
       "max_high_price": 1.6367,
       "peak_ts_ms": 1795443300000,
       "max_favorable_pct": 13.13,
-      "hold_minutes": 12175,
+      "hold_minutes": 12088,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -753,7 +753,7 @@
       "max_high_price": 0.04514,
       "peak_ts_ms": 1795269600000,
       "max_favorable_pct": 5.94,
-      "hold_minutes": 12148,
+      "hold_minutes": 12061,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -802,7 +802,7 @@
       "max_favorable_pct": 7.78,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 11751,
+      "hold_minutes": 11664,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
@@ -849,7 +849,7 @@
       "max_favorable_pct": 81.4,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 11666,
+      "hold_minutes": 11579,
       "tp3_at": 0,
       "sl_at": 0,
       "tp1_hit": true,
@@ -899,7 +899,7 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 9200,
+      "hold_minutes": 9113,
       "expired_at": 0,
       "last_checked_ts": 1795991305
     },
@@ -1049,7 +1049,7 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 7921,
+      "hold_minutes": 7834,
       "expired_at": 0,
       "last_checked_ts": 1795991305
     },
@@ -1096,7 +1096,7 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 5311,
+      "hold_minutes": 5224,
       "expired_at": 0,
       "last_checked_ts": 1795991305
     },
@@ -1143,7 +1143,7 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 7025,
+      "hold_minutes": 6938,
       "tp1_hit": true,
       "tp1_alerted": true,
       "expired_at": 0,
@@ -1192,7 +1192,7 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 6718,
+      "hold_minutes": 6631,
       "expired_at": 0,
       "last_checked_ts": 1795991305
     },
@@ -1232,7 +1232,7 @@
       "max_high_price": 0.006412,
       "peak_ts_ms": 1795737600000,
       "max_favorable_pct": 4.19,
-      "hold_minutes": 14382,
+      "hold_minutes": 14296,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -1283,7 +1283,7 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 5537,
+      "hold_minutes": 5450,
       "expired_at": 0,
       "last_checked_ts": 1795991305
     },
@@ -1332,7 +1332,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4174
+      "hold_minutes": 4088
     },
     "NIGHTUSDT": {
       "created_at": 1795923197,
@@ -1383,7 +1383,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 1135
+      "hold_minutes": 1048
     },
     "YBUSDT": {
       "created_at": 1795197629,
@@ -1425,7 +1425,7 @@
       "max_high_price": 0.06452,
       "peak_ts_ms": 1795766400000,
       "max_favorable_pct": 30.42,
-      "hold_minutes": 13227,
+      "hold_minutes": 13141,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -1469,7 +1469,7 @@
       "max_high_price": 0.13525,
       "peak_ts_ms": 1795125600000,
       "max_favorable_pct": 19.11,
-      "hold_minutes": 14789,
+      "hold_minutes": 14702,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -1516,7 +1516,7 @@
       "max_high_price": 0.02579,
       "peak_ts_ms": 1795219200000,
       "max_favorable_pct": 6.39,
-      "hold_minutes": 13020,
+      "hold_minutes": 12933,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -1569,7 +1569,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4904,
+      "hold_minutes": 4817,
       "tp1_hit": true,
       "tp1_alerted": true
     },
@@ -1618,7 +1618,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4904,
+      "hold_minutes": 4817,
       "tp1_hit": true,
       "tp1_alerted": true
     },
@@ -1667,7 +1667,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4589
+      "hold_minutes": 4502
     },
     "BABYUSDT": {
       "created_at": 1795727419,
@@ -1714,7 +1714,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4398
+      "hold_minutes": 4311
     },
     "ARBUSDT": {
       "created_at": 1795740486,
@@ -1761,7 +1761,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4180
+      "hold_minutes": 4093
     },
     "INJUSDT": {
       "created_at": 1795740826,
@@ -1808,7 +1808,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4174
+      "hold_minutes": 4088
     },
     "GALAUSDT": {
       "created_at": 1795745944,
@@ -1855,7 +1855,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4089
+      "hold_minutes": 4002
     },
     "WUSDT": {
       "created_at": 1795765834,
@@ -1902,7 +1902,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3757
+      "hold_minutes": 3671
     },
     "MOVEUSDT": {
       "created_at": 1795766841,
@@ -1949,7 +1949,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3741
+      "hold_minutes": 3654
     },
     "LINKUSDT": {
       "created_at": 1795766841,
@@ -1995,7 +1995,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3741
+      "hold_minutes": 3654
     },
     "AAVEUSDT": {
       "created_at": 1795767520,
@@ -2092,7 +2092,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3690
+      "hold_minutes": 3603
     },
     "SENTUSDT": {
       "created_at": 1795771222,
@@ -2195,7 +2195,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3510,
+      "hold_minutes": 3424,
       "tp1_hit": true,
       "tp1_alerted": true
     },
@@ -2355,7 +2355,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3316
+      "hold_minutes": 3229
     },
     "TIAUSDT": {
       "created_at": 1795793322,
@@ -2405,7 +2405,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3299
+      "hold_minutes": 3213
     },
     "ETCUSDT": {
       "created_at": 1795793322,
@@ -2455,7 +2455,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3299
+      "hold_minutes": 3213
     },
     "NEARUSDT": {
       "created_at": 1795793999,
@@ -2505,7 +2505,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3288
+      "hold_minutes": 3201
     },
     "CRVUSDT": {
       "created_at": 1795793999,
@@ -2555,7 +2555,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3288
+      "hold_minutes": 3201
     },
     "OPGUSDT": {
       "created_at": 1795824655,
@@ -2605,7 +2605,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2777
+      "hold_minutes": 2690
     },
     "BTWUSDT": {
       "created_at": 1795830624,
@@ -2655,7 +2655,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2678
+      "hold_minutes": 2591
     },
     "LDOUSDT": {
       "created_at": 1795832036,
@@ -2704,7 +2704,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2654
+      "hold_minutes": 2567
     },
     "HAEDALUSDT": {
       "created_at": 1795834780,
@@ -2754,7 +2754,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2608
+      "hold_minutes": 2522
     },
     "DOTUSDT": {
       "created_at": 1795847327,
@@ -2805,7 +2805,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2399
+      "hold_minutes": 2313
     },
     "SAHARAUSDT": {
       "created_at": 1795856929,
@@ -2965,7 +2965,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 1472,
+      "hold_minutes": 1386,
       "tp1_hit": true,
       "tp1_alerted": true
     },
@@ -3018,7 +3018,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 1469
+      "hold_minutes": 1382
     },
     "ACEUSDT": {
       "created_at": 1795936182,
@@ -3124,7 +3124,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 900
+      "hold_minutes": 813
     },
     "TLMUSDT": {
       "created_at": 1795941409,
@@ -3175,7 +3175,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 831
+      "hold_minutes": 744
     },
     "IDOLUSDT": {
       "created_at": 1795965240,
@@ -3219,25 +3219,25 @@
         "뉴욕 유동성 세션(+2점)"
       ],
       "max_high_price": 0.024842,
-      "peak_ts_ms": 1795986420000,
+      "peak_ts_ms": 1795986120000,
       "max_favorable_pct": 22.79,
       "tp2_armed_ts_ms": 1795974300000,
       "tp3_armed_ts_ms": 1795986447000,
       "tp3_at": 1795988803,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 392,
+      "hold_minutes": 347,
       "tp1_hit": true,
       "tp1_alerted": true,
       "tp2_hit": true,
       "tp2_alerted": true,
+      "exit_price": 0.023275,
+      "realized_weighted_pct": 17.92,
       "tp3_hit": true,
       "tp3_alerted": true,
       "tp3_completed": true,
       "trailing_closed": true,
-      "closed_alerted": true,
-      "exit_price": 0.023275,
-      "realized_weighted_pct": 17.92
+      "closed_alerted": true
     },
     "PEOPLEUSDT": {
       "created_at": 1795968198,
@@ -3288,7 +3288,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 385
+      "hold_minutes": 298
     },
     "AVAXUSDT": {
       "created_at": 1795977164,
@@ -3339,7 +3339,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 235
+      "hold_minutes": 149
     },
     "HBARUSDT": {
       "created_at": 1795977164,
@@ -3390,7 +3390,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 235
+      "hold_minutes": 149
     }
   },
   "alert_history": {
@@ -4508,7 +4508,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 14789,
+      "hold_minutes": 14702,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -5327,7 +5327,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 14382,
+      "hold_minutes": 14296,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -5677,7 +5677,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 14061,
+      "hold_minutes": 13975,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -5982,7 +5982,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 13858,
+      "hold_minutes": 13772,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -6383,7 +6383,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 13566,
+      "hold_minutes": 13479,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -7331,7 +7331,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 13227,
+      "hold_minutes": 13141,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -7442,7 +7442,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 13106,
+      "hold_minutes": 13019,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -7767,7 +7767,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 13020,
+      "hold_minutes": 12933,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -7830,7 +7830,7 @@
         "고OI 집중도(56%) + 저과열 펀딩(+0.0050%) 세력 바닥 흡수",
         "4H 장대양봉(+2.1%) 출현으로 장기 턴어라운드 개시"
       ],
-      "hold_minutes": 12998,
+      "hold_minutes": 12912,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -8236,7 +8236,7 @@
         "고OI 집중도(143%) + 저과열 펀딩(+0.0050%) 세력 바닥 흡수",
         "4H 장대양봉(+2.5%) 출현으로 장기 턴어라운드 개시"
       ],
-      "hold_minutes": 12728,
+      "hold_minutes": 12641,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -8846,7 +8846,7 @@
         "OI 집중도 최상(42%)",
         "음수 펀딩 숏스퀴즈(-0.0145%)"
       ],
-      "hold_minutes": 12175,
+      "hold_minutes": 12088,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -8909,7 +8909,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "1D 일봉 OBV 매집 생존 확인"
       ],
-      "hold_minutes": 12148,
+      "hold_minutes": 12061,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -9135,7 +9135,7 @@
         "OI 집중도 최상(45%)",
         "음수 펀딩 숏스퀴즈(-0.0074%)"
       ],
-      "hold_minutes": 11987,
+      "hold_minutes": 11901,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -9198,7 +9198,7 @@
         "OI 집중도 최상(100%)",
         "뉴욕 유동성 세션(+4점)"
       ],
-      "hold_minutes": 11975,
+      "hold_minutes": 11889,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -9421,7 +9421,7 @@
         "OI 집중도 최상(90%)",
         "음수 펀딩 숏스퀴즈(-0.0089%)"
       ],
-      "hold_minutes": 11751,
+      "hold_minutes": 11664,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -9538,7 +9538,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "1W 주봉 10MA 추세 전환 초입 확인"
       ],
-      "hold_minutes": 11666,
+      "hold_minutes": 11579,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -10386,7 +10386,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "1D 일봉 OBV 매집 생존 확인"
       ],
-      "hold_minutes": 10708,
+      "hold_minutes": 10621,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -10449,7 +10449,7 @@
         "4H 돌파 거래량 평균 대비 5.5배 폭발",
         "1W 주봉 10MA 추세 전환 초입 확인"
       ],
-      "hold_minutes": 10663,
+      "hold_minutes": 10576,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -11052,7 +11052,7 @@
         "가격 횡보 중 4H OBV 10일 최고치 선행 돌파 + PPO(+1.55%) 상방 전환",
         "스텔스 미결제약정(OI) 집중도 48% 축적"
       ],
-      "hold_minutes": 9200,
+      "hold_minutes": 9113,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -11416,7 +11416,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "1D 일봉 OBV 매집 생존 확인"
       ],
-      "hold_minutes": 9031,
+      "hold_minutes": 8945,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -12211,7 +12211,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "1D 일봉 OBV 매집 생존 확인"
       ],
-      "hold_minutes": 7921,
+      "hold_minutes": 7834,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -12274,7 +12274,7 @@
         "4H 50MA 건전 양봉 거래량 22.1배 돌파 + PPO(-0.08%) 골든크로스",
         "1D 일봉 OBV 매집 생존 확인"
       ],
-      "hold_minutes": 7025,
+      "hold_minutes": 6938,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -12387,7 +12387,7 @@
         "4H 50MA 건전 양봉 거래량 11.3배 돌파 + PPO(-0.72%) 골든크로스",
         "1D 일봉 OBV 매집 생존 확인"
       ],
-      "hold_minutes": 6718,
+      "hold_minutes": 6631,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -12500,7 +12500,7 @@
         "스텔스 OI 9.6M(비중 90%) · 최근 2일 매수 거래량 우위",
         "1D 일봉 OBV 매집 생존 확인"
       ],
-      "hold_minutes": 5537,
+      "hold_minutes": 5450,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -12563,7 +12563,7 @@
         "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위",
         "PPO 파동 정렬(1H PPO 0선강세)"
       ],
-      "hold_minutes": 5311,
+      "hold_minutes": 5224,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -12690,7 +12690,7 @@
         "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
         "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
       ],
-      "hold_minutes": 15504,
+      "hold_minutes": 15418,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -18656,7 +18656,7 @@
         "⚠️ 상단 1D 20MA 저항벽(3.2% 위) 근접 경계",
         "OI 집중도 최상(69%)"
       ],
-      "hold_minutes": 4904,
+      "hold_minutes": 4817,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -18719,7 +18719,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(48%)"
       ],
-      "hold_minutes": 4904,
+      "hold_minutes": 4817,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -18845,7 +18845,7 @@
         "스텔스 OI 1.4M(비중 55%) · 최근 2일 매수 거래량 우위",
         "1W 주봉 신저가 스윕 후 긴 아래꼬리 스프링 복귀"
       ],
-      "hold_minutes": 4589,
+      "hold_minutes": 4502,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -18908,7 +18908,7 @@
         "OI 집중도 최상(21%)",
         "음수 펀딩 숏스퀴즈(-0.0651%)"
       ],
-      "hold_minutes": 4398,
+      "hold_minutes": 4311,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19034,7 +19034,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(66%)"
       ],
-      "hold_minutes": 4180,
+      "hold_minutes": 4093,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19097,7 +19097,7 @@
         "OI 집중도 최상(45%)",
         "PPO 파동 정렬(15m PPO 0선돌파)"
       ],
-      "hold_minutes": 4174,
+      "hold_minutes": 4088,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19160,7 +19160,7 @@
         "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
         "심층 낙폭(-78%) + 음수펀딩 숏함정 역발상 연료"
       ],
-      "hold_minutes": 4174,
+      "hold_minutes": 4088,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19277,7 +19277,7 @@
         "OI 집중도 최상(55%)",
         "음수 펀딩 숏스퀴즈(-0.0183%)"
       ],
-      "hold_minutes": 4089,
+      "hold_minutes": 4002,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19448,7 +19448,7 @@
         "스텔스 OI 1.6M(비중 43%) · 최근 2일 매수 거래량 우위",
         "심층 낙폭(-70%) + 음수펀딩 숏함정 역발상 연료"
       ],
-      "hold_minutes": 3757,
+      "hold_minutes": 3671,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19511,7 +19511,7 @@
         "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
         "1D 일봉 OBV 매집 생존 확인"
       ],
-      "hold_minutes": 3741,
+      "hold_minutes": 3654,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19573,7 +19573,7 @@
         "10일 저항선 압착 중 4H OBV 최고치 선행 돌파 + PPO(+1.86%) 상방",
         "스텔스 OI 23.2M(비중 100%) · 최근 2일 매수 거래량 우위"
       ],
-      "hold_minutes": 3741,
+      "hold_minutes": 3654,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19698,7 +19698,7 @@
         "최근 5일 내 4H 양봉 매집봉(거래량 4.0배) 출현·시가 방어",
         "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조"
       ],
-      "hold_minutes": 3690,
+      "hold_minutes": 3603,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -19824,7 +19824,7 @@
         "Bybit OI/시총 9.7% 레버리지 축적(+2점)",
         "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위"
       ],
-      "hold_minutes": 3510,
+      "hold_minutes": 3424,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20175,7 +20175,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(104%)"
       ],
-      "hold_minutes": 3316,
+      "hold_minutes": 3229,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20238,7 +20238,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(49%)"
       ],
-      "hold_minutes": 3299,
+      "hold_minutes": 3213,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20301,7 +20301,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(99%)"
       ],
-      "hold_minutes": 3299,
+      "hold_minutes": 3213,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20364,7 +20364,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(41%)"
       ],
-      "hold_minutes": 3288,
+      "hold_minutes": 3201,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20427,7 +20427,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(85%)"
       ],
-      "hold_minutes": 3288,
+      "hold_minutes": 3201,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20607,7 +20607,7 @@
         "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위",
         "OI 집중도 최상(39%)"
       ],
-      "hold_minutes": 2777,
+      "hold_minutes": 2690,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20670,7 +20670,7 @@
         "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
         "1W 주봉 10MA 추세 전환 초입 확인"
       ],
-      "hold_minutes": 2678,
+      "hold_minutes": 2591,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20732,7 +20732,7 @@
         "OI 집중도 최상(158%)",
         "PPO 파동 정렬(15m PPO 히스토그램 확장)"
       ],
-      "hold_minutes": 2654,
+      "hold_minutes": 2567,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20795,7 +20795,7 @@
         "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
         "Bybit OI/시총 28.4% 고압 화약고 압축(+3점)"
       ],
-      "hold_minutes": 2608,
+      "hold_minutes": 2522,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -20858,7 +20858,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(86%)"
       ],
-      "hold_minutes": 2399,
+      "hold_minutes": 2313,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -21046,7 +21046,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(141%)"
       ],
-      "hold_minutes": 1472,
+      "hold_minutes": 1386,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -21109,7 +21109,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(91%)"
       ],
-      "hold_minutes": 1469,
+      "hold_minutes": 1382,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -21172,7 +21172,7 @@
         "4H 돌파 건전 양봉 거래량 평균 대비 2.6배 폭발",
         "1W 주봉 바닥 방어 + PPO·OBV 상방 전환"
       ],
-      "hold_minutes": 1135,
+      "hold_minutes": 1048,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -21298,7 +21298,7 @@
         "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
         "OI 집중도 최상(146%)"
       ],
-      "hold_minutes": 900,
+      "hold_minutes": 813,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -21361,7 +21361,7 @@
         "롱 청산 매물 소화(OI -2.7%)",
         "런던 유동성 세션(+2점)"
       ],
-      "hold_minutes": 831,
+      "hold_minutes": 744,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -21424,7 +21424,7 @@
         "⚠️ 상단 1D 20MA 저항벽(4.7% 위) 근접 경계",
         "뉴욕 유동성 세션(+2점)"
       ],
-      "hold_minutes": 392,
+      "hold_minutes": 347,
       "tp2_armed_ts_ms": 1795974300000,
       "tp3_armed_ts_ms": 1795986447000,
       "tp3_at": 1795988803,
@@ -21487,7 +21487,7 @@
         "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
         "1W 주봉 바닥 방어 + PPO·OBV 상방 전환"
       ],
-      "hold_minutes": 385,
+      "hold_minutes": 298,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -21550,7 +21550,7 @@
         "⚠️ 상단 1D 20MA 저항벽(8.2% 위) 근접 경계",
         "OI 집중도 최상(136%)"
       ],
-      "hold_minutes": 235,
+      "hold_minutes": 149,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -21613,7 +21613,7 @@
         "⚠️ 상단 1D 20MA 저항벽(4.6% 위) 근접 경계",
         "OI 집중도 최상(129%)"
       ],
-      "hold_minutes": 235,
+      "hold_minutes": 149,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
