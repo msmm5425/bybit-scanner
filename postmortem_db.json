@@ -1250,6 +1250,23 @@
   ],
   "wins": [
     {
+      "id": "SENTUSDT_1795771222",
+      "engine_ver": "v3",
+      "symbol": "SENTUSDT",
+      "track_type": "TRACK_A",
+      "score": 90,
+      "created_at": 1795771222,
+      "win_at": 1795940390,
+      "max_favorable_pct": 15.6,
+      "vol_mult": 1.9,
+      "rsi6_15m": 73.5,
+      "oi_ratio": 58.5,
+      "funding_pct": -0.009,
+      "change_24h": 9.13,
+      "btc_1h_pct": -0.07,
+      "kst_block": "18-21"
+    },
+    {
       "id": "NIGHTUSDT_1795191839",
       "engine_ver": "v3",
       "symbol": "NIGHTUSDT",
@@ -1301,6 +1318,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795935895,
+  "updated_at": 1795940413,
   "engine_ver": "v3"
 }
