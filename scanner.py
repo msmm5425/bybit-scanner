@@ -460,9 +460,14 @@ def _merge_state_dicts(base_state, incoming_state):
                 p["exit_price"] = to_float(ev.get("exit_price"))
             if abs(to_float(ev.get("realized_weighted_pct"), 0.0)) > 0 and abs(to_float(p.get("realized_weighted_pct"), 0.0)) == 0:
                 p["realized_weighted_pct"] = to_float(ev.get("realized_weighted_pct"))
+            for num_k in ("turnover_m", "oi_m", "oi_ratio"):
+                if to_float(ev.get(num_k), 0.0) > 0 and to_float(p.get(num_k), 0.0) <= 0:
+                    p[num_k] = to_float(ev.get(num_k))
             for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy"):
                 if ev.get(str_k) and not p.get(str_k):
                     p[str_k] = ev.get(str_k)
+            if ev.get("reasons") and not p.get("reasons"):
+                p["reasons"] = ev.get("reasons")
             for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts"):
                 p[tk_ts] = max(int(to_float(p.get(tk_ts), 0)), int(to_float(ev.get(tk_ts), 0)))
             for fg in ALL_LOCK_FLAGS:
@@ -490,9 +495,14 @@ def _merge_state_dicts(base_state, incoming_state):
                 pt["exit_price"] = to_float(tv.get("exit_price"))
             if abs(to_float(tv.get("realized_weighted_pct"), 0.0)) > 0 and abs(to_float(pt.get("realized_weighted_pct"), 0.0)) == 0:
                 pt["realized_weighted_pct"] = to_float(tv.get("realized_weighted_pct"))
+            for num_k in ("turnover_m", "oi_m", "oi_ratio"):
+                if to_float(tv.get(num_k), 0.0) > 0 and to_float(pt.get(num_k), 0.0) <= 0:
+                    pt[num_k] = to_float(tv.get(num_k))
             for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy"):
                 if tv.get(str_k) and not pt.get(str_k):
                     pt[str_k] = tv.get(str_k)
+            if tv.get("reasons") and not pt.get("reasons"):
+                pt["reasons"] = tv.get("reasons")
             for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts"):
                 pt[tk_ts] = max(int(to_float(pt.get(tk_ts), 0)), int(to_float(tv.get(tk_ts), 0)))
             for fg in ALL_LOCK_FLAGS:
@@ -513,6 +523,11 @@ def _merge_state_dicts(base_state, incoming_state):
                         ep_ref[str_k] = cur_t.get(str_k)
                     elif ep_ref.get(str_k) and not cur_t.get(str_k):
                         cur_t[str_k] = ep_ref.get(str_k)
+                for num_k in ("turnover_m", "oi_m", "oi_ratio"):
+                    if to_float(cur_t.get(num_k), 0.0) > 0 and to_float(ep_ref.get(num_k), 0.0) <= 0:
+                        ep_ref[num_k] = to_float(cur_t.get(num_k))
+                    elif to_float(ep_ref.get(num_k), 0.0) > 0 and to_float(cur_t.get(num_k), 0.0) <= 0:
+                        cur_t[num_k] = to_float(ep_ref.get(num_k))
                 for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts"):
                     m_ts = max(int(to_float(cur_t.get(tk_ts), 0)), int(to_float(ep_ref.get(tk_ts), 0)))
                     if m_ts > 0:
@@ -573,6 +588,8 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         realized_v = to_float(prev.get("realized_weighted_pct"), 0.0)
         t_item["realized_weighted_pct"] = realized_v
 
+    turnover_v = to_float(t_item.get("turnover_m"), 0.0) or to_float(prev.get("turnover_m"), 0.0)
+
     signal_episodes[ep_key] = {
         "symbol": symbol, "created_at": c_at, "track_type": t_item.get("track_type", "TRACK_A"),
         "is_long_term": bool(t_item.get("is_long_term", False)),
@@ -581,6 +598,8 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         "x_hook_jp": str(t_item.get("x_hook_jp") or prev.get("x_hook_jp") or ""),
         "x_hook_en": str(t_item.get("x_hook_en") or prev.get("x_hook_en") or ""),
         "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)), "entry_price": to_float(t_item.get("entry_price")),
+        "entry_low": to_float(t_item.get("entry_low") or prev.get("entry_low"), 0.0),
+        "entry_high": to_float(t_item.get("entry_high") or prev.get("entry_high"), 0.0),
         "initial_stop_price": to_float(t_item.get("initial_stop_price") or t_item.get("stop_price")),
         "stop_price": to_float(t_item.get("stop_price")), "sl_pct": to_float(t_item.get("sl_pct", DEFAULT_FIXED_SL_PCT)),
         "exit_price": to_float(t_item.get("exit_price") or prev.get("exit_price"), 0.0),
@@ -589,9 +608,11 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         "realized_weighted_pct": round(realized_v, 2),
         "vol_mult": to_float(t_item.get("vol_mult", 1.0)), "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
         "oi_m": to_float(t_item.get("oi_m", 0.0)), "oi_ratio": to_float(t_item.get("oi_ratio", 0.0)),
+        "turnover_m": turnover_v,
         "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
         "change_24h": to_float(t_item.get("change_24h", 0.0)),
         "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
+        "reasons": t_item.get("reasons") or prev.get("reasons") or [],
         "hold_minutes": int(t_item.get("hold_minutes", 0)),
         "tp2_armed_ts_ms": int(to_float(t_item.get("tp2_armed_ts_ms"), 0)),
         "tp3_armed_ts_ms": int(to_float(t_item.get("tp3_armed_ts_ms"), 0)),
@@ -663,7 +684,7 @@ def _fetch_post_candles_no_gap(symbol, interval, created_ms, last_checked_ts, no
 
 def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
     """
-    [기존 전량 홀딩·고정 손절 철학 유지 + 15m/1H 가격 교차검증 + TP2/TP3 전수 확정봉 순회]
+    [전량 홀딩·고정 손절 철학 + 15m/1H 가격 교차검증 + TP2/TP3 전수 확정봉 순회 + AI 엔진 10종 실측수치 연동]
     """
     if t_item.get("tp3_completed") or t_item.get("sl_alerted") or t_item.get("expired_closed") or t_item.get("closed_alerted"):
         return None
@@ -795,6 +816,15 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
             "track_type": t_item.get("track_type", "TRACK_A"),
             "is_long_term": is_long,
             "sub_strategy": str(t_item.get("sub_strategy") or ""),
+            "score": int(to_float(t_item.get("score"), ELITE_SCORE_THRESHOLD)),
+            "oi_m": to_float(t_item.get("oi_m"), 0.0),
+            "oi_ratio": to_float(t_item.get("oi_ratio"), 0.0),
+            "turnover_m": to_float(t_item.get("turnover_m"), 0.0),
+            "funding_pct": to_float(t_item.get("funding_pct"), 0.0),
+            "rsi6_15m": to_float(t_item.get("rsi6_15m"), 54.0),
+            "vol_mult": to_float(t_item.get("vol_mult"), 2.4),
+            "change_24h": to_float(t_item.get("change_24h"), 0.0),
+            "btc_1h_pct": to_float(t_item.get("btc_1h_pct"), 0.0),
             "x_hook_ko": str(t_item.get("x_hook_ko") or ""),
             "x_hook_jp": str(t_item.get("x_hook_jp") or ""),
             "x_hook_en": str(t_item.get("x_hook_en") or ""),
@@ -1015,9 +1045,9 @@ def _send_video_compat(video_bytes, caption_text, filename, width=1080, height=1
 
 def _send_signal_media_and_forms(res, is_test=False):
     """
-    포착 영상 & 양식 통합 발송 (실전 포착 / --test-chart 공용):
-    1) X용 포착 영상 (한/일 자막 · 일본어 음성) + 기존 X 자동 입력 인라인 버튼
-    2) 럼블 전용 포착 영상 (100% 영문 차트 · 영문 자막 · 영어 음성)
+    B.C.S 포착 영상 & 양식 통합 발송 (실전 포착 / --test-chart 공용):
+    1) X용 포착 영상 (3D 황소+콧김 · AI 엔진 2초 · 한/일 자막 · 일본어 음성) + X 자동 입력 버튼
+    2) 럼블 전용 포착 영상 (3D 황소+콧김 · AI 엔진 2초 · 100% 영문 자막 · 영어 음성)
     3) 럼블 업로드 1탭 복사 양식 알림 (Title · Description[해시태그 포함])
     """
     x_msg = build_x_post_message(res)
@@ -1037,12 +1067,12 @@ def _send_signal_media_and_forms(res, is_test=False):
             if v_bytes:
                 w_px = int(to_float(vid_res.get("width"), 1080)) if isinstance(vid_res, dict) else 1080
                 h_px = int(to_float(vid_res.get("height"), 1440)) if isinstance(vid_res, dict) else 1440
-                dur_s = int(round(to_float(vid_res.get("duration"), 18))) if isinstance(vid_res, dict) else 18
-                cap_x = f"🧪 [X용 포착 차트 영상 테스트] ${base} ({sym})" if is_test else ""
+                dur_s = int(round(to_float(vid_res.get("duration"), 24))) if isinstance(vid_res, dict) else 24
+                cap_x = f"🧪 [B.C.S X용 포착 영상 테스트] ${base} ({sym})" if is_test else ""
                 x_sent = _send_video_compat(
                     v_bytes,
                     caption_text=cap_x,
-                    filename=f"{base.lower()}_signal_x_krjp.mp4",
+                    filename=f"{base.lower()}_bcs_signal_x_krjp.mp4",
                     width=w_px,
                     height=h_px,
                     duration=dur_s,
@@ -1053,7 +1083,7 @@ def _send_signal_media_and_forms(res, is_test=False):
 
     if not x_sent:
         chart_bytes = generate_signal_chart_bytes(res)
-        cap_fb = f"🧪 [세로형 포착 차트 테스트] ${base} ({sym})" if is_test else ""
+        cap_fb = f"🧪 [B.C.S 세로형 포착 차트 테스트] ${base} ({sym})" if is_test else ""
         if not (chart_bytes and send_telegram_photo_with_caption(chart_bytes, caption_text=cap_fb, reply_markup=markup)):
             send_telegram_reliable(f"📲 ${base} ({sym}) X 포스팅 바로가기", reply_markup=markup)
 
@@ -1065,16 +1095,16 @@ def _send_signal_media_and_forms(res, is_test=False):
             if en_bytes:
                 w_en = int(to_float(en_res.get("width"), 1080))
                 h_en = int(to_float(en_res.get("height"), 1440))
-                dur_en = int(round(to_float(en_res.get("duration"), 18)))
+                dur_en = int(round(to_float(en_res.get("duration"), 26)))
                 cap_en = (
-                    f"🇺🇸 [Rumble 전용 영문 포착 영상 테스트] ${base} ({sym})"
+                    f"🇺🇸 [B.C.S Rumble 영문 포착 영상 테스트] ${base} ({sym})"
                     if is_test
-                    else f"🇺🇸 [Rumble 전용 영문 포착 영상] ${base} ({sym})"
+                    else f"🇺🇸 [B.C.S Rumble 영문 포착 영상] ${base} ({sym})"
                 )
                 _send_video_compat(
                     en_bytes,
                     caption_text=cap_en,
-                    filename=f"{base.lower()}_signal_rumble_en.mp4",
+                    filename=f"{base.lower()}_bcs_signal_rumble_en.mp4",
                     width=w_en,
                     height=h_en,
                     duration=dur_en,
@@ -1096,8 +1126,8 @@ def _send_signal_notifications(res, now_str):
 def _send_profit_replay_video(vp, notify_error=True):
     """
     전량 수익 마감 완료 시:
-    1) X용 익절 리플레이 영상 (한/일 자막 · 일본어 음성 · 버튼 없음 원복)
-    2) 럼블 전용 영문 익절 리플레이 영상 (100% 영문 차트 · 영문 자막 · 영어 음성) + 럼블 1탭 복사 양식
+    1) B.C.S X용 익절 리플레이 영상 (3D 황소+콧김 · AI 엔진 2초 · 한/일 자막 · 일본어 음성)
+    2) B.C.S 럼블 전용 영문 익절 리플레이 영상 (3D 황소+콧김 · AI 엔진 2초 · 100% 영문) + 럼블 1탭 복사 양식
     """
     if not vp:
         return False
@@ -1115,7 +1145,7 @@ def _send_profit_replay_video(vp, notify_error=True):
 
     sent_any = False
     try:
-        # [1] X용 익절 리플레이 영상 (기존과 동일하게 영상 단독 발송)
+        # [1] X용 익절 리플레이 영상
         if callable(generate_profit_replay_videos_bundle):
             try:
                 bundle = generate_profit_replay_videos_bundle(vp, include_clean=False, lang="kr_jp")
@@ -1129,12 +1159,12 @@ def _send_profit_replay_video(vp, notify_error=True):
                 w_px = int(to_float(bundle.get("width"), 1080))
                 h_px = int(to_float(bundle.get("height"), 1440))
                 if bundle.get("voiced"):
-                    dur_v = int(round(to_float(bundle.get("voiced_duration"), 30)))
-                    cap_v = f"🎬 ${base} 최종 익절 리플레이 [X용 · 한/일] | 합산 +{tot_pct:.2f}% (최고 +{max_fav:.1f}%)"
+                    dur_v = int(round(to_float(bundle.get("voiced_duration"), 34)))
+                    cap_v = f"🎬 [B.C.S] ${base} 최종 익절 리플레이 [X용 · 한/일] | 합산 +{tot_pct:.2f}% (최고 +{max_fav:.1f}%)"
                     ok_v = _send_video_compat(
                         bundle["voiced"],
                         caption_text=cap_v,
-                        filename=f"{base.lower()}_replay_x_krjp.mp4",
+                        filename=f"{base.lower()}_bcs_replay_x_krjp.mp4",
                         width=w_px,
                         height=h_px,
                         duration=dur_v,
@@ -1145,12 +1175,12 @@ def _send_profit_replay_video(vp, notify_error=True):
                         err_msg = get_last_video_error() if callable(get_last_video_error) else "X 리플레이 영상 전송 실패"
                         send_telegram_reliable(f"⚠️ [${base} X 리플레이 영상 전송 실패]: {err_msg}")
                 elif bundle.get("clean"):
-                    dur_c = int(round(to_float(bundle.get("clean_duration"), 30)))
-                    cap_c = f"🎬 ${base} 최종 익절 리플레이 | 합산 +{tot_pct:.2f}% (최고 +{max_fav:.1f}%)"
+                    dur_c = int(round(to_float(bundle.get("clean_duration"), 34)))
+                    cap_c = f"🎬 [B.C.S] ${base} 최종 익절 리플레이 | 합산 +{tot_pct:.2f}% (최고 +{max_fav:.1f}%)"
                     if _send_video_compat(
                         bundle["clean"],
                         caption_text=cap_c,
-                        filename=f"{base.lower()}_replay_clean.mp4",
+                        filename=f"{base.lower()}_bcs_replay_clean.mp4",
                         width=w_px,
                         height=h_px,
                         duration=dur_c,
@@ -1162,8 +1192,8 @@ def _send_profit_replay_video(vp, notify_error=True):
         elif callable(generate_profit_replay_video_bytes):
             video_bytes = generate_profit_replay_video_bytes(vp)
             if video_bytes:
-                cap = f"🎬 ${base} 최종 익절 리플레이 | 합산 +{tot_pct:.2f}% (최고 +{max_fav:.1f}%)"
-                if _send_video_compat(video_bytes, caption_text=cap, filename=f"{base.lower()}_profit_replay.mp4", width=1080, height=1440, duration=30):
+                cap = f"🎬 [B.C.S] ${base} 최종 익절 리플레이 | 합산 +{tot_pct:.2f}% (최고 +{max_fav:.1f}%)"
+                if _send_video_compat(video_bytes, caption_text=cap, filename=f"{base.lower()}_bcs_profit_replay.mp4", width=1080, height=1440, duration=34):
                     sent_any = True
 
         # [2] 럼블 전용 100% 영문 익절 리플레이 영상 + 럼블 1탭 복사 양식
@@ -1174,12 +1204,12 @@ def _send_profit_replay_video(vp, notify_error=True):
                     w_en = int(to_float(en_bundle.get("width"), 1080))
                     h_en = int(to_float(en_bundle.get("height"), 1440))
                     en_bytes = en_bundle.get("voiced") or en_bundle.get("clean")
-                    dur_en = int(round(to_float(en_bundle.get("voiced_duration") or en_bundle.get("clean_duration"), 30)))
-                    cap_en = f"🇺🇸 [Rumble 전용 영문 익절 리플레이] ${base} | +{tot_pct:.2f}% (Peak +{max_fav:.1f}%)"
+                    dur_en = int(round(to_float(en_bundle.get("voiced_duration") or en_bundle.get("clean_duration"), 36)))
+                    cap_en = f"🇺🇸 [B.C.S Rumble 영문 익절 리플레이] ${base} | +{tot_pct:.2f}% (Peak +{max_fav:.1f}%)"
                     if _send_video_compat(
                         en_bytes,
                         caption_text=cap_en,
-                        filename=f"{base.lower()}_replay_rumble_en.mp4",
+                        filename=f"{base.lower()}_bcs_replay_rumble_en.mp4",
                         width=w_en,
                         height=h_en,
                         duration=dur_en,
@@ -1201,7 +1231,7 @@ def _send_profit_replay_video(vp, notify_error=True):
 
 
 def run_latest_profit_video_test():
-    """[--test-video] 최근 수익 마감 종목으로 X용 + 럼블 영문 전용 익절 영상 & 럼블 복사 양식 테스트 발송"""
+    """[--test-video] 최근 수익 마감 종목으로 B.C.S 3D 황소 익절 리플레이(X용 + 럼블 영문) 테스트 발송"""
     state = load_state()
     episodes = state.get("signal_episodes") or {}
     tracked = state.get("tracked") or {}
@@ -1255,6 +1285,15 @@ def run_latest_profit_video_test():
         "track_type": target.get("track_type", "TRACK_A"),
         "is_long_term": bool(target.get("is_long_term") or target.get("track_type") == "TRACK_D"),
         "sub_strategy": str(target.get("sub_strategy") or ""),
+        "score": int(to_float(target.get("score"), ELITE_SCORE_THRESHOLD)),
+        "oi_m": to_float(target.get("oi_m"), 0.0),
+        "oi_ratio": to_float(target.get("oi_ratio"), 0.0),
+        "turnover_m": to_float(target.get("turnover_m"), 0.0),
+        "funding_pct": to_float(target.get("funding_pct"), 0.0),
+        "rsi6_15m": to_float(target.get("rsi6_15m"), 54.0),
+        "vol_mult": to_float(target.get("vol_mult"), 2.4),
+        "change_24h": to_float(target.get("change_24h"), 0.0),
+        "btc_1h_pct": to_float(target.get("btc_1h_pct"), 0.0),
         "x_hook_ko": str(target.get("x_hook_ko") or ""),
         "x_hook_jp": str(target.get("x_hook_jp") or ""),
         "x_hook_en": str(target.get("x_hook_en") or ""),
@@ -1272,13 +1311,13 @@ def run_latest_profit_video_test():
         "closed_at": closed_at,
         "hold_minutes": max(1, int((closed_at - created_at) // 60)),
     }
-    print(f"[리플레이 영상 수동 테스트 시작] 대상: {sym} (진입 {entry_p} → 마감 {exit_p}, +{realized_pct:.2f}%)")
+    print(f"[B.C.S 익절 리플레이 수동 테스트 시작] 대상: {sym} (진입 {entry_p} → 마감 {exit_p}, +{realized_pct:.2f}%)")
     ok = _send_profit_replay_video(vp, notify_error=True)
-    print(f"[리플레이 영상 수동 테스트 결과] {'성공' if ok else '실패'}")
+    print(f"[B.C.S 익절 리플레이 수동 테스트 결과] {'성공' if ok else '실패'}")
 
 
 def run_latest_signal_chart_test():
-    """[--test-chart] 최근 포착 종목으로 X용(버튼) + 럼블 영문 포착 영상 & 럼블 복사 양식 테스트 발송"""
+    """[--test-chart] 최근 포착 종목으로 B.C.S 3D 황소 포착 영상(X용 버튼 + 럼블 영문) 테스트 발송"""
     state = load_state()
     episodes = state.get("signal_episodes") or {}
     tracked = state.get("tracked") or {}
@@ -1323,6 +1362,14 @@ def run_latest_signal_chart_test():
         "x_hook_jp": str(target.get("x_hook_jp") or ""),
         "x_hook_en": str(target.get("x_hook_en") or ""),
         "score": int(to_float(target.get("score"), ELITE_SCORE_THRESHOLD)),
+        "oi_m": to_float(target.get("oi_m"), 0.0),
+        "oi_ratio": to_float(target.get("oi_ratio"), 0.0),
+        "turnover_m": to_float(target.get("turnover_m"), 0.0),
+        "funding_pct": to_float(target.get("funding_pct"), 0.0),
+        "rsi6_15m": to_float(target.get("rsi6_15m"), 54.0),
+        "vol_mult": to_float(target.get("vol_mult"), 2.4),
+        "change_24h": to_float(target.get("change_24h"), 0.0),
+        "btc_1h_pct": to_float(target.get("btc_1h_pct"), 0.0),
         "price": entry_p,
         "entry_low": to_float(target.get("entry_low"), entry_p * (0.9920 if is_long else 0.9970)),
         "entry_high": to_float(target.get("entry_high"), entry_p * (1.0050 if is_long else 1.0015)),
@@ -1332,9 +1379,9 @@ def run_latest_signal_chart_test():
         "tp_pcts": tp_pcts,
         "reasons": target.get("reasons") or [],
     }
-    print(f"[포착 차트 영상 수동 테스트 시작] 대상: {sym} (점수 {res_mock['score']} · {'장기' if is_long else '단기'})")
+    print(f"[B.C.S 포착 차트 영상 수동 테스트 시작] 대상: {sym} (점수 {res_mock['score']} · {'장기' if is_long else '단기'})")
     _send_signal_media_and_forms(res_mock, is_test=True)
-    print(f"[포착 차트 영상 수동 테스트 완료] {sym}")
+    print(f"[B.C.S 포착 차트 영상 수동 테스트 완료] {sym}")
 
 
 def _git_sync_state():
@@ -1684,7 +1731,7 @@ def main(scan_long_term=True):
         new_ep_key = f"{sym}_{now_ts}"
         prev_ep_snap = copy.deepcopy(signal_episodes.get(new_ep_key))
 
-        # 한/일/영 포착근거 3종을 bot_state.json에 영구 보관 → X·럼블 포착/익절 영상 100% 일치
+        # 한/일/영 포착근거 3종을 bot_state.json에 영구 보관 → B.C.S X·럼블 포착/익절 영상 100% 일치
         hook_ko, hook_jp, hook_en = build_x_hook_triplet(res)
         res["x_hook_ko"] = hook_ko
         res["x_hook_jp"] = hook_jp
