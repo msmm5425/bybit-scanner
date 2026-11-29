@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "QUSDT_1795493553",
+      "engine_ver": "v3",
+      "symbol": "QUSDT",
+      "track_type": "TRACK_E",
+      "score": 99,
+      "entry_price": 0.02546,
+      "stop_price": 0.023932,
+      "sl_trigger_price": 0.023792,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.7,
+      "created_at": 1795493553,
+      "sl_at": 1795947891,
+      "hold_minutes": 7572,
+      "max_high_price": 0.027955,
+      "max_favorable_pct": 9.8,
+      "vol_mult": 2.71,
+      "rsi6_15m": 38.6,
+      "oi_m": 1.0,
+      "oi_ratio": 27.1,
+      "funding_pct": 0.005,
+      "change_24h": -1.36,
+      "btc_1h_pct": 0.0,
+      "kst_block": "12-15",
+      "cause": "+9.8% 반등 후 차익 매물 출회",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "FLOCKUSDT_1795450134",
       "engine_ver": "v3",
       "symbol": "FLOCKUSDT",
@@ -1408,6 +1438,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795946564,
+  "updated_at": 1795947925,
   "engine_ver": "v3"
 }
