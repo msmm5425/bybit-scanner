@@ -4629,7 +4629,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.5
     },
     "USUSDT_1795105006": {
       "symbol": "USUSDT",
@@ -4683,7 +4684,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 2.9
     },
     "AKEUSDT_1795106071": {
       "symbol": "AKEUSDT",
@@ -4881,7 +4883,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 3.5
     },
     "VIRTUALUSDT_1795110099": {
       "symbol": "VIRTUALUSDT",
@@ -5421,7 +5424,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.6
     },
     "JCTUSDT_1795130045": {
       "symbol": "JCTUSDT",
@@ -5762,7 +5766,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 105.2
     },
     "BREVUSDT_1795148287": {
       "symbol": "BREVUSDT",
@@ -6057,7 +6062,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 5.5
     },
     "CTRUSDT_1795160485": {
       "symbol": "CTRUSDT",
@@ -6449,7 +6455,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 16.3
     },
     "GRAMUSDT_1795179114": {
       "symbol": "GRAMUSDT",
@@ -7387,7 +7394,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 4.6
     },
     "CYBERUSDT_1795201874": {
       "symbol": "CYBERUSDT",
@@ -7489,7 +7497,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.7
     },
     "SENTUSDT_1795205287": {
       "symbol": "SENTUSDT",
@@ -7691,7 +7700,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 29.9
     },
     "EULUSDT_1795209009": {
       "symbol": "EULUSDT",
@@ -7795,7 +7805,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 3.8
     },
     "PENGUUSDT_1795211377": {
       "symbol": "PENGUUSDT",
@@ -7849,7 +7860,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 7.6
     },
     "JCTUSDT_1795221764": {
       "symbol": "JCTUSDT",
@@ -8246,7 +8258,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.9
     },
     "EVAAUSDT_1795230952": {
       "symbol": "EVAAUSDT",
@@ -8847,7 +8860,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.5
     },
     "KERNELUSDT_1795262395": {
       "symbol": "KERNELUSDT",
@@ -8901,7 +8915,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 50.2
     },
     "BLURUSDT_1795263829": {
       "symbol": "BLURUSDT",
@@ -8955,7 +8970,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 8.7
     },
     "PLUMEUSDT_1795264778": {
       "symbol": "PLUMEUSDT",
@@ -9109,7 +9125,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 20.4
     },
     "ASTERUSDT_1795272750": {
       "symbol": "ASTERUSDT",
@@ -9163,7 +9180,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 14.0
     },
     "BRUSDT_1795275269": {
       "symbol": "BRUSDT",
@@ -9267,7 +9285,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 7.1
     },
     "CYBERUSDT_1795281045": {
       "symbol": "CYBERUSDT",
@@ -9369,7 +9388,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.5
     },
     "PARTIUSDT_1795288002": {
       "symbol": "PARTIUSDT",
@@ -9477,7 +9497,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 13.0
     },
     "VIRTUALUSDT_1795291344": {
       "symbol": "VIRTUALUSDT",
@@ -10316,7 +10337,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 24.2
     },
     "DGAIUSDT_1795351517": {
       "symbol": "DGAIUSDT",
@@ -10370,7 +10392,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 8.7
     },
     "IRYSUSDT_1795351517": {
       "symbol": "IRYSUSDT",
@@ -10965,7 +10988,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.6
     },
     "IRYSUSDT_1795441126": {
       "symbol": "IRYSUSDT",
@@ -11320,7 +11344,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 4.8
     },
     "FLOCKUSDT_1795450134": {
       "symbol": "FLOCKUSDT",
@@ -11374,7 +11399,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 5.4
     },
     "CHIPUSDT_1795450499": {
       "symbol": "CHIPUSDT",
@@ -11780,7 +11806,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 3.9
     },
     "CHIPUSDT_1795496792": {
       "symbol": "CHIPUSDT",
@@ -12087,7 +12114,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 11.7
     },
     "BIGTIMEUSDT_1795569792": {
       "symbol": "BIGTIMEUSDT",
@@ -12141,7 +12169,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 3.7
     },
     "ICNTUSDT_1795570843": {
       "symbol": "ICNTUSDT",
@@ -12245,7 +12274,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.5
     },
     "IDOLUSDT_1795612954": {
       "symbol": "IDOLUSDT",
@@ -12349,7 +12379,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 10.7
     },
     "USUALUSDT_1795672612": {
       "symbol": "USUALUSDT",
@@ -12403,7 +12434,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 3.5
     },
     "ICPUSDT_1795674732": {
       "symbol": "ICPUSDT",
@@ -12457,7 +12489,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 7.1
     },
     "PIPPINUSDT_1795061024": {
       "symbol": "PIPPINUSDT",
@@ -12511,7 +12544,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 77.4
     },
     "FFUSDT_1795006367": {
       "symbol": "FFUSDT",
@@ -18468,7 +18502,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 4.9
     },
     "OPUSDT_1795697036": {
       "symbol": "OPUSDT",
@@ -18522,7 +18557,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 6.6
     },
     "1000BONKUSDT_1795709007": {
       "symbol": "1000BONKUSDT",
@@ -18576,7 +18612,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 4.2
     },
     "SANDUSDT_1795715963": {
       "symbol": "SANDUSDT",
@@ -18630,7 +18667,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.6
     },
     "BABYUSDT_1795727419": {
       "symbol": "BABYUSDT",
@@ -18684,7 +18722,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 3.2
     },
     "ALGOUSDT_1795737127": {
       "symbol": "ALGOUSDT",
@@ -18738,7 +18777,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 3.3
     },
     "ARBUSDT_1795740486": {
       "symbol": "ARBUSDT",
@@ -18792,7 +18832,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 10.7
     },
     "INJUSDT_1795740826": {
       "symbol": "INJUSDT",
@@ -18846,7 +18887,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 13.1
     },
     "2ZUSDT_1795740826": {
       "symbol": "2ZUSDT",
@@ -18900,7 +18942,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 5.1
     },
     "MONUSDT_1795745596": {
       "symbol": "MONUSDT",
@@ -19008,7 +19051,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.7
     },
     "HYPERUSDT_1795757717": {
       "symbol": "HYPERUSDT",
@@ -19170,7 +19214,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 3.8
     },
     "MOVEUSDT_1795766841": {
       "symbol": "MOVEUSDT",
@@ -19224,7 +19269,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 23.5
     },
     "LINKUSDT_1795766841": {
       "symbol": "LINKUSDT",
@@ -19278,7 +19324,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 23.2
     },
     "AAVEUSDT_1795767520": {
       "symbol": "AAVEUSDT",
@@ -19332,7 +19379,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 26.4
     },
     "WIFUSDT_1795769874": {
       "symbol": "WIFUSDT",
@@ -19386,7 +19434,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 13.0
     },
     "SENTUSDT_1795771222": {
       "symbol": "SENTUSDT",
@@ -19440,7 +19489,8 @@
       "trailing_closed": true,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 2.8
     },
     "ARIAUSDT_1795780657": {
       "symbol": "ARIAUSDT",
@@ -19494,7 +19544,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 9.0
     },
     "IRYSUSDT_1795781331": {
       "symbol": "IRYSUSDT",
@@ -19710,7 +19761,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 27.2
     },
     "USELESSUSDT_1795792315": {
       "symbol": "USELESSUSDT",
@@ -19764,7 +19816,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 3.4
     },
     "XLMUSDT_1795792315": {
       "symbol": "XLMUSDT",
@@ -19818,7 +19871,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 9.5
     },
     "TIAUSDT_1795793322": {
       "symbol": "TIAUSDT",
@@ -19872,7 +19926,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 5.5
     },
     "ETCUSDT_1795793322": {
       "symbol": "ETCUSDT",
@@ -19926,7 +19981,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.9
     },
     "NEARUSDT_1795793999": {
       "symbol": "NEARUSDT",
@@ -19980,7 +20036,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 115.0
     },
     "CRVUSDT_1795793999": {
       "symbol": "CRVUSDT",
@@ -20034,7 +20091,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 4.5
     },
     "0GUSDT_1795812212": {
       "symbol": "0GUSDT",
@@ -20088,7 +20146,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 3.5
     },
     "KAVAUSDT_1795824128": {
       "symbol": "KAVAUSDT",
@@ -20196,7 +20255,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 3.8
     },
     "BTWUSDT_1795830624": {
       "symbol": "BTWUSDT",
@@ -20250,7 +20310,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 19.8
     },
     "LDOUSDT_1795832036": {
       "symbol": "LDOUSDT",
@@ -20304,7 +20365,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.6
     },
     "HAEDALUSDT_1795834780": {
       "symbol": "HAEDALUSDT",
@@ -20358,7 +20420,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 45.2
     },
     "DOTUSDT_1795847327": {
       "symbol": "DOTUSDT",
@@ -20412,7 +20475,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 8.9
     },
     "SAHARAUSDT_1795856929": {
       "symbol": "SAHARAUSDT",
@@ -20466,7 +20530,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 2.6
     },
     "SEIUSDT_1795861711": {
       "symbol": "SEIUSDT",
@@ -20520,7 +20585,8 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true
+      "closed_alerted": true,
+      "turnover_m": 10.1
     },
     "ONDOUSDT_1795902935": {
       "symbol": "ONDOUSDT",
@@ -20574,7 +20640,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 8.8
     },
     "SUIUSDT_1795903145": {
       "symbol": "SUIUSDT",
@@ -20628,7 +20695,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 26.4
     },
     "NIGHTUSDT_1795923197": {
       "symbol": "NIGHTUSDT",
@@ -20682,7 +20750,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 7.9
     },
     "ACEUSDT_1795936182": {
       "symbol": "ACEUSDT",
@@ -20736,7 +20805,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 42.1
     },
     "ATOMUSDT_1795937287": {
       "symbol": "ATOMUSDT",
@@ -20790,7 +20860,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 3.0
     },
     "TLMUSDT_1795941409": {
       "symbol": "TLMUSDT",
@@ -20844,7 +20915,8 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false
+      "closed_alerted": false,
+      "turnover_m": 2.6
     }
   }
 }
