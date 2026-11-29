@@ -805,8 +805,23 @@ def _unified_ending_spec(lang="kr_jp", step_str="4 / 4"):
     }
 
 
+def _rumble_en_channel_cta_spec(step_str="5 / 5"):
+    """럼블 영문 전용 영상(포착·익절) 맨 마지막 채널 방문 안내 자막 및 영어 음성"""
+    return {
+        "step": step_str, "tag": "CHANNEL",
+        "l1": "Visit our channel to watch real-time chart videos!",
+        "l2": f"Live Chart Alerts · {WATERMARK_HANDLE}",
+        "sub": "",
+        "tts_text": "Visit our channel to watch real-time chart videos.",
+    }
+
+
 def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, lang="kr_jp"):
-    """포착 차트 영상 4단계 자막 + 음성 싱크 (kr_jp: 한/일자막+일본어음성 | en: 100% 영문자막+영어음성)"""
+    """
+    포착 차트 영상 자막 + 음성 싱크
+    - kr_jp (X용 · 4단계): 1/4 오프닝 · 2/4 포착근거 · 3/4 TP예상 · 4/4 팔로우
+    - en (럼블 전용 · 5단계): 1/5 오프닝 · 2/5 포착근거 · 3/5 TP예상 · 4/5 팔로우 · 5/5 실시간 차트 영상 채널 방문 안내
+    """
     base = str(res.get("base_coin") or res.get("base") or str(res.get("symbol", "")).replace("USDT", "")).upper()
     hook_ko = str(res.get("x_hook_ko") or "").strip()
     hook_jp = str(res.get("x_hook_jp") or "").strip()
@@ -823,22 +838,23 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
     if lang == "en":
         voice, rate, gtts_lang = EN_TTS_VOICE, EN_TTS_RATE, "en"
         raw_specs = [
-            _unified_opening_spec("en", step_str="1 / 4"),
+            _unified_opening_spec("en", step_str="1 / 5"),
             {
-                "step": "2 / 4", "tag": "SIGNAL",
+                "step": "2 / 5", "tag": "SIGNAL",
                 "l1": f'${base} spotted on "{hook_en}"',
                 "l2": "High-potential entry setup zone to watch",
                 "sub": "",
                 "tts_text": f"{base} is a setup worth watching, based on {hook_en}.",
             },
             {
-                "step": "3 / 4", "tag": "TARGETS",
+                "step": "3 / 5", "tag": "TARGETS",
                 "l1": f'TP1 "${t1_s}" , TP2 "${t2_s}" , TP3 "${t3_s}"',
                 "l2": f"Projected Targets (+{p1:g}% / +{p2:g}% / +{p3:g}%)",
                 "sub": "",
                 "tts_text": f"Projected targets are TP1 at {t1_num} dollars, TP2 at {t2_num} dollars, and TP3 at {t3_num} dollars.",
             },
-            _unified_ending_spec("en", step_str="4 / 4"),
+            _unified_ending_spec("en", step_str="4 / 5"),
+            _rumble_en_channel_cta_spec(step_str="5 / 5"),
         ]
     else:
         voice, rate, gtts_lang = JP_TTS_VOICE, JP_TTS_RATE, "ja"
@@ -872,8 +888,9 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
         durs.append(_probe_audio_duration_sec(mp3_p, default_sec=3.5))
         paths.append(mp3_p)
 
-    if not tts_ok or len(durs) != 4:
-        durs, paths = [2.0, 5.8, 6.2, 2.8], ["", "", "", ""]
+    if not tts_ok or len(durs) != len(raw_specs):
+        durs = [2.0, 5.8, 6.2, 2.8, 3.0] if lang == "en" else [2.0, 5.8, 6.2, 2.8]
+        paths = [""] * len(raw_specs)
 
     s0 = 0.25
     e0 = s0 + durs[0]
@@ -885,9 +902,18 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
     arrow_end_sec = max(e2 + 0.25, arrow_start_sec + 6.00)
     s3 = max(e2 + 0.45, arrow_end_sec - 0.15)
     e3 = s3 + durs[3]
-    final_total_sec = max(18.0, e3 + 0.85)
 
-    starts, ends = [s0, s1, s2, s3], [e0, e1, e2, e3]
+    starts = [s0, s1, s2, s3]
+    ends = [e0, e1, e2, e3]
+    if len(raw_specs) >= 5:
+        s4 = e3 + 0.50
+        e4 = s4 + durs[4]
+        starts.append(s4)
+        ends.append(e4)
+        final_total_sec = max(21.0, e4 + 0.85)
+    else:
+        final_total_sec = max(18.0, e3 + 0.85)
+
     segments = []
     for i, sp in enumerate(raw_specs):
         segments.append({
@@ -912,8 +938,8 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
 def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     """
     [<포착알림차트영상> 풀HD 세로형 1080x1440 엔진]
-    - lang="kr_jp": X용 (한/일 자막 · 일본어 음성)
-    - lang="en": 럼블 전용 (차트·자막·음성 100% 영문 · 한글/일어 0%)
+    - lang="kr_jp": X용 (4단계 한/일 자막 · 일본어 음성)
+    - lang="en": 럼블 전용 (5단계 100% 영문 차트·자막·음성 · 마지막 채널 방문 안내 포함)
     """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
@@ -1029,6 +1055,7 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
 
     ui_badge = "🎙️ DANPYUNG SIGNAL BRIEFING · EN" if is_en else "🎙️ 단평 포착 브리핑 · KR / JP"
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
+    ui_init_step = "1 / 5" if is_en else "1 / 4"
     ui_phases = {
         "thumb": "🎯 ENTRY → TP1 · TP2 · TP3 Scenario" if is_en else "🎯 ENTRY → TP1 · TP2 · TP3 예상 시나리오",
         "scan": "📈 Scanning Bullish Setup..." if is_en else "📈 실시간 포착 차트 스캔 중...",
@@ -1036,7 +1063,7 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
         "tp1": f"🎯 Target 1 · TP1 (+{p1:g}%)" if is_en else f"🎯 1차 예상 목표가 TP1 (+{p1:g}%)",
         "tp2": f"🚀 Target 2 · TP2 (+{p2:g}%)" if is_en else f"🚀 2차 예상 목표가 TP2 (+{p2:g}%)",
         "tp3": f"🏆 Final Target · TP3 (+{p3:g}%)" if is_en else f"🏆 최종 예상 목표가 TP3 (+{p3:g}%)",
-        "outro": f"🔔 Follow + Notifications · {WATERMARK_HANDLE}" if is_en else f"🔔 팔로우 + 알림설정 · {WATERMARK_HANDLE}",
+        "outro": f"🔔 Follow + Visit Channel · {WATERMARK_HANDLE}" if is_en else f"🔔 팔로우 + 알림설정 · {WATERMARK_HANDLE}",
     }
 
     in_fps, out_fps = 10, 30
@@ -1123,7 +1150,7 @@ body{{background:#131722;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto San
     </div>
   </div>
   <div id="bottom-panel">
-    <div class="sub-head"><span class="sub-badge">{ui_badge}</span><span class="sub-step" id="sub-step">1 / 4</span></div>
+    <div class="sub-head"><span class="sub-badge">{ui_badge}</span><span class="sub-step" id="sub-step">{ui_init_step}</span></div>
     <div class="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div>
   </div>
   <div class="tv-footer"><span>{ui_footer}</span><div class="prog-wrap"><div class="prog-fill" id="prog-fill"></div></div></div>
@@ -1211,7 +1238,7 @@ function setSubtitle(idx){{
   if(!subMeta.length)return;
   const seg=subMeta[Math.max(0,Math.min(subMeta.length-1,idx||0))];
   elSubStep.textContent=seg.step;elSubL1.textContent=seg.l1;elSubL2.textContent=seg.l2;elSubJp.textContent=seg.sub||'';
-  elSubL2.style.color=(seg.tag==='TARGETS')?'#00e676':'#ffd166';
+  elSubL2.style.color=(seg.tag==='TARGETS')?'#00e676':((seg.tag==='CHANNEL')?'#4cc9f0':'#ffd166');
 }}
 
 const THUMB_END={thumb_end_f},CANDLE_START={candle_start_f},CANDLE_END={candle_end_f},ARROW_START={arrow_start_f},ARROW_END={arrow_end_f};
@@ -1282,7 +1309,7 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{{buildFibAndArrowGeometry()
                 print(f"[포착 차트 영상 실패] {LAST_VIDEO_ERROR}")
                 return None
 
-            print(f"[포착 차트 영상 완료({lang})] {symbol} ({tf_name}, {len(df)}봉 · {VIDEO_W}x{VIDEO_H}) | {total_sec:.1f}초 · TTS={'OK' if tts_ok else 'OFF'}")
+            print(f"[포착 차트 영상 완료({lang})] {symbol} ({tf_name}, {len(df)}봉 · {VIDEO_W}x{VIDEO_H}) | {len(segments)}단계 · {total_sec:.1f}초 · TTS={'OK' if tts_ok else 'OFF'}")
             return {"video": video_bytes, "width": VIDEO_W, "height": VIDEO_H, "duration": round(total_sec, 1)}
     except Exception as e:
         err_extra = f" | JS: {js_errors[0][:120]}" if js_errors else ""
@@ -1445,12 +1472,9 @@ def generate_signal_chart_bytes(res):
 
 def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, created_at, tmpdir, base_total_sec=30.5, lang="kr_jp"):
     """
-    [익절 리플레이 영상 5단계 자막 + 음성 싱크]
-    - 1/5: 공통 오프닝
-    - 2/5: 포착 근거
-    - 3/5: 진입가 & 최종 수익률 마감
-    - 4/5: 엔딩 전 후원 안내 (X용 한/일: 프로필 링크 Rumble | 럼블 영어: 우측 하단 TIP 럼블월렛)
-    - 5/5: 공통 엔딩 (팔로우 + 알림설정)
+    [익절 리플레이 영상 자막 + 음성 싱크]
+    - kr_jp (X용 · 5단계): 1/5 오프닝 · 2/5 포착근거 · 3/5 수익마감 · 4/5 Rumble 프로필 링크 후원 · 5/5 팔로우
+    - en (럼블 전용 · 6단계): 1/6 오프닝 · 2/6 포착근거 · 3/6 수익마감 · 4/6 TIP 럼블월렛 후원 · 5/6 팔로우 · 6/6 실시간 차트 영상 채널 방문 안내
     """
     base = str(close_info.get("base_coin") or str(close_info.get("symbol", "")).replace("USDT", "")).upper()
     hook_ko = str(close_info.get("x_hook_ko") or "").strip()
@@ -1473,29 +1497,30 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
         date_en = dt_utc.strftime("%b %d")
         date_en_spoken = dt_utc.strftime("%B %d")
         raw_specs = [
-            _unified_opening_spec("en", step_str="1 / 5"),
+            _unified_opening_spec("en", step_str="1 / 6"),
             {
-                "step": "2 / 5", "tag": "SIGNAL",
+                "step": "2 / 6", "tag": "SIGNAL",
                 "l1": f'{date_en}, spotted on "{hook_en}"',
                 "l2": f"${base} triggered on the bullish scanner",
                 "sub": "",
                 "tts_text": f"On {date_en_spoken}, {base} was spotted on the scanner based on {hook_en}.",
             },
             {
-                "step": "3 / 5", "tag": "PROFIT",
+                "step": "3 / 6", "tag": "PROFIT",
                 "l1": f"Entry ${entry_str} · Final Return +{pct_str}%",
                 "l2": "Position closed in profit ❤️",
                 "sub": "",
                 "tts_text": f"Entry price {entry_num} dollars. Closed with a final return of plus {pct_spoken} percent.",
             },
             {
-                "step": "4 / 5", "tag": "SUPPORT",
+                "step": "4 / 6", "tag": "SUPPORT",
                 "l1": "If this helped you take profit, a coffee or server tip",
                 "l2": "via TIP (Rumble Wallet) at the bottom right is a huge help ☕",
                 "sub": "",
                 "tts_text": "If this helped you take profit, supporting server costs or a cup of coffee using the TIP button with Rumble Wallet at the bottom right would be a huge help.",
             },
-            _unified_ending_spec("en", step_str="5 / 5"),
+            _unified_ending_spec("en", step_str="5 / 6"),
+            _rumble_en_channel_cta_spec(step_str="6 / 6"),
         ]
     else:
         voice, rate, gtts_lang = JP_TTS_VOICE, JP_TTS_RATE, "ja"
@@ -1551,10 +1576,18 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
     e3 = s3 + durs[3]
     s4 = max(e3 + 0.70, 28.00)
     e4 = s4 + durs[4]
-    final_total_sec = max(base_total_sec, e4 + 0.90)
 
     starts = [s0, s1, s2, s3, s4]
     ends = [e0, e1, e2, e3, e4]
+    if len(raw_specs) >= 6:
+        s5 = e4 + 0.55
+        e5 = s5 + durs[5]
+        starts.append(s5)
+        ends.append(e5)
+        final_total_sec = max(base_total_sec, e5 + 0.90)
+    else:
+        final_total_sec = max(base_total_sec, e4 + 0.90)
+
     segments = []
     for i, sp in enumerate(raw_specs):
         segments.append({
@@ -1572,7 +1605,7 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
     """
     [익절 리플레이 풀HD 세로형 1080x1440 엔진]
     - lang="kr_jp": X용 (5단계 한/일 자막 · 일본어 음성 · 4/5 Rumble 프로필 링크 후원 안내 포함)
-    - lang="en": 럼블 전용 (5단계 100% 영문 차트·자막·음성 · 4/5 우측 하단 TIP 럼블월렛 후원 안내 포함)
+    - lang="en": 럼블 전용 (6단계 100% 영문 차트·자막·음성 · 4/6 TIP 럼블월렛 후원 · 6/6 채널 방문 안내 포함)
     """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
@@ -1702,6 +1735,7 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
 
     ui_badge = "🎙️ DANPYUNG PROFIT REPLAY · EN" if is_en else "🎙️ 단평 익절 리플레이 · KR / JP"
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
+    ui_init_step = "1 / 6" if is_en else "1 / 5"
     ui_clean_lbls = ("Entry Price", "Peak Gain", "Final Return", "Holding Time") if is_en else ("진입가격", "최고 상승폭", "최종 수익률", "보유 기간")
     ui_stages = {
         "prep": "🟢 ENTRY Spotted · Starting Replay" if is_en else "🟢 ENTRY 포착 완료 · 리플레이 시작",
@@ -1791,7 +1825,7 @@ body{{background:#131722;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto San
   </div>
   <div id="bottom-panel">
     <div id="clean-card"><div class="cc-hook">📌 {html.escape(hook_card)}</div><div class="cc-grid"><div class="cc-box"><span class="cc-k">{ui_clean_lbls[0]}</span><span class="cc-v">${fmt_price(entry_p)}</span></div><div class="cc-box"><span class="cc-k">{ui_clean_lbls[1]}</span><span class="cc-v" style="color:#4cc9f0">+{max_fav_val:.1f}%</span></div><div class="cc-box"><span class="cc-k">{ui_clean_lbls[2]}</span><span class="cc-v cc-v-profit">+{total_realized_pct:.2f}%</span></div><div class="cc-box"><span class="cc-k">{ui_clean_lbls[3]}</span><span class="cc-v">{hold_str}</span></div></div></div>
-    <div id="sub-card"><div class="sub-head"><span class="sub-badge">{ui_badge}</span><span class="sub-step" id="sub-step">1 / 5</span></div><div class="sub-box" id="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div></div>
+    <div id="sub-card"><div class="sub-head"><span class="sub-badge">{ui_badge}</span><span class="sub-step" id="sub-step">{ui_init_step}</span></div><div class="sub-box" id="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div></div>
   </div>
   <div class="tv-footer"><span>{ui_footer}</span><div class="prog-wrap"><div class="prog-fill" id="prog-fill"></div></div></div>
 </div><script>
@@ -1884,7 +1918,7 @@ window.__setBottomMode=function(mode,subIdx){{
       elSubL1.style.fontSize='27px';
       elSubL2.style.fontSize='25px';
       elSubJp.style.fontSize='17px';
-      elSubL2.style.color=(seg.tag==='PROFIT')?'#00e676':'#ffd166';
+      elSubL2.style.color=(seg.tag==='PROFIT')?'#00e676':((seg.tag==='CHANNEL')?'#4cc9f0':'#ffd166');
     }}
   }} else {{elSubCard.style.display='none';elCleanCard.style.display='flex';}}
 }};
@@ -1992,7 +2026,7 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{{setupResultOverlayGeometry
                 if not voiced_bytes:
                     voiced_error = f"음성 합성({lang}) 오류: {v_err}"
 
-            print(f"[익절 리플레이 완료({lang})] {symbol} ({tf_label}, {len(df_win)}봉 · {VIDEO_W}x{VIDEO_H}) | 5단계 · TTS={'OK' if voiced_bytes else 'FAIL'} ({voiced_frames / in_fps:.1f}초)")
+            print(f"[익절 리플레이 완료({lang})] {symbol} ({tf_label}, {len(df_win)}봉 · {VIDEO_W}x{VIDEO_H}) | {len(segments)}단계 · TTS={'OK' if voiced_bytes else 'FAIL'} ({voiced_frames / in_fps:.1f}초)")
             return {
                 "clean": clean_bytes, "voiced": voiced_bytes,
                 "width": VIDEO_W, "height": VIDEO_H,
