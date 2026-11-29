@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "USELESSUSDT_1795792315",
+      "engine_ver": "v3",
+      "symbol": "USELESSUSDT",
+      "track_type": "TRACK_E",
+      "score": 93,
+      "entry_price": 0.07299,
+      "stop_price": 0.068611,
+      "sl_trigger_price": 0.06859,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.18,
+      "created_at": 1795792315,
+      "sl_at": 1795919553,
+      "hold_minutes": 2120,
+      "max_high_price": 0.07452,
+      "max_favorable_pct": 2.1,
+      "vol_mult": 6.22,
+      "rsi6_15m": 10.7,
+      "oi_m": 2.5,
+      "oi_ratio": 73.4,
+      "funding_pct": 0.005,
+      "change_24h": -2.17,
+      "btc_1h_pct": 0.62,
+      "kst_block": "00-03",
+      "cause": "비트 연동 급락 및 지지선 이탈",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "BARDUSDT_1795207933",
       "engine_ver": "v3",
       "symbol": "BARDUSDT",
@@ -1211,6 +1241,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795914060,
+  "updated_at": 1795919577,
   "engine_ver": "v3"
 }
