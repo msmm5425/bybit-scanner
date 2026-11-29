@@ -374,20 +374,16 @@ def get_bull_3d_js():
     reason: { main:'#00ff9d', bright:'#ecfdf5', dark:'#059669', glow:'rgba(0,255,157,0.60)',  steam:'rgba(190,255,230,' }
   };
 
-  // 3D 원근 회전 투영기 (Yaw 좌우, Pitch 상하, Roll 기울기)
   function makeProjector(cx, cy, scale, yaw, pitch, roll){
     const cY=Math.cos(yaw), sY=Math.sin(yaw);
     const cP=Math.cos(pitch), sP=Math.sin(pitch);
     const cR=Math.cos(roll), sR=Math.sin(roll);
     const f=340.0;
     return function(x, y, z){
-      // 1) Y축 회전 (고개 좌우)
       const x1 = x*cY + z*sY;
       const z1 = -x*sY + z*cY;
-      // 2) X축 회전 (고개 위아래)
       const y2 = y*cP - z1*sP;
       const z2 = y*sP + z1*cP;
-      // 3) Z축 미세 틸트
       const x3 = x1*cR - y2*sR;
       const y3 = x1*sR + y2*cR;
       const p = f / Math.max(120, (f - z2));
@@ -404,9 +400,7 @@ def get_bull_3d_js():
     ctx.closePath();
   }
 
-  // 3D 곡선형 발광 황소 뿔 (단면 세그먼트 7단계로 입체감 구현)
   function drawHorn3D(ctx, side, P, pal){
-    // side: -1 (좌) | +1 (우)
     const spine = [
       [33*side, -28, -4, 15.5],
       [48*side, -32, -1, 13.5],
@@ -424,7 +418,6 @@ def get_bull_3d_js():
       let tx = next[0]-prev[0], ty = next[1]-prev[1];
       const len = Math.hypot(tx,ty) || 1;
       tx/=len; ty/=len;
-      // 법선 벡터
       const nx = -ty * side, ny = tx * side;
       outer.push(P(x + nx*r*0.92, y + ny*r*0.92, z - r*0.18));
       inner.push(P(x - nx*r*0.78, y - ny*r*0.78, z + r*0.25));
@@ -452,7 +445,6 @@ def get_bull_3d_js():
     ctx.strokeStyle = pal.bright;
     ctx.stroke();
 
-    // 뿔 입체 하이라이트 능선
     ctx.shadowBlur = 6;
     ctx.beginPath();
     ctx.moveTo(ridge[0].x, ridge[0].y);
@@ -464,20 +456,17 @@ def get_bull_3d_js():
     ctx.restore();
   }
 
-  // 은은한 볼류메트릭 콧김(Steam) — 양쪽 콧구멍에서 3D 좌표로 자연스럽게 분사
   function drawNostrilSteam(ctx, nl, nr, t, pal, boost, yaw){
-    // 2.15초 호흡 주기: 매 호흡마다 1.15초간 은은하게 콧김 뿜어냄
     const cycleLen = boost ? 1.55 : 2.15;
     const phase = (t % cycleLen) / cycleLen;
     if(phase > 0.66) return;
-    const breathProg = phase / 0.66; // 0 -> 1
+    const breathProg = phase / 0.66;
 
     const drawSide = (origin, side) => {
       for(let k=0;k<6;k++){
         const age = breathProg - k * 0.085;
         if(age <= 0 || age > 0.72) continue;
-        const u = age / 0.72; // 0 -> 1
-        // 자연스럽게 바깥 아래로 퍼지며 살짝 소용돌이
+        const u = age / 0.72;
         const driftX = side * (10 + u * (boost ? 48 : 34)) + Math.sin(u * 5.2 + k) * 5.5 + yaw * 14 * u;
         const driftY = 5 + u * (boost ? 34 : 26) + Math.cos(u * 4.0 + k) * 3.0;
         const px = origin.x + driftX;
@@ -513,7 +502,6 @@ def get_bull_3d_js():
 
     ctx.clearRect(0, 0, W, H);
 
-    // 그록 봇처럼 생동감 있는 AI 고개 3D 움직임 (좌우 두리번 + 위아래 끄덕임 + 호흡 부유)
     const speedMult = (mode === 'tp3' || mode === 'lock' || mode === 'reason') ? 1.25 : 1.0;
     const yaw   = Math.sin(t * 1.35 * speedMult + (o.phase || 0)) * 0.34 + Math.sin(t * 2.8) * 0.06;
     const pitch = Math.sin(t * 1.85 * speedMult + 0.9) * 0.19 + Math.cos(t * 0.9) * 0.05;
@@ -525,7 +513,6 @@ def get_bull_3d_js():
     const sc = (W / 240.0) * 1.06;
     const P = makeProjector(cx, cy, sc, yaw, pitch, roll);
 
-    // 1) 배경 AI 홀로그램 오라 & 회전 링 (얼굴 뒤쪽 z=-36)
     const aura = ctx.createRadialGradient(cx, cy, W * 0.05, cx, cy, W * 0.46);
     aura.addColorStop(0.0, pal.glow);
     aura.addColorStop(0.62, 'rgba(6,24,48,0.16)');
@@ -533,7 +520,6 @@ def get_bull_3d_js():
     ctx.fillStyle = aura;
     ctx.beginPath(); ctx.arc(cx, cy, W * 0.46, 0, Math.PI * 2); ctx.fill();
 
-    // 미세한 AI 회전 궤도 링
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(t * 0.7);
@@ -545,14 +531,12 @@ def get_bull_3d_js():
     ctx.setLineDash([]);
     ctx.restore();
 
-    // 바닥 부유 그림자 (얼굴만 떠 있는 그록 봇 느낌 극대화)
     const shW = (46 - Math.abs(bobY) * 0.4) * sc;
     ctx.fillStyle = pal.glow;
     ctx.globalAlpha = 0.28;
     ctx.beginPath(); ctx.ellipse(cx, H * 0.93, shW, 7 * sc, 0, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1.0;
 
-    // 2) 좌/우 3D 메카닉 귀 (뒤쪽 z=-14 — 고개 회전 시 자연스러운 원근 깊이)
     const earOrder = yaw >= 0 ? [-1, 1] : [1, -1];
     earOrder.forEach(side => {
       poly(ctx, [
@@ -567,23 +551,19 @@ def get_bull_3d_js():
       ctx.strokeStyle = pal.main;
       ctx.stroke();
 
-      // 귀 내부 발광 슬릿
       const e1 = P(50*side, -8, -11), e2 = P(68*side, -6, -14);
       ctx.beginPath(); ctx.moveTo(e1.x, e1.y); ctx.lineTo(e2.x, e2.y);
       ctx.strokeStyle = pal.bright; ctx.lineWidth = 2.2 * sc; ctx.lineCap = 'round'; ctx.stroke();
     });
 
-    // 3) 좌/우 3D 곡선 발광 뿔 (뒤쪽→앞쪽 입체 튜브)
     const hornOrder = yaw >= 0 ? [-1, 1] : [1, -1];
     hornOrder.forEach(side => drawHorn3D(ctx, side, P, pal));
 
-    // 4) 메인 3D 아머드 황소 두상 (얼굴 단독 · 매끈한 그록 봇 스타일의 메탈릭 쉘)
     poly(ctx, [
       [-34, -46, -4], [0, -52, 2], [34, -46, -4],
       [50, -18, -2], [46, 20, 4], [30, 50, 12],
       [0, 62, 18], [-30, 50, 12], [-46, 20, 4], [-50, -18, -2]
     ], P);
-    // 고개 회전에 따라 동적으로 이동하는 3D 메탈릭 스페큘러 그라데이션
     const lightX = cx - yaw * 65 * sc;
     const lightY = cy - 35 * sc - pitch * 45 * sc;
     const headGrad = ctx.createRadialGradient(lightX, lightY, 10 * sc, cx, cy, 85 * sc);
@@ -596,7 +576,6 @@ def get_bull_3d_js():
     ctx.strokeStyle = pal.main;
     ctx.stroke();
 
-    // 좌/우 입체 광대 패싯 (Yaw에 따라 명암이 실시간 변화!)
     [-1, 1].forEach(side => {
       poly(ctx, [
         [46*side, -12, 2], [42*side, 22, 10], [24*side, 44, 18], [26*side, 12, 16]
@@ -609,7 +588,6 @@ def get_bull_3d_js():
       ctx.stroke();
     });
 
-    // 중앙 이마 V-크레스트 아머 + 빛나는 회로선 (z=+14~+18)
     poly(ctx, [
       [-18, -46, 8], [0, -51, 12], [18, -46, 8],
       [12, -10, 18], [0, 4, 22], [-12, -10, 18]
@@ -623,7 +601,6 @@ def get_bull_3d_js():
     ctx.lineWidth = 1.5 * sc;
     ctx.stroke();
 
-    // 이마 네온 AI 회로선 (프로필 황소 아이덴티티)
     ctx.save();
     ctx.shadowColor = pal.main; ctx.shadowBlur = 10;
     ctx.strokeStyle = pal.main; ctx.lineWidth = 2.5 * sc; ctx.lineCap = 'round';
@@ -636,7 +613,6 @@ def get_bull_3d_js():
     });
     ctx.restore();
 
-    // 5) 그록 봇 스타일 글로시 옵시디언 AI 바이저 스크린 (z=+18)
     poly(ctx, [
       [-40, -14, 12], [-12, -6, 20], [12, -6, 20], [40, -14, 12],
       [36, 12, 16], [12, 16, 23], [-12, 16, 23], [-36, 12, 16]
@@ -651,7 +627,6 @@ def get_bull_3d_js():
     ctx.strokeStyle = 'rgba(103,232,249,0.52)';
     ctx.stroke();
 
-    // 6) 표현력 있는 발광 AI 눈 (자연스러운 깜빡임 + 시선 이동 + 상태별 표정)
     const blinkMod = t % 3.4;
     const blinkScale = (blinkMod > 3.24) ? Math.max(0.08, Math.abs(blinkMod - 3.32) / 0.08) : 1.0;
     const isHappy = (mode === 'tp3' || mode === 'reason');
@@ -663,7 +638,6 @@ def get_bull_3d_js():
     ctx.shadowBlur = 18;
     [-1, 1].forEach(side => {
       if(isHappy && blinkScale > 0.4){
-        // 수익 달성 / 핵심 공개 시: 그록 봇 느낌의 웃는 네온 아치 눈
         const eL = P(side * 14,  5, 22);
         const eM = P(side * 23, -4, 21);
         const eR = P(side * 33,  3, 18);
@@ -675,7 +649,6 @@ def get_bull_3d_js():
         ctx.lineCap = 'round';
         ctx.stroke();
       } else {
-        // 집중/탐색/락온 시: 날카롭고 세련된 3D 발광 LED 아이
         const hMid = 2.0;
         const hHalf = 6.2 * blinkScale;
         poly(ctx, [
@@ -695,7 +668,6 @@ def get_bull_3d_js():
     });
     ctx.restore();
 
-    // 7) 3D 전방 돌출 주둥이(Muzzle, z=+26~+32 — 고개 돌릴 때 가장 입체감이 확 살아나는 파트!)
     poly(ctx, [
       [-24, 18, 24], [0, 14, 30], [24, 18, 24],
       [27, 42, 28], [14, 54, 31], [-14, 54, 31], [-27, 42, 28]
@@ -710,12 +682,10 @@ def get_bull_3d_js():
     ctx.strokeStyle = pal.main;
     ctx.stroke();
 
-    // 주둥이 중앙 금속 하이라이트 브릿지
     const mb1 = P(0, 16, 31), mb2 = P(0, 46, 33);
     ctx.beginPath(); ctx.moveTo(mb1.x, mb1.y); ctx.lineTo(mb2.x, mb2.y);
     ctx.strokeStyle = 'rgba(224,250,255,0.38)'; ctx.lineWidth = 2.2 * sc; ctx.lineCap = 'round'; ctx.stroke();
 
-    // 양쪽 콧구멍 (3D 좌표 z=+32)
     const nl = P(-13, 35, 32), nr = P(13, 35, 32);
     [nl, nr].forEach((nPt, idx) => {
       const side = idx === 0 ? -1 : 1;
@@ -730,7 +700,6 @@ def get_bull_3d_js():
       ctx.restore();
     });
 
-    // 8) 관성 스웨이(Sway) 사이버 코뚜레 링 (z=+34)
     const ringC = P(-yaw * 4.5, 52, 34);
     ctx.save();
     ctx.shadowColor = pal.main; ctx.shadowBlur = 12;
@@ -744,7 +713,6 @@ def get_bull_3d_js():
     ctx.stroke();
     ctx.restore();
 
-    // 9) 최상단 레이어: 양쪽 콧구멍에서 은은하게 뿜어져 나오는 볼류메트릭 콧김(Steam)
     const steamBoost = (mode === 'lock' || mode === 'tp3' || mode === 'reason' || !!o.steamBoost);
     drawNostrilSteam(ctx, nl, nr, t, pal, steamBoost, yaw);
   };
@@ -754,9 +722,6 @@ def get_bull_3d_js():
 
 # =============================================================================
 # 5. 공용 고품질 AI 신경망 엔진 2초 오프닝 오버레이 (3D 얼굴 황소 코어 탑재)
-#    - 0.0~1.0초: 썸네일 보존 (완전 숨김)
-#    - 1.0~3.0초: 2초 동안 AI 신경망 엔진 100% 선명 표시 (3D 황소 코어 + 콧김 + 무작위 10노드)
-#    - 3.0~4.0초: 부드럽게 블러 + 페이드아웃되며 아래 차트 즉시 시작
 # =============================================================================
 AI_INTRO_CSS = """
 #ai-intro{position:absolute;inset:0;width:960px;height:836px;z-index:40;opacity:0;pointer-events:none;background:radial-gradient(circle at 50% 53%,#0d2444 0%,#061022 56%,#030712 100%);overflow:hidden;transform-origin:center center}
@@ -813,16 +778,13 @@ for(let i=0;i<240;i++){
 }
 
 function renderAIIntroOverlay(t){
-  // 0.0 ~ 1.0초: 썸네일 보호 (숨김)
-  // 1.0 ~ 3.0초: 2초간 AI 신경망 엔진 100% 선명 표시
-  // 3.0 ~ 4.0초: 블러 + 페이드아웃되며 아래 차트 즉시 시작
   if(t < 1.0 || t >= 4.02){
     aiIntroEl.style.opacity = '0';
     aiIntroEl.style.filter = 'none';
     aiIntroEl.style.transform = 'scale(1)';
     return;
   }
-  const dt = t - 1.0; // 0.0 -> 3.0
+  const dt = t - 1.0;
   let op = 1.0, blurPx = 0.0, scVal = 1.0;
   if(dt > 2.0){
     const fp = Math.min(1.0, (dt - 2.0) / 1.0);
@@ -838,12 +800,10 @@ function renderAIIntroOverlay(t){
   const W=960, H=836, cx=480, cy=444;
   aiIntroCv.clearRect(0,0,W,H);
 
-  // 배경 미세 사이버 그리드
   aiIntroCv.strokeStyle='rgba(0,229,255,0.06)'; aiIntroCv.lineWidth=1;
   for(let x=0;x<W;x+=48){aiIntroCv.beginPath();aiIntroCv.moveTo(x,0);aiIntroCv.lineTo(x,H);aiIntroCv.stroke();}
   for(let y=0;y<H;y+=48){aiIntroCv.beginPath();aiIntroCv.moveTo(0,y);aiIntroCv.lineTo(W,y);aiIntroCv.stroke();}
 
-  // 동심원 + 36개 회전 정밀 눈금
   [124, 168, 214].forEach((r, idx)=>{
     const pr = r + Math.sin(dt*5.0 - idx)*3.5;
     aiIntroCv.beginPath(); aiIntroCv.arc(cx, cy, pr, 0, Math.PI*2);
@@ -866,7 +826,6 @@ function renderAIIntroOverlay(t){
   }
   aiIntroCv.restore();
 
-  // 3D 회전 파티클 매듭 (240점)
   const rotY = dt * 1.25, rotX = 0.52 + Math.sin(dt * 1.0) * 0.25;
   const cY=Math.cos(rotY), sY=Math.sin(rotY), cX=Math.cos(rotX), sX=Math.sin(rotX);
   const proj=[];
@@ -890,7 +849,6 @@ function renderAIIntroOverlay(t){
   });
   aiIntroCv.globalAlpha = 1.0;
 
-  // 10개 무작위 점화 AI 에이전트 노드 + 양방향 빛 패킷 + 실제 포착 수치 카드
   const nodes = C.aiNodes || [];
   nodes.forEach((nd)=>{
     const isL = (nd.side === 'L');
@@ -967,7 +925,6 @@ function renderAIIntroOverlay(t){
     aiIntroCv.restore();
   });
 
-  // 중앙 3D 얼굴 황소 + 콧김 실시간 렌더링 (엔진 화면에서도 동일하게 3D 회전 + 콧김!)
   const hubMode = dt > 1.25 ? 'lock' : 'scan';
   if(window.renderCyberBull3D){
     window.renderCyberBull3D('hub-bull-cv', t, hubMode, { phase: 0.6, steamBoost: dt > 1.0 });
