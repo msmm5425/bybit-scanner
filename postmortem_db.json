@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "BARDUSDT_1795207933",
+      "engine_ver": "v3",
+      "symbol": "BARDUSDT",
+      "track_type": "TRACK_D",
+      "score": 96,
+      "entry_price": 0.0888,
+      "stop_price": 0.07104,
+      "sl_trigger_price": 0.0709,
+      "sl_pct": 20,
+      "actual_sl_pct": -20.31,
+      "created_at": 1795207933,
+      "sl_at": 1795914029,
+      "hold_minutes": 11768,
+      "max_high_price": 0.0976,
+      "max_favorable_pct": 9.91,
+      "vol_mult": 14.77,
+      "rsi6_15m": 55.3,
+      "oi_m": 2.9,
+      "oi_ratio": 9.8,
+      "funding_pct": -0.01678,
+      "change_24h": 8.74,
+      "btc_1h_pct": 0.0,
+      "kst_block": "03-06",
+      "cause": "+9.9% 반등 후 차익 매물 출회",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "SAHARAUSDT_1795856929",
       "engine_ver": "v3",
       "symbol": "SAHARAUSDT",
@@ -1181,6 +1211,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795910854,
+  "updated_at": 1795914060,
   "engine_ver": "v3"
 }
