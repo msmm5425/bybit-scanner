@@ -1196,54 +1196,6 @@
       "expired_at": 0,
       "last_checked_ts": 1795989778
     },
-    "USUSDT": {
-      "created_at": 1795105006,
-      "track_type": "TRACK_D",
-      "is_long_term": true,
-      "score": 95,
-      "entry_price": 0.00368,
-      "swing_high_line": 0.006388,
-      "entry_low": 0.003651,
-      "entry_high": 0.003698,
-      "initial_stop_price": 0.002944,
-      "stop_price": 0.002944,
-      "sl_pct": 20,
-      "tps": [
-        0.005152,
-        0.007176,
-        0.01288
-      ],
-      "tp_pcts": [
-        40.0,
-        95.0,
-        250.0
-      ],
-      "vol_mult": 2.79,
-      "rsi6_15m": 39.6,
-      "oi_m": 0.7,
-      "turnover_m": 2.9,
-      "funding_pct": 0.005,
-      "reasons": [
-        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
-        "최근 5일 내 4H 매집봉(거래량 11.2배) 출현",
-        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
-        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
-      ],
-      "max_high_price": 0.003733,
-      "peak_ts_ms": 1795111200000,
-      "max_favorable_pct": 1.44,
-      "hold_minutes": 13309,
-      "tp2_armed_ts_ms": 0,
-      "tp3_armed_ts_ms": 0,
-      "tp3_at": 0,
-      "sl_at": 1795903583,
-      "expired_at": 0,
-      "last_checked_ts": 1795903583,
-      "sl_alerted": true,
-      "closed_alerted": true,
-      "exit_price": 0.002943,
-      "realized_weighted_pct": -20.18
-    },
     "MOCAUSDT": {
       "created_at": 1795128327,
       "track_type": "TRACK_D",
