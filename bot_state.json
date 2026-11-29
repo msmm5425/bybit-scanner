@@ -39,13 +39,13 @@
       "max_high_price": 0.004804,
       "peak_ts_ms": 1795442400000,
       "max_favorable_pct": 11.02,
-      "hold_minutes": 12456,
+      "hold_minutes": 12458,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "DGAIUSDT": {
       "created_at": 1795351517,
@@ -88,11 +88,11 @@
       "max_favorable_pct": 23.25,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 10120,
+      "hold_minutes": 10123,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "BARDUSDT": {
       "created_at": 1795207933,
@@ -183,7 +183,7 @@
       "max_high_price": 0.021775,
       "peak_ts_ms": 1795251600000,
       "max_favorable_pct": 64.13,
-      "hold_minutes": 13316,
+      "hold_minutes": 13318,
       "tp1_hit": true,
       "tp1_alerted": true,
       "tp2_armed_ts_ms": 0,
@@ -191,7 +191,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "BLURUSDT": {
       "created_at": 1795263829,
@@ -283,13 +283,13 @@
       "max_high_price": 0.02066,
       "peak_ts_ms": 1795154400000,
       "max_favorable_pct": 17.32,
-      "hold_minutes": 14962,
+      "hold_minutes": 14964,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "ASTERUSDT": {
       "created_at": 1795272750,
@@ -332,13 +332,13 @@
       "max_favorable_pct": 9.07,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 11433,
+      "hold_minutes": 11435,
       "tp3_at": 0,
       "sl_at": 0,
       "tp1_hit": true,
       "tp1_alerted": true,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "CAPUSDT": {
       "created_at": 1795227623,
@@ -379,13 +379,13 @@
       "max_high_price": 0.10983,
       "peak_ts_ms": 1795464000000,
       "max_favorable_pct": 16.56,
-      "hold_minutes": 12185,
+      "hold_minutes": 12188,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "RAREUSDT": {
       "created_at": 1795177327,
@@ -423,13 +423,13 @@
       "max_high_price": 0.01606,
       "peak_ts_ms": 1795269600000,
       "max_favorable_pct": 33.94,
-      "hold_minutes": 13024,
+      "hold_minutes": 13026,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "PIEVERSEUSDT": {
       "created_at": 1795147591,
@@ -467,7 +467,7 @@
       "max_high_price": 5.3761,
       "peak_ts_ms": 1795341600000,
       "max_favorable_pct": 80.49,
-      "hold_minutes": 13519,
+      "hold_minutes": 13521,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp1_hit": true,
@@ -475,7 +475,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "GRAMUSDT": {
       "created_at": 1795272026,
@@ -518,11 +518,11 @@
       "max_favorable_pct": 6.9,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 11445,
+      "hold_minutes": 11447,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "CYBERUSDT": {
       "created_at": 1795449396,
@@ -567,9 +567,9 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 8489,
+      "hold_minutes": 8491,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "ENSOUSDT": {
       "created_at": 1795204931,
@@ -610,13 +610,13 @@
       "max_high_price": 0.5284,
       "peak_ts_ms": 1795226400000,
       "max_favorable_pct": 27.54,
-      "hold_minutes": 12564,
+      "hold_minutes": 12566,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "ORCAUSDT": {
       "created_at": 1795348792,
@@ -659,11 +659,11 @@
       "max_favorable_pct": 7.71,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 10166,
+      "hold_minutes": 10168,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "CAKEUSDT": {
       "created_at": 1795260794,
@@ -704,7 +704,7 @@
       "max_high_price": 1.6367,
       "peak_ts_ms": 1795443300000,
       "max_favorable_pct": 13.13,
-      "hold_minutes": 11632,
+      "hold_minutes": 11635,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
@@ -712,7 +712,7 @@
       "tp1_hit": true,
       "tp1_alerted": true,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "KERNELUSDT": {
       "created_at": 1795262395,
@@ -753,13 +753,13 @@
       "max_high_price": 0.04514,
       "peak_ts_ms": 1795269600000,
       "max_favorable_pct": 5.94,
-      "hold_minutes": 11606,
+      "hold_minutes": 11608,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "AEROUSDT": {
       "created_at": 1795280672,
@@ -854,11 +854,11 @@
       "max_favorable_pct": 7.78,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 11209,
+      "hold_minutes": 11211,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "ELSAUSDT": {
       "created_at": 1795291344,
@@ -897,17 +897,17 @@
         "1W 주봉 10MA 추세 전환 초입 확인"
       ],
       "max_high_price": 0.12219,
-      "peak_ts_ms": 1795953600000,
+      "peak_ts_ms": 1795956360000,
       "max_favorable_pct": 81.4,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
-      "hold_minutes": 11123,
+      "hold_minutes": 11125,
       "tp3_at": 0,
       "sl_at": 0,
       "tp1_hit": true,
       "tp1_alerted": true,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "LSKUSDT": {
       "created_at": 1795439305,
@@ -951,9 +951,9 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 8657,
+      "hold_minutes": 8659,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "QUSDT": {
       "created_at": 1795493553,
@@ -1101,9 +1101,9 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 7378,
+      "hold_minutes": 7380,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "USUALUSDT": {
       "created_at": 1795672612,
@@ -1148,9 +1148,9 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 4769,
+      "hold_minutes": 4771,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "BIGTIMEUSDT": {
       "created_at": 1795569792,
@@ -1195,11 +1195,11 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 6483,
+      "hold_minutes": 6485,
       "tp1_hit": true,
       "tp1_alerted": true,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "MOODENGUSDT": {
       "created_at": 1795588192,
@@ -1244,9 +1244,9 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 6176,
+      "hold_minutes": 6178,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "USUSDT": {
       "created_at": 1795105006,
@@ -1332,13 +1332,13 @@
       "max_high_price": 0.006412,
       "peak_ts_ms": 1795737600000,
       "max_favorable_pct": 4.19,
-      "hold_minutes": 13840,
+      "hold_minutes": 13842,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "XPLUSDT": {
       "created_at": 1795659063,
@@ -1383,13 +1383,13 @@
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
-      "hold_minutes": 4995,
+      "hold_minutes": 4997,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "2ZUSDT": {
       "created_at": 1795740826,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "score": 89,
@@ -1432,11 +1432,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3632
+      "hold_minutes": 3634
     },
     "NIGHTUSDT": {
       "created_at": 1795923197,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "sub_strategy": "D3 · 4H 30일 장기 박스권 첫 돌파",
@@ -1483,7 +1483,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 592
+      "hold_minutes": 595
     },
     "ICPUSDT": {
       "created_at": 1795674732,
@@ -1576,13 +1576,13 @@
       "max_high_price": 0.06452,
       "peak_ts_ms": 1795766400000,
       "max_favorable_pct": 30.42,
-      "hold_minutes": 12685,
+      "hold_minutes": 12687,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "RAVEUSDT": {
       "created_at": 1795103940,
@@ -1620,13 +1620,13 @@
       "max_high_price": 0.13525,
       "peak_ts_ms": 1795125600000,
       "max_favorable_pct": 19.11,
-      "hold_minutes": 14247,
+      "hold_minutes": 14249,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "ZKPUSDT": {
       "created_at": 1795107290,
@@ -1715,17 +1715,17 @@
       "max_high_price": 0.02579,
       "peak_ts_ms": 1795219200000,
       "max_favorable_pct": 6.39,
-      "hold_minutes": 12478,
+      "hold_minutes": 12480,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772
+      "last_checked_ts": 1795958903
     },
     "JUPUSDT": {
       "created_at": 1795697036,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "score": 95,
@@ -1768,13 +1768,13 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4362,
+      "hold_minutes": 4364,
       "tp1_hit": true,
       "tp1_alerted": true
     },
     "OPUSDT": {
       "created_at": 1795697036,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "score": 89,
@@ -1817,7 +1817,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4362,
+      "hold_minutes": 4364,
       "tp1_hit": true,
       "tp1_alerted": true
     },
@@ -1874,7 +1874,7 @@
     },
     "SANDUSDT": {
       "created_at": 1795715963,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "score": 92,
@@ -1917,11 +1917,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 4046
+      "hold_minutes": 4049
     },
     "BABYUSDT": {
       "created_at": 1795727419,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "score": 89,
@@ -1964,7 +1964,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3855
+      "hold_minutes": 3858
     },
     "ALGOUSDT": {
       "created_at": 1795737127,
@@ -2019,7 +2019,7 @@
     },
     "ARBUSDT": {
       "created_at": 1795740486,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "score": 91,
@@ -2062,11 +2062,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3638
+      "hold_minutes": 3640
     },
     "INJUSDT": {
       "created_at": 1795740826,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "score": 89,
@@ -2109,11 +2109,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3632
+      "hold_minutes": 3634
     },
     "GALAUSDT": {
       "created_at": 1795745944,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "score": 89,
@@ -2156,11 +2156,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3547
+      "hold_minutes": 3549
     },
     "WUSDT": {
       "created_at": 1795765834,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "score": 89,
@@ -2203,11 +2203,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3215
+      "hold_minutes": 3217
     },
     "MOVEUSDT": {
       "created_at": 1795766841,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "score": 90,
@@ -2250,11 +2250,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3198
+      "hold_minutes": 3201
     },
     "LINKUSDT": {
       "created_at": 1795766841,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "score": 88,
@@ -2296,7 +2296,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3198
+      "hold_minutes": 3201
     },
     "AAVEUSDT": {
       "created_at": 1795767520,
@@ -2351,7 +2351,7 @@
     },
     "WIFUSDT": {
       "created_at": 1795769874,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "score": 88,
@@ -2393,7 +2393,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 3148
+      "hold_minutes": 3150
     },
     "SENTUSDT": {
       "created_at": 1795771222,
@@ -2453,7 +2453,7 @@
     },
     "ARIAUSDT": {
       "created_at": 1795780657,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "score": 95,
@@ -2496,7 +2496,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2968,
+      "hold_minutes": 2970,
       "tp1_hit": true,
       "tp1_alerted": true
     },
@@ -2610,7 +2610,7 @@
     },
     "XLMUSDT": {
       "created_at": 1795792315,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -2656,11 +2656,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2774
+      "hold_minutes": 2776
     },
     "TIAUSDT": {
       "created_at": 1795793322,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -2706,11 +2706,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2757
+      "hold_minutes": 2759
     },
     "ETCUSDT": {
       "created_at": 1795793322,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -2756,11 +2756,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2757
+      "hold_minutes": 2759
     },
     "NEARUSDT": {
       "created_at": 1795793999,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -2806,11 +2806,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2746
+      "hold_minutes": 2748
     },
     "CRVUSDT": {
       "created_at": 1795793999,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -2856,7 +2856,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2746
+      "hold_minutes": 2748
     },
     "0GUSDT": {
       "created_at": 1795812212,
@@ -2914,7 +2914,7 @@
     },
     "OPGUSDT": {
       "created_at": 1795824655,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "sub_strategy": "",
@@ -2960,11 +2960,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2235
+      "hold_minutes": 2237
     },
     "BTWUSDT": {
       "created_at": 1795830624,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "sub_strategy": "D2 · 매집봉 출현 후 거래량 건조 눌림",
@@ -3010,11 +3010,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2135
+      "hold_minutes": 2137
     },
     "LDOUSDT": {
       "created_at": 1795832036,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "sub_strategy": "",
@@ -3059,11 +3059,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2112
+      "hold_minutes": 2114
     },
     "HAEDALUSDT": {
       "created_at": 1795834780,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_D",
       "is_long_term": true,
       "sub_strategy": "D2 · 매집봉 출현 후 거래량 건조 눌림",
@@ -3109,11 +3109,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 2066
+      "hold_minutes": 2068
     },
     "DOTUSDT": {
       "created_at": 1795847327,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -3160,7 +3160,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 1857
+      "hold_minutes": 1859
     },
     "SAHARAUSDT": {
       "created_at": 1795856929,
@@ -3273,7 +3273,7 @@
     },
     "ONDOUSDT": {
       "created_at": 1795902935,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -3320,13 +3320,13 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 930,
+      "hold_minutes": 932,
       "tp1_hit": true,
       "tp1_alerted": true
     },
     "SUIUSDT": {
       "created_at": 1795903145,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -3373,11 +3373,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 927
+      "hold_minutes": 929
     },
     "ACEUSDT": {
       "created_at": 1795936182,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_A",
       "is_long_term": false,
       "sub_strategy": "",
@@ -3424,11 +3424,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 376
+      "hold_minutes": 378
     },
     "ATOMUSDT": {
       "created_at": 1795937287,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -3475,11 +3475,11 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 358
+      "hold_minutes": 360
     },
     "TLMUSDT": {
       "created_at": 1795941409,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "track_type": "TRACK_E",
       "is_long_term": false,
       "sub_strategy": "",
@@ -3526,7 +3526,7 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "hold_minutes": 289
+      "hold_minutes": 291
     }
   },
   "alert_history": {
@@ -4588,6 +4588,8 @@
       "x_hook_en": "",
       "score": 98,
       "entry_price": 0.11355,
+      "entry_low": 0.112642,
+      "entry_high": 0.114118,
       "initial_stop_price": 0.09084,
       "stop_price": 0.09084,
       "sl_pct": 20.0,
@@ -4609,16 +4611,23 @@
       "rsi6_15m": 42.5,
       "oi_m": 0.8,
       "oi_ratio": 0.0,
+      "turnover_m": 2.5,
       "funding_pct": 0.005,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 14247,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 6.1배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 14249,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -4629,8 +4638,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.5
+      "closed_alerted": false
     },
     "USUSDT_1795105006": {
       "symbol": "USUSDT",
@@ -4643,6 +4651,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.00368,
+      "entry_low": 0.003651,
+      "entry_high": 0.003698,
       "initial_stop_price": 0.002944,
       "stop_price": 0.002944,
       "sl_pct": 20.0,
@@ -4664,9 +4674,16 @@
       "rsi6_15m": 39.6,
       "oi_m": 0.7,
       "oi_ratio": 0.0,
+      "turnover_m": 2.9,
       "funding_pct": 0.005,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 11.2배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
       "hold_minutes": 13309,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -4684,8 +4701,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 2.9
+      "closed_alerted": true
     },
     "AKEUSDT_1795106071": {
       "symbol": "AKEUSDT",
@@ -4842,6 +4858,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.03213,
+      "entry_low": 0.031873,
+      "entry_high": 0.032291,
       "initial_stop_price": 0.025704,
       "stop_price": 0.025704,
       "sl_pct": 20.0,
@@ -4863,9 +4881,16 @@
       "rsi6_15m": 62.4,
       "oi_m": 0.7,
       "oi_ratio": 0.0,
+      "turnover_m": 3.5,
       "funding_pct": -0.013200000000000002,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 16.6배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
       "hold_minutes": 13030,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -4883,8 +4908,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 3.5
+      "closed_alerted": true
     },
     "VIRTUALUSDT_1795110099": {
       "symbol": "VIRTUALUSDT",
@@ -5383,6 +5407,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.006154,
+      "entry_low": 0.006105,
+      "entry_high": 0.006185,
       "initial_stop_price": 0.004923,
       "stop_price": 0.004923,
       "sl_pct": 20.0,
@@ -5404,16 +5430,23 @@
       "rsi6_15m": 65.1,
       "oi_m": 0.4,
       "oi_ratio": 0.0,
+      "turnover_m": 2.6,
       "funding_pct": 0.005,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 13840,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 19.2배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 13842,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -5424,8 +5457,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.6
+      "closed_alerted": false
     },
     "JCTUSDT_1795130045": {
       "symbol": "JCTUSDT",
@@ -5725,6 +5757,8 @@
       "x_hook_en": "",
       "score": 94,
       "entry_price": 2.97857,
+      "entry_low": 2.954741,
+      "entry_high": 2.993463,
       "initial_stop_price": 2.382856,
       "stop_price": 2.382856,
       "sl_pct": 20.0,
@@ -5746,16 +5780,23 @@
       "rsi6_15m": 67.1,
       "oi_m": 8.9,
       "oi_ratio": 0.0,
+      "turnover_m": 105.2,
       "funding_pct": 0.0106,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 13519,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 8.0배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 13521,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -5766,8 +5807,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 105.2
+      "closed_alerted": false
     },
     "BREVUSDT_1795148287": {
       "symbol": "BREVUSDT",
@@ -6021,6 +6061,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.013267,
+      "entry_low": 0.013161,
+      "entry_high": 0.013333,
       "initial_stop_price": 0.010614,
       "stop_price": 0.010614,
       "sl_pct": 20.0,
@@ -6042,16 +6084,24 @@
       "rsi6_15m": 53.7,
       "oi_m": 2.3,
       "oi_ratio": 0.0,
+      "turnover_m": 5.5,
       "funding_pct": 0.005,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 13316,
+      "reasons": [
+        "스탑헌팅 바닥 확인 후 비과열 V자 재탈환",
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 8.7배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 13318,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -6062,8 +6112,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 5.5
+      "closed_alerted": false
     },
     "CTRUSDT_1795160485": {
       "symbol": "CTRUSDT",
@@ -6414,6 +6463,8 @@
       "x_hook_en": "",
       "score": 91,
       "entry_price": 0.01199,
+      "entry_low": 0.011894,
+      "entry_high": 0.01205,
       "initial_stop_price": 0.009592,
       "stop_price": 0.009592,
       "sl_pct": 20.0,
@@ -6435,16 +6486,23 @@
       "rsi6_15m": 38.9,
       "oi_m": 1.0,
       "oi_ratio": 0.0,
+      "turnover_m": 16.3,
       "funding_pct": -0.002497,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 13024,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 18.3배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 13026,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -6455,8 +6513,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 16.3
+      "closed_alerted": false
     },
     "GRAMUSDT_1795179114": {
       "symbol": "GRAMUSDT",
@@ -7353,6 +7410,8 @@
       "x_hook_en": "",
       "score": 96,
       "entry_price": 0.04947,
+      "entry_low": 0.049074,
+      "entry_high": 0.049717,
       "initial_stop_price": 0.039576,
       "stop_price": 0.039576,
       "sl_pct": 20.0,
@@ -7374,16 +7433,24 @@
       "rsi6_15m": 67.5,
       "oi_m": 0.5,
       "oi_ratio": 11.7,
+      "turnover_m": 4.6,
       "funding_pct": -0.004866,
       "change_24h": -17.48,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 12685,
+      "reasons": [
+        "스탑헌팅 바닥 확인 후 비과열 V자 재탈환",
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 18.1배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 12687,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -7394,8 +7461,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 4.6
+      "closed_alerted": false
     },
     "CYBERUSDT_1795201874": {
       "symbol": "CYBERUSDT",
@@ -7456,6 +7522,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.4143,
+      "entry_low": 0.410986,
+      "entry_high": 0.416371,
       "initial_stop_price": 0.33144,
       "stop_price": 0.33144,
       "sl_pct": 20.0,
@@ -7477,16 +7545,23 @@
       "rsi6_15m": 34.1,
       "oi_m": 0.4,
       "oi_ratio": 16.8,
+      "turnover_m": 2.7,
       "funding_pct": -0.035500000000000004,
       "change_24h": -0.39,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 12564,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 5.9배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 12566,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -7497,8 +7572,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.7
+      "closed_alerted": false
     },
     "SENTUSDT_1795205287": {
       "symbol": "SENTUSDT",
@@ -7659,6 +7733,8 @@
       "x_hook_en": "",
       "score": 96,
       "entry_price": 0.0888,
+      "entry_low": 0.08809,
+      "entry_high": 0.089244,
       "initial_stop_price": 0.07104,
       "stop_price": 0.07104,
       "sl_pct": 20.0,
@@ -7680,9 +7756,17 @@
       "rsi6_15m": 55.3,
       "oi_m": 2.9,
       "oi_ratio": 9.8,
+      "turnover_m": 29.9,
       "funding_pct": -0.01678,
       "change_24h": 8.74,
       "btc_1h_pct": 0.0,
+      "reasons": [
+        "스탑헌팅 바닥 확인 후 비과열 V자 재탈환",
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 11.1배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
       "hold_minutes": 11768,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -7700,8 +7784,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 29.9
+      "closed_alerted": true
     },
     "EULUSDT_1795209009": {
       "symbol": "EULUSDT",
@@ -7764,6 +7847,8 @@
       "x_hook_en": "",
       "score": 91,
       "entry_price": 0.02424,
+      "entry_low": 0.024046,
+      "entry_high": 0.024361,
       "initial_stop_price": 0.019392,
       "stop_price": 0.019392,
       "sl_pct": 20.0,
@@ -7785,16 +7870,23 @@
       "rsi6_15m": 62.8,
       "oi_m": 0.4,
       "oi_ratio": 10.4,
+      "turnover_m": 3.8,
       "funding_pct": 0.005,
       "change_24h": 4.84,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 12478,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 14.2배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 12480,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -7805,8 +7897,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 3.8
+      "closed_alerted": false
     },
     "PENGUUSDT_1795211377": {
       "symbol": "PENGUUSDT",
@@ -7819,6 +7910,8 @@
       "x_hook_en": "",
       "score": 92,
       "entry_price": 0.004327,
+      "entry_low": 0.004292,
+      "entry_high": 0.004349,
       "initial_stop_price": 0.003462,
       "stop_price": 0.003462,
       "sl_pct": 20.0,
@@ -7840,16 +7933,23 @@
       "rsi6_15m": 74.9,
       "oi_m": 4.2,
       "oi_ratio": 55.7,
+      "turnover_m": 7.6,
       "funding_pct": 0.005,
       "change_24h": -5.44,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 12456,
+      "reasons": [
+        "장기 전략: D5 · 4H 매크로 강세 다이버전스 바닥 매집",
+        "14일 바닥권에서 4H RSI14(21→27)·OBV 동시 강세 다이버전스",
+        "고OI 집중도(56%) + 저과열 펀딩(+0.0050%) 세력 바닥 흡수",
+        "4H 장대양봉(+2.1%) 출현으로 장기 턴어라운드 개시"
+      ],
+      "hold_minutes": 12458,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -7860,8 +7960,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 7.6
+      "closed_alerted": false
     },
     "JCTUSDT_1795221764": {
       "symbol": "JCTUSDT",
@@ -8217,6 +8316,8 @@
       "x_hook_en": "",
       "score": 93,
       "entry_price": 0.09423,
+      "entry_low": 0.093476,
+      "entry_high": 0.094701,
       "initial_stop_price": 0.075384,
       "stop_price": 0.075384,
       "sl_pct": 20.0,
@@ -8238,16 +8339,23 @@
       "rsi6_15m": 69.8,
       "oi_m": 4.2,
       "oi_ratio": 143.2,
+      "turnover_m": 2.9,
       "funding_pct": 0.005,
       "change_24h": -3.48,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 12185,
+      "reasons": [
+        "장기 전략: D5 · 4H 매크로 강세 다이버전스 바닥 매집",
+        "14일 바닥권에서 4H RSI14(28→36)·OBV 동시 강세 다이버전스",
+        "고OI 집중도(143%) + 저과열 펀딩(+0.0050%) 세력 바닥 흡수",
+        "4H 장대양봉(+2.5%) 출현으로 장기 턴어라운드 개시"
+      ],
+      "hold_minutes": 12188,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -8258,8 +8366,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.9
+      "closed_alerted": false
     },
     "EVAAUSDT_1795230952": {
       "symbol": "EVAAUSDT",
@@ -8819,6 +8926,8 @@
       "x_hook_en": "",
       "score": 93,
       "entry_price": 1.4467,
+      "entry_low": 1.44236,
+      "entry_high": 1.44887,
       "initial_stop_price": 1.359898,
       "stop_price": 1.359898,
       "sl_pct": 6.0,
@@ -8840,16 +8949,23 @@
       "rsi6_15m": 70.6,
       "oi_m": 1.1,
       "oi_ratio": 42.0,
+      "turnover_m": 2.5,
       "funding_pct": -0.0145,
       "change_24h": -8.9,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 11632,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 발사(응축폭 2.0%) + 15m PPO(+0.01%) 상방",
+        "15m 매수 델타(CVD)·OBV 바닥 흡수 확인",
+        "OI 집중도 최상(42%)",
+        "음수 펀딩 숏스퀴즈(-0.0145%)"
+      ],
+      "hold_minutes": 11635,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -8860,8 +8976,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.5
+      "closed_alerted": false
     },
     "KERNELUSDT_1795262395": {
       "symbol": "KERNELUSDT",
@@ -8874,6 +8989,8 @@
       "x_hook_en": "",
       "score": 94,
       "entry_price": 0.04261,
+      "entry_low": 0.042269,
+      "entry_high": 0.042823,
       "initial_stop_price": 0.034088,
       "stop_price": 0.034088,
       "sl_pct": 20.0,
@@ -8895,16 +9012,23 @@
       "rsi6_15m": 51.2,
       "oi_m": 1.4,
       "oi_ratio": 2.8,
+      "turnover_m": 50.2,
       "funding_pct": -0.1439,
       "change_24h": -14.01,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 11606,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 14.2배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
+      "hold_minutes": 11608,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -8915,8 +9039,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 50.2
+      "closed_alerted": false
     },
     "BLURUSDT_1795263829": {
       "symbol": "BLURUSDT",
@@ -8929,6 +9052,8 @@
       "x_hook_en": "",
       "score": 97,
       "entry_price": 0.00692,
+      "entry_low": 0.006865,
+      "entry_high": 0.006955,
       "initial_stop_price": 0.005536,
       "stop_price": 0.005536,
       "sl_pct": 20.0,
@@ -8950,9 +9075,16 @@
       "rsi6_15m": 47.3,
       "oi_m": 1.0,
       "oi_ratio": 12.0,
+      "turnover_m": 8.7,
       "funding_pct": 0.005,
       "change_24h": -0.91,
       "btc_1h_pct": 0.0,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 10.4배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
       "hold_minutes": 11200,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -8970,8 +9102,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 8.7
+      "closed_alerted": true
     },
     "PLUMEUSDT_1795264778": {
       "symbol": "PLUMEUSDT",
@@ -9084,6 +9215,8 @@
       "x_hook_en": "",
       "score": 93,
       "entry_price": 0.9576,
+      "entry_low": 0.954727,
+      "entry_high": 0.959036,
       "initial_stop_price": 0.900144,
       "stop_price": 0.900144,
       "sl_pct": 6.0,
@@ -9105,16 +9238,23 @@
       "rsi6_15m": 65.1,
       "oi_m": 9.1,
       "oi_ratio": 44.6,
+      "turnover_m": 20.4,
       "funding_pct": -0.0073999999999999995,
       "change_24h": -6.0,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 11445,
+      "reasons": [
+        "볼린저/켈트너 초응축(3.7%) + 15m PPO(+0.87%) 전환",
+        "15m 매수 델타(CVD)·OBV 바닥 흡수 확인",
+        "OI 집중도 최상(45%)",
+        "음수 펀딩 숏스퀴즈(-0.0074%)"
+      ],
+      "hold_minutes": 11447,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -9125,8 +9265,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 20.4
+      "closed_alerted": false
     },
     "ASTERUSDT_1795272750": {
       "symbol": "ASTERUSDT",
@@ -9139,6 +9278,8 @@
       "x_hook_en": "",
       "score": 93,
       "entry_price": 0.4895,
+      "entry_low": 0.488032,
+      "entry_high": 0.490234,
       "initial_stop_price": 0.46013,
       "stop_price": 0.46013,
       "sl_pct": 6.0,
@@ -9160,16 +9301,23 @@
       "rsi6_15m": 70.9,
       "oi_m": 14.1,
       "oi_ratio": 100.4,
+      "turnover_m": 14.0,
       "funding_pct": 0.005,
       "change_24h": -2.67,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 11433,
+      "reasons": [
+        "최근 14일 Top 5 발사직전 DNA 5/6 일치 (응축, 직전RSI, 1H이격, OI비중)",
+        "1H·15m 20MA 안착 + 발사 거래량(3.6x) + PPO(+0.40%) 상방",
+        "OI 집중도 최상(100%)",
+        "뉴욕 유동성 세션(+4점)"
+      ],
+      "hold_minutes": 11435,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -9180,8 +9328,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 14.0
+      "closed_alerted": false
     },
     "BRUSDT_1795275269": {
       "symbol": "BRUSDT",
@@ -9244,6 +9391,8 @@
       "x_hook_en": "",
       "score": 97,
       "entry_price": 0.3986,
+      "entry_low": 0.397404,
+      "entry_high": 0.399198,
       "initial_stop_price": 0.374684,
       "stop_price": 0.374684,
       "sl_pct": 6.0,
@@ -9265,9 +9414,15 @@
       "rsi6_15m": 66.9,
       "oi_m": 5.0,
       "oi_ratio": 71.0,
+      "turnover_m": 7.1,
       "funding_pct": 0.005,
       "change_24h": 1.12,
       "btc_1h_pct": 0.0,
+      "reasons": [
+        "볼린저/켈트너 초응축(4.0%) + 15m PPO(+0.63%) 전환",
+        "15m 매수 델타(CVD)·OBV 바닥 흡수 확인",
+        "OI 집중도 최상(71%)"
+      ],
       "hold_minutes": 10289,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -9285,8 +9440,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 7.1
+      "closed_alerted": true
     },
     "CYBERUSDT_1795281045": {
       "symbol": "CYBERUSDT",
@@ -9347,6 +9501,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 1.5676,
+      "entry_low": 1.562897,
+      "entry_high": 1.569951,
       "initial_stop_price": 1.473544,
       "stop_price": 1.473544,
       "sl_pct": 6.0,
@@ -9368,16 +9524,23 @@
       "rsi6_15m": 53.0,
       "oi_m": 2.3,
       "oi_ratio": 90.2,
+      "turnover_m": 2.5,
       "funding_pct": -0.0089,
       "change_24h": 4.12,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 11209,
+      "reasons": [
+        "볼린저/켈트너 초응축(2.2%) + 15m PPO(+0.12%) 전환",
+        "15m 매수 델타(CVD)·OBV 바닥 흡수 확인",
+        "OI 집중도 최상(90%)",
+        "음수 펀딩 숏스퀴즈(-0.0089%)"
+      ],
+      "hold_minutes": 11211,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -9388,8 +9551,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.5
+      "closed_alerted": false
     },
     "PARTIUSDT_1795288002": {
       "symbol": "PARTIUSDT",
@@ -9456,6 +9618,8 @@
       "x_hook_en": "",
       "score": 99,
       "entry_price": 0.06736,
+      "entry_low": 0.066821,
+      "entry_high": 0.067697,
       "initial_stop_price": 0.053888,
       "stop_price": 0.053888,
       "sl_pct": 20.0,
@@ -9477,16 +9641,23 @@
       "rsi6_15m": 56.8,
       "oi_m": 1.2,
       "oi_ratio": 9.4,
+      "turnover_m": 13.0,
       "funding_pct": 0.005,
       "change_24h": -7.26,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 11123,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 9.3배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "1W 주봉 10MA 추세 전환 초입 확인"
+      ],
+      "hold_minutes": 11125,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -9497,8 +9668,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 13.0
+      "closed_alerted": false
     },
     "VIRTUALUSDT_1795291344": {
       "symbol": "VIRTUALUSDT",
@@ -10296,6 +10466,8 @@
       "x_hook_en": "",
       "score": 94,
       "entry_price": 1.167,
+      "entry_low": 1.157664,
+      "entry_high": 1.172835,
       "initial_stop_price": 0.9336,
       "stop_price": 0.9336,
       "sl_pct": 20.0,
@@ -10317,16 +10489,23 @@
       "rsi6_15m": 29.3,
       "oi_m": 1.1,
       "oi_ratio": 4.5,
+      "turnover_m": 24.2,
       "funding_pct": -0.0018549999999999999,
       "change_24h": 4.74,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 10166,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 13.0배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
+      "hold_minutes": 10168,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -10337,8 +10516,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 24.2
+      "closed_alerted": false
     },
     "DGAIUSDT_1795351517": {
       "symbol": "DGAIUSDT",
@@ -10351,6 +10529,8 @@
       "x_hook_en": "",
       "score": 99,
       "entry_price": 0.9028,
+      "entry_low": 0.895578,
+      "entry_high": 0.907314,
       "initial_stop_price": 0.72224,
       "stop_price": 0.72224,
       "sl_pct": 20.0,
@@ -10372,16 +10552,23 @@
       "rsi6_15m": 59.0,
       "oi_m": 1.1,
       "oi_ratio": 12.1,
+      "turnover_m": 8.7,
       "funding_pct": -0.0518,
       "change_24h": 30.91,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 10120,
+      "reasons": [
+        "장기 전략: D3 · 4H 30일 장기 박스권 첫 돌파",
+        "4H 30일 장기 박스권 첫 돌파 + PPO(+5.59%) 0선 돌파",
+        "4H 돌파 거래량 평균 대비 5.5배 폭발",
+        "1W 주봉 10MA 추세 전환 초입 확인"
+      ],
+      "hold_minutes": 10123,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -10392,8 +10579,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 8.7
+      "closed_alerted": false
     },
     "IRYSUSDT_1795351517": {
       "symbol": "IRYSUSDT",
@@ -10947,6 +11133,8 @@
       "x_hook_en": "",
       "score": 99,
       "entry_price": 0.1539,
+      "entry_low": 0.152669,
+      "entry_high": 0.154669,
       "initial_stop_price": 0.12312,
       "stop_price": 0.12312,
       "sl_pct": 20.0,
@@ -10968,16 +11156,22 @@
       "rsi6_15m": 57.9,
       "oi_m": 1.2,
       "oi_ratio": 48.2,
+      "turnover_m": 2.6,
       "funding_pct": -0.002128,
       "change_24h": 9.7,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 8657,
+      "reasons": [
+        "장기 전략: D1 · 스텔스 OI·OBV 선행 매집",
+        "가격 횡보 중 4H OBV 10일 최고치 선행 돌파 + PPO(+1.55%) 상방 전환",
+        "스텔스 미결제약정(OI) 집중도 48% 축적"
+      ],
+      "hold_minutes": 8659,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -10988,8 +11182,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.6
+      "closed_alerted": false
     },
     "IRYSUSDT_1795441126": {
       "symbol": "IRYSUSDT",
@@ -11303,6 +11496,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.2252,
+      "entry_low": 0.223398,
+      "entry_high": 0.226326,
       "initial_stop_price": 0.18016,
       "stop_price": 0.18016,
       "sl_pct": 20.0,
@@ -11324,16 +11519,23 @@
       "rsi6_15m": 66.2,
       "oi_m": 1.4,
       "oi_ratio": 29.2,
+      "turnover_m": 4.8,
       "funding_pct": -0.0026080000000000005,
       "change_24h": 11.52,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 8489,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 17.8배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
+      "hold_minutes": 8491,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -11344,8 +11546,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 4.8
+      "closed_alerted": false
     },
     "FLOCKUSDT_1795450134": {
       "symbol": "FLOCKUSDT",
@@ -11358,6 +11559,8 @@
       "x_hook_en": "",
       "score": 99,
       "entry_price": 0.03319,
+      "entry_low": 0.032924,
+      "entry_high": 0.033356,
       "initial_stop_price": 0.026552,
       "stop_price": 0.026552,
       "sl_pct": 20.0,
@@ -11379,9 +11582,16 @@
       "rsi6_15m": 65.1,
       "oi_m": 0.5,
       "oi_ratio": 9.0,
+      "turnover_m": 5.4,
       "funding_pct": 0.005,
       "change_24h": 8.59,
       "btc_1h_pct": 0.0,
+      "reasons": [
+        "장기 전략: D4 · 4H 장기 하락추세 탈출 & 50MA 돌파",
+        "30일 고점 대비 -38% 심층 조정 후 4H 이중바닥 완성",
+        "4H 50MA 거래량 14.4배 돌파 + PPO(+0.32%) 0선 안착",
+        "[건전한 롱 매집] OI +3.5% 동반 상승(+10점)"
+      ],
       "hold_minutes": 8217,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -11399,8 +11609,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 5.4
+      "closed_alerted": true
     },
     "CHIPUSDT_1795450499": {
       "symbol": "CHIPUSDT",
@@ -11765,6 +11974,8 @@
       "x_hook_en": "",
       "score": 99,
       "entry_price": 0.02546,
+      "entry_low": 0.025384,
+      "entry_high": 0.025498,
       "initial_stop_price": 0.023932,
       "stop_price": 0.023932,
       "sl_pct": 6.0,
@@ -11786,9 +11997,16 @@
       "rsi6_15m": 38.6,
       "oi_m": 1.0,
       "oi_ratio": 27.1,
+      "turnover_m": 3.9,
       "funding_pct": 0.005,
       "change_24h": -1.36,
       "btc_1h_pct": 0.0,
+      "reasons": [
+        "스탑헌팅 바닥 확인 후 비과열 V자 재탈환",
+        "24H 저점 유동성 스윕 후 지지선 탈환(아래꼬리 71%)",
+        "바닥 반전 거래량 2.7배 폭발 + KDJ 바닥 급반전",
+        "OI 집중도 최상(27%)"
+      ],
       "hold_minutes": 7494,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -11806,8 +12024,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 3.9
+      "closed_alerted": true
     },
     "CHIPUSDT_1795496792": {
       "symbol": "CHIPUSDT",
@@ -12073,6 +12290,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.004,
+      "entry_low": 0.003968,
+      "entry_high": 0.00402,
       "initial_stop_price": 0.0032,
       "stop_price": 0.0032,
       "sl_pct": 20.0,
@@ -12094,16 +12313,24 @@
       "rsi6_15m": 40.4,
       "oi_m": 0.8,
       "oi_ratio": 6.9,
+      "turnover_m": 11.7,
       "funding_pct": 0.005,
       "change_24h": 21.51,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 7378,
+      "reasons": [
+        "스탑헌팅 바닥 확인 후 비과열 V자 재탈환",
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 16.6배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
+      "hold_minutes": 7380,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -12114,8 +12341,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 11.7
+      "closed_alerted": false
     },
     "BIGTIMEUSDT_1795569792": {
       "symbol": "BIGTIMEUSDT",
@@ -12128,6 +12354,8 @@
       "x_hook_en": "",
       "score": 92,
       "entry_price": 0.004343,
+      "entry_low": 0.004308,
+      "entry_high": 0.004365,
       "initial_stop_price": 0.003474,
       "stop_price": 0.003474,
       "sl_pct": 20.0,
@@ -12149,16 +12377,23 @@
       "rsi6_15m": 60.8,
       "oi_m": 0.4,
       "oi_ratio": 11.7,
+      "turnover_m": 3.7,
       "funding_pct": -0.0924,
       "change_24h": 10.87,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 6483,
+      "reasons": [
+        "장기 전략: D4 · 4H 장기 하락추세 탈출 & 50MA 돌파",
+        "30일 고점 대비 -47% 조정 후 50MA 하단 횡보 탈출·이중바닥 완성",
+        "4H 50MA 건전 양봉 거래량 22.1배 돌파 + PPO(-0.08%) 골든크로스",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
+      "hold_minutes": 6485,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -12169,8 +12404,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 3.7
+      "closed_alerted": false
     },
     "ICNTUSDT_1795570843": {
       "symbol": "ICNTUSDT",
@@ -12233,6 +12467,8 @@
       "x_hook_en": "",
       "score": 93,
       "entry_price": 0.02684,
+      "entry_low": 0.026625,
+      "entry_high": 0.026974,
       "initial_stop_price": 0.021472,
       "stop_price": 0.021472,
       "sl_pct": 20.0,
@@ -12254,16 +12490,23 @@
       "rsi6_15m": 72.9,
       "oi_m": 0.5,
       "oi_ratio": 19.9,
+      "turnover_m": 2.5,
       "funding_pct": 0.005,
       "change_24h": 2.74,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 6176,
+      "reasons": [
+        "장기 전략: D4 · 4H 장기 하락추세 탈출 & 50MA 돌파",
+        "30일 고점 대비 -40% 조정 후 50MA 하단 횡보 탈출·이중바닥 완성",
+        "4H 50MA 건전 양봉 거래량 11.3배 돌파 + PPO(-0.72%) 골든크로스",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
+      "hold_minutes": 6178,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -12274,8 +12517,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.5
+      "closed_alerted": false
     },
     "IDOLUSDT_1795612954": {
       "symbol": "IDOLUSDT",
@@ -12338,6 +12580,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 0.04785,
+      "entry_low": 0.047467,
+      "entry_high": 0.048089,
       "initial_stop_price": 0.03828,
       "stop_price": 0.03828,
       "sl_pct": 20.0,
@@ -12359,16 +12603,23 @@
       "rsi6_15m": 67.0,
       "oi_m": 9.6,
       "oi_ratio": 89.9,
+      "turnover_m": 10.7,
       "funding_pct": 0.005,
       "change_24h": 8.21,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 4995,
+      "reasons": [
+        "장기 전략: D1 · 스텔스 OI·OBV 선행 매집",
+        "10일 저항선 압착 중 4H OBV 최고치 선행 돌파 + PPO(+0.76%) 상방",
+        "스텔스 OI 9.6M(비중 90%) · 최근 2일 매수 거래량 우위",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
+      "hold_minutes": 4997,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -12379,8 +12630,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 10.7
+      "closed_alerted": false
     },
     "USUALUSDT_1795672612": {
       "symbol": "USUALUSDT",
@@ -12393,6 +12643,8 @@
       "x_hook_en": "",
       "score": 91,
       "entry_price": 0.01154,
+      "entry_low": 0.011505,
+      "entry_high": 0.011557,
       "initial_stop_price": 0.010848,
       "stop_price": 0.010848,
       "sl_pct": 6.0,
@@ -12414,16 +12666,23 @@
       "rsi6_15m": 63.9,
       "oi_m": 0.4,
       "oi_ratio": 11.6,
+      "turnover_m": 3.5,
       "funding_pct": 0.005,
       "change_24h": -4.87,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 4769,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.6%) + 건전 양봉 12.1배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.67%) 상방",
+        "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위",
+        "PPO 파동 정렬(1H PPO 0선강세)"
+      ],
+      "hold_minutes": 4771,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -12434,8 +12693,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 3.5
+      "closed_alerted": false
     },
     "ICPUSDT_1795674732": {
       "symbol": "ICPUSDT",
@@ -12448,6 +12706,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 2.017,
+      "entry_low": 2.010949,
+      "entry_high": 2.020026,
       "initial_stop_price": 1.89598,
       "stop_price": 1.89598,
       "sl_pct": 6.0,
@@ -12469,9 +12729,16 @@
       "rsi6_15m": 64.9,
       "oi_m": 4.9,
       "oi_ratio": 68.7,
+      "turnover_m": 7.1,
       "funding_pct": 0.01,
       "change_24h": 1.01,
       "btc_1h_pct": -0.25,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.2%) + 건전 양봉 3.1배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.05%) 상방",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(69%)"
+      ],
       "hold_minutes": 3556,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -12489,8 +12756,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 7.1
+      "closed_alerted": true
     },
     "PIPPINUSDT_1795061024": {
       "symbol": "PIPPINUSDT",
@@ -12503,6 +12769,8 @@
       "x_hook_en": "",
       "score": 90,
       "entry_price": 0.01761,
+      "entry_low": 0.017469,
+      "entry_high": 0.017698,
       "initial_stop_price": 0.014088,
       "stop_price": 0.014088,
       "sl_pct": 20.0,
@@ -12524,16 +12792,24 @@
       "rsi6_15m": 44.6,
       "oi_m": 2.4,
       "oi_ratio": 0.0,
+      "turnover_m": 77.4,
       "funding_pct": 0.005,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
-      "hold_minutes": 14962,
+      "reasons": [
+        "스탑헌팅 바닥 확인 후 V자 재탈환",
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 매집봉(거래량 15.8배) 출현",
+        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
+        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
+      ],
+      "hold_minutes": 14964,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -12544,8 +12820,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 77.4
+      "closed_alerted": false
     },
     "FFUSDT_1795006367": {
       "symbol": "FFUSDT",
@@ -18461,6 +18736,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.2363,
+      "entry_low": 0.235591,
+      "entry_high": 0.236654,
       "initial_stop_price": 0.222122,
       "stop_price": 0.222122,
       "sl_pct": 6.0,
@@ -18482,16 +18759,23 @@
       "rsi6_15m": 69.2,
       "oi_m": 3.4,
       "oi_ratio": 69.2,
+      "turnover_m": 4.9,
       "funding_pct": 0.0046,
       "change_24h": 7.62,
       "btc_1h_pct": 0.33,
-      "hold_minutes": 4362,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.5%) + 건전 양봉 3.4배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.35%) 상방",
+        "⚠️ 상단 1D 20MA 저항벽(3.2% 위) 근접 경계",
+        "OI 집중도 최상(69%)"
+      ],
+      "hold_minutes": 4364,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -18502,8 +18786,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 4.9
+      "closed_alerted": false
     },
     "OPUSDT_1795697036": {
       "symbol": "OPUSDT",
@@ -18516,6 +18799,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 0.0695,
+      "entry_low": 0.069292,
+      "entry_high": 0.069604,
       "initial_stop_price": 0.06533,
       "stop_price": 0.06533,
       "sl_pct": 6.0,
@@ -18537,16 +18822,23 @@
       "rsi6_15m": 64.9,
       "oi_m": 3.2,
       "oi_ratio": 48.5,
+      "turnover_m": 6.6,
       "funding_pct": 0.01,
       "change_24h": 3.38,
       "btc_1h_pct": 0.33,
-      "hold_minutes": 4362,
+      "reasons": [
+        "박스권 초응축(1.5%) 상단 돌파 + 건전 양봉 3.1배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.12%) 상방",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(48%)"
+      ],
+      "hold_minutes": 4364,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -18557,8 +18849,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 6.6
+      "closed_alerted": false
     },
     "1000BONKUSDT_1795709007": {
       "symbol": "1000BONKUSDT",
@@ -18571,6 +18862,8 @@
       "x_hook_en": "",
       "score": 88,
       "entry_price": 0.002202,
+      "entry_low": 0.002195,
+      "entry_high": 0.002205,
       "initial_stop_price": 0.00207,
       "stop_price": 0.00207,
       "sl_pct": 6.0,
@@ -18592,9 +18885,16 @@
       "rsi6_15m": 66.7,
       "oi_m": 2.2,
       "oi_ratio": 51.7,
+      "turnover_m": 4.2,
       "funding_pct": 0.005,
       "change_24h": 7.72,
       "btc_1h_pct": 0.23,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.2%) + 건전 양봉 3.0배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.06%) 상방",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(52%)"
+      ],
       "hold_minutes": 2741,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -18612,8 +18912,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 4.2
+      "closed_alerted": true
     },
     "SANDUSDT_1795715963": {
       "symbol": "SANDUSDT",
@@ -18626,6 +18925,8 @@
       "x_hook_en": "",
       "score": 92,
       "entry_price": 0.03418,
+      "entry_low": 0.033907,
+      "entry_high": 0.034351,
       "initial_stop_price": 0.027344,
       "stop_price": 0.027344,
       "sl_pct": 20.0,
@@ -18647,16 +18948,23 @@
       "rsi6_15m": 56.0,
       "oi_m": 1.4,
       "oi_ratio": 54.6,
+      "turnover_m": 2.6,
       "funding_pct": -0.0107,
       "change_24h": 7.16,
       "btc_1h_pct": 0.03,
-      "hold_minutes": 4046,
+      "reasons": [
+        "장기 전략: D1 · 스텔스 OI·OBV 선행 매집",
+        "10일 저항선 압착 중 4H OBV 최고치 선행 돌파 + PPO(-0.04%) 상방",
+        "스텔스 OI 1.4M(비중 55%) · 최근 2일 매수 거래량 우위",
+        "1W 주봉 신저가 스윕 후 긴 아래꼬리 스프링 복귀"
+      ],
+      "hold_minutes": 4049,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -18667,8 +18975,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.6
+      "closed_alerted": false
     },
     "BABYUSDT_1795727419": {
       "symbol": "BABYUSDT",
@@ -18681,6 +18988,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 0.0093,
+      "entry_low": 0.009272,
+      "entry_high": 0.009314,
       "initial_stop_price": 0.008742,
       "stop_price": 0.008742,
       "sl_pct": 6.0,
@@ -18702,16 +19011,23 @@
       "rsi6_15m": 65.7,
       "oi_m": 0.7,
       "oi_ratio": 21.0,
+      "turnover_m": 3.2,
       "funding_pct": -0.0651,
       "change_24h": 7.08,
       "btc_1h_pct": 0.09,
-      "hold_minutes": 3855,
+      "reasons": [
+        "박스권 초응축(2.0%) 상단 돌파 + 건전 양봉 2.2배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.16%) 상방",
+        "OI 집중도 최상(21%)",
+        "음수 펀딩 숏스퀴즈(-0.0651%)"
+      ],
+      "hold_minutes": 3858,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -18722,8 +19038,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 3.2
+      "closed_alerted": false
     },
     "ALGOUSDT_1795737127": {
       "symbol": "ALGOUSDT",
@@ -18736,6 +19051,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 0.08161,
+      "entry_low": 0.081365,
+      "entry_high": 0.081732,
       "initial_stop_price": 0.076713,
       "stop_price": 0.076713,
       "sl_pct": 6.0,
@@ -18757,9 +19074,16 @@
       "rsi6_15m": 62.2,
       "oi_m": 3.0,
       "oi_ratio": 91.4,
+      "turnover_m": 3.3,
       "funding_pct": -0.0082,
       "change_24h": 4.64,
       "btc_1h_pct": 0.0,
+      "reasons": [
+        "박스권 초응축(2.5%) 상단 돌파 + 건전 양봉 2.7배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.43%) 상방",
+        "OI 집중도 최상(91%)",
+        "음수 펀딩 숏스퀴즈(-0.0082%)"
+      ],
       "hold_minutes": 2709,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -18777,8 +19101,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 3.3
+      "closed_alerted": true
     },
     "ARBUSDT_1795740486": {
       "symbol": "ARBUSDT",
@@ -18791,6 +19114,8 @@
       "x_hook_en": "",
       "score": 91,
       "entry_price": 0.11397,
+      "entry_low": 0.113628,
+      "entry_high": 0.114141,
       "initial_stop_price": 0.107132,
       "stop_price": 0.107132,
       "sl_pct": 6.0,
@@ -18812,16 +19137,23 @@
       "rsi6_15m": 64.8,
       "oi_m": 7.1,
       "oi_ratio": 66.0,
+      "turnover_m": 10.7,
       "funding_pct": -0.0021,
       "change_24h": 0.33,
       "btc_1h_pct": 0.19,
-      "hold_minutes": 3638,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.3%) + 건전 양봉 2.3배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.02%) 상방",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(66%)"
+      ],
+      "hold_minutes": 3640,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -18832,8 +19164,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 10.7
+      "closed_alerted": false
     },
     "INJUSDT_1795740826": {
       "symbol": "INJUSDT",
@@ -18846,6 +19177,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 6.248,
+      "entry_low": 6.229256,
+      "entry_high": 6.257372,
       "initial_stop_price": 5.87312,
       "stop_price": 5.87312,
       "sl_pct": 6.0,
@@ -18867,16 +19200,23 @@
       "rsi6_15m": 68.3,
       "oi_m": 5.9,
       "oi_ratio": 45.0,
+      "turnover_m": 13.1,
       "funding_pct": 0.0011,
       "change_24h": 3.83,
       "btc_1h_pct": 0.18,
-      "hold_minutes": 3632,
+      "reasons": [
+        "박스권 초응축(2.9%) 상단 돌파 + 건전 양봉 2.3배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.05%) 상방",
+        "OI 집중도 최상(45%)",
+        "PPO 파동 정렬(15m PPO 0선돌파)"
+      ],
+      "hold_minutes": 3634,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -18887,8 +19227,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 13.1
+      "closed_alerted": false
     },
     "2ZUSDT_1795740826": {
       "symbol": "2ZUSDT",
@@ -18901,6 +19240,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 0.01755,
+      "entry_low": 0.01741,
+      "entry_high": 0.017638,
       "initial_stop_price": 0.01404,
       "stop_price": 0.01404,
       "sl_pct": 20.0,
@@ -18922,16 +19263,23 @@
       "rsi6_15m": 51.5,
       "oi_m": 0.6,
       "oi_ratio": 11.6,
+      "turnover_m": 5.1,
       "funding_pct": -0.0497,
       "change_24h": 3.66,
       "btc_1h_pct": 0.18,
-      "hold_minutes": 3632,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 양봉 매집봉(거래량 15.8배) 출현·시가 방어",
+        "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
+        "심층 낙폭(-78%) + 음수펀딩 숏함정 역발상 연료"
+      ],
+      "hold_minutes": 3634,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -18942,8 +19290,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 5.1
+      "closed_alerted": false
     },
     "MONUSDT_1795745596": {
       "symbol": "MONUSDT",
@@ -19010,6 +19357,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 0.001356,
+      "entry_low": 0.001352,
+      "entry_high": 0.001358,
       "initial_stop_price": 0.001275,
       "stop_price": 0.001275,
       "sl_pct": 6.0,
@@ -19031,16 +19380,23 @@
       "rsi6_15m": 61.8,
       "oi_m": 1.5,
       "oi_ratio": 55.2,
+      "turnover_m": 2.7,
       "funding_pct": -0.0183,
       "change_24h": 4.31,
       "btc_1h_pct": 0.92,
-      "hold_minutes": 3547,
+      "reasons": [
+        "박스권 초응축(2.1%) 상단 돌파 + 건전 양봉 2.0배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.09%) 상방",
+        "OI 집중도 최상(55%)",
+        "음수 펀딩 숏스퀴즈(-0.0183%)"
+      ],
+      "hold_minutes": 3549,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19051,8 +19407,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.7
+      "closed_alerted": false
     },
     "HYPERUSDT_1795757717": {
       "symbol": "HYPERUSDT",
@@ -19173,6 +19528,8 @@
       "x_hook_en": "",
       "score": 89,
       "entry_price": 0.00958,
+      "entry_low": 0.009503,
+      "entry_high": 0.009628,
       "initial_stop_price": 0.007664,
       "stop_price": 0.007664,
       "sl_pct": 20.0,
@@ -19194,16 +19551,23 @@
       "rsi6_15m": 47.7,
       "oi_m": 1.6,
       "oi_ratio": 42.8,
+      "turnover_m": 3.8,
       "funding_pct": -0.0269,
       "change_24h": 10.4,
       "btc_1h_pct": -0.05,
-      "hold_minutes": 3215,
+      "reasons": [
+        "장기 전략: D1 · 스텔스 OI·OBV 선행 매집",
+        "10일 저항선 압착 중 4H OBV 최고치 선행 돌파 + PPO(+2.76%) 상방",
+        "스텔스 OI 1.6M(비중 43%) · 최근 2일 매수 거래량 우위",
+        "심층 낙폭(-70%) + 음수펀딩 숏함정 역발상 연료"
+      ],
+      "hold_minutes": 3217,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19214,8 +19578,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 3.8
+      "closed_alerted": false
     },
     "MOVEUSDT_1795766841": {
       "symbol": "MOVEUSDT",
@@ -19228,6 +19591,8 @@
       "x_hook_en": "",
       "score": 90,
       "entry_price": 0.005449,
+      "entry_low": 0.005405,
+      "entry_high": 0.005476,
       "initial_stop_price": 0.004359,
       "stop_price": 0.004359,
       "sl_pct": 20.0,
@@ -19249,16 +19614,23 @@
       "rsi6_15m": 35.8,
       "oi_m": 1.8,
       "oi_ratio": 7.6,
+      "turnover_m": 23.5,
       "funding_pct": -0.1678,
       "change_24h": -6.33,
       "btc_1h_pct": 0.43,
-      "hold_minutes": 3198,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 양봉 매집봉(거래량 68.9배) 출현·시가 방어",
+        "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
+        "1D 일봉 OBV 매집 생존 확인"
+      ],
+      "hold_minutes": 3201,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19269,8 +19641,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 23.5
+      "closed_alerted": false
     },
     "LINKUSDT_1795766841": {
       "symbol": "LINKUSDT",
@@ -19283,6 +19654,8 @@
       "x_hook_en": "",
       "score": 88,
       "entry_price": 9.594,
+      "entry_low": 9.517248,
+      "entry_high": 9.64197,
       "initial_stop_price": 7.6752,
       "stop_price": 7.6752,
       "sl_pct": 20.0,
@@ -19304,16 +19677,22 @@
       "rsi6_15m": 51.2,
       "oi_m": 23.2,
       "oi_ratio": 100.1,
+      "turnover_m": 23.2,
       "funding_pct": 0.0078,
       "change_24h": 4.98,
       "btc_1h_pct": 0.43,
-      "hold_minutes": 3198,
+      "reasons": [
+        "장기 전략: D1 · 스텔스 OI·OBV 선행 매집",
+        "10일 저항선 압착 중 4H OBV 최고치 선행 돌파 + PPO(+1.86%) 상방",
+        "스텔스 OI 23.2M(비중 100%) · 최근 2일 매수 거래량 우위"
+      ],
+      "hold_minutes": 3201,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19324,8 +19703,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 23.2
+      "closed_alerted": false
     },
     "AAVEUSDT_1795767520": {
       "symbol": "AAVEUSDT",
@@ -19338,6 +19716,8 @@
       "x_hook_en": "",
       "score": 92,
       "entry_price": 96.98,
+      "entry_low": 96.68906,
+      "entry_high": 97.12547,
       "initial_stop_price": 91.1612,
       "stop_price": 91.1612,
       "sl_pct": 6.0,
@@ -19359,9 +19739,16 @@
       "rsi6_15m": 68.3,
       "oi_m": 16.0,
       "oi_ratio": 60.6,
+      "turnover_m": 26.4,
       "funding_pct": 0.0016,
       "change_24h": 0.97,
       "btc_1h_pct": 0.81,
+      "reasons": [
+        "박스권 초응축(1.0%) 상단 돌파 + 건전 양봉 2.8배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.23%) 상방",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(61%)"
+      ],
       "hold_minutes": 2668,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -19379,8 +19766,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 26.4
+      "closed_alerted": true
     },
     "WIFUSDT_1795769874": {
       "symbol": "WIFUSDT",
@@ -19393,6 +19779,8 @@
       "x_hook_en": "",
       "score": 88,
       "entry_price": 0.1378,
+      "entry_low": 0.136698,
+      "entry_high": 0.138489,
       "initial_stop_price": 0.11024,
       "stop_price": 0.11024,
       "sl_pct": 20.0,
@@ -19414,16 +19802,22 @@
       "rsi6_15m": 59.2,
       "oi_m": 4.0,
       "oi_ratio": 30.3,
+      "turnover_m": 13.0,
       "funding_pct": 0.005,
       "change_24h": 3.92,
       "btc_1h_pct": 0.08,
-      "hold_minutes": 3148,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 양봉 매집봉(거래량 4.0배) 출현·시가 방어",
+        "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조"
+      ],
+      "hold_minutes": 3150,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19434,8 +19828,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 13.0
+      "closed_alerted": false
     },
     "SENTUSDT_1795771222": {
       "symbol": "SENTUSDT",
@@ -19448,6 +19841,8 @@
       "x_hook_en": "",
       "score": 90,
       "entry_price": 0.02276,
+      "entry_low": 0.022692,
+      "entry_high": 0.022794,
       "initial_stop_price": 0.021394,
       "stop_price": 0.024376,
       "sl_pct": 6.0,
@@ -19469,9 +19864,16 @@
       "rsi6_15m": 73.5,
       "oi_m": 1.6,
       "oi_ratio": 58.5,
+      "turnover_m": 2.8,
       "funding_pct": -0.009,
       "change_24h": 9.13,
       "btc_1h_pct": -0.07,
+      "reasons": [
+        "박스권 초응축(2.2%) 상단 돌파 + 건전 양봉 1.9배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.76%) 상방",
+        "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위",
+        "OI 집중도 최상(58%)"
+      ],
       "hold_minutes": 2866,
       "tp2_armed_ts_ms": 1795940100000,
       "tp3_armed_ts_ms": 0,
@@ -19489,8 +19891,7 @@
       "trailing_closed": true,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 2.8
+      "closed_alerted": true
     },
     "ARIAUSDT_1795780657": {
       "symbol": "ARIAUSDT",
@@ -19503,6 +19904,8 @@
       "x_hook_en": "",
       "score": 95,
       "entry_price": 0.32684,
+      "entry_low": 0.325859,
+      "entry_high": 0.32733,
       "initial_stop_price": 0.30723,
       "stop_price": 0.30723,
       "sl_pct": 6.0,
@@ -19524,16 +19927,23 @@
       "rsi6_15m": 40.8,
       "oi_m": 5.9,
       "oi_ratio": 65.7,
+      "turnover_m": 9.0,
       "funding_pct": 0.005,
       "change_24h": -6.27,
       "btc_1h_pct": -0.06,
-      "hold_minutes": 2968,
+      "reasons": [
+        "24H 저점 -0.4% 스윕 후 지지선 탈환(아래꼬리 64%)",
+        "최근 2봉 건전 양봉 거래량 3.9배 폭발 + KDJ 바닥 급반전",
+        "Bybit OI/시총 9.7% 레버리지 축적(+2점)",
+        "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위"
+      ],
+      "hold_minutes": 2970,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19544,8 +19954,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 9.0
+      "closed_alerted": false
     },
     "IRYSUSDT_1795781331": {
       "symbol": "IRYSUSDT",
@@ -19720,6 +20129,8 @@
       "x_hook_en": "",
       "score": 88,
       "entry_price": 4.913,
+      "entry_low": 4.898261,
+      "entry_high": 4.92037,
       "initial_stop_price": 4.61822,
       "stop_price": 4.61822,
       "sl_pct": 6.0,
@@ -19741,9 +20152,16 @@
       "rsi6_15m": 65.7,
       "oi_m": 12.8,
       "oi_ratio": 47.1,
+      "turnover_m": 27.2,
       "funding_pct": 0.0062,
       "change_24h": 3.92,
       "btc_1h_pct": 0.05,
+      "reasons": [
+        "박스권 초응축(0.7%) 상단 돌파 + 건전 양봉 4.2배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.21%) 상방",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(47%)"
+      ],
       "hold_minutes": 2531,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -19761,8 +20179,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 27.2
+      "closed_alerted": true
     },
     "USELESSUSDT_1795792315": {
       "symbol": "USELESSUSDT",
@@ -19775,6 +20192,8 @@
       "x_hook_en": "",
       "score": 93,
       "entry_price": 0.07299,
+      "entry_low": 0.072771,
+      "entry_high": 0.073099,
       "initial_stop_price": 0.068611,
       "stop_price": 0.068611,
       "sl_pct": 6.0,
@@ -19796,9 +20215,16 @@
       "rsi6_15m": 10.7,
       "oi_m": 2.5,
       "oi_ratio": 73.4,
+      "turnover_m": 3.4,
       "funding_pct": 0.005,
       "change_24h": -2.17,
       "btc_1h_pct": 0.62,
+      "reasons": [
+        "24H 저점 -0.3% 스윕 후 지지선 탈환(아래꼬리 80%)",
+        "최근 2봉 건전 양봉 거래량 6.2배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(73%)"
+      ],
       "hold_minutes": 2120,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -19816,8 +20242,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 3.4
+      "closed_alerted": true
     },
     "XLMUSDT_1795792315": {
       "symbol": "XLMUSDT",
@@ -19830,6 +20255,8 @@
       "x_hook_en": "",
       "score": 90,
       "entry_price": 0.12563,
+      "entry_low": 0.125253,
+      "entry_high": 0.125818,
       "initial_stop_price": 0.118092,
       "stop_price": 0.118092,
       "sl_pct": 6.0,
@@ -19851,16 +20278,23 @@
       "rsi6_15m": 18.6,
       "oi_m": 9.9,
       "oi_ratio": 104.0,
+      "turnover_m": 9.5,
       "funding_pct": 0.0036,
       "change_24h": -1.89,
       "btc_1h_pct": 0.62,
-      "hold_minutes": 2774,
+      "reasons": [
+        "24H 저점 -0.9% 스윕 후 지지선 탈환(아래꼬리 58%)",
+        "최근 2봉 건전 양봉 거래량 3.9배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(104%)"
+      ],
+      "hold_minutes": 2776,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19871,8 +20305,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 9.5
+      "closed_alerted": false
     },
     "TIAUSDT_1795793322": {
       "symbol": "TIAUSDT",
@@ -19885,6 +20318,8 @@
       "x_hook_en": "",
       "score": 93,
       "entry_price": 0.3335,
+      "entry_low": 0.3325,
+      "entry_high": 0.334,
       "initial_stop_price": 0.31349,
       "stop_price": 0.31349,
       "sl_pct": 6.0,
@@ -19906,16 +20341,23 @@
       "rsi6_15m": 17.8,
       "oi_m": 2.7,
       "oi_ratio": 48.9,
+      "turnover_m": 5.5,
       "funding_pct": 0.0006,
       "change_24h": -1.81,
       "btc_1h_pct": 1.0,
-      "hold_minutes": 2757,
+      "reasons": [
+        "24H 저점 -1.7% 스윕 후 지지선 탈환(아래꼬리 72%)",
+        "최근 2봉 건전 양봉 거래량 3.4배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(49%)"
+      ],
+      "hold_minutes": 2759,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19926,8 +20368,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 5.5
+      "closed_alerted": false
     },
     "ETCUSDT_1795793322": {
       "symbol": "ETCUSDT",
@@ -19940,6 +20381,8 @@
       "x_hook_en": "",
       "score": 90,
       "entry_price": 5.816,
+      "entry_low": 5.798552,
+      "entry_high": 5.824724,
       "initial_stop_price": 5.46704,
       "stop_price": 5.46704,
       "sl_pct": 6.0,
@@ -19961,16 +20404,23 @@
       "rsi6_15m": 29.3,
       "oi_m": 2.9,
       "oi_ratio": 98.6,
+      "turnover_m": 2.9,
       "funding_pct": 0.01,
       "change_24h": -1.55,
       "btc_1h_pct": 1.0,
-      "hold_minutes": 2757,
+      "reasons": [
+        "24H 저점 -1.3% 스윕 후 지지선 탈환(아래꼬리 66%)",
+        "최근 2봉 건전 양봉 거래량 7.6배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(99%)"
+      ],
+      "hold_minutes": 2759,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -19981,8 +20431,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.9
+      "closed_alerted": false
     },
     "NEARUSDT_1795793999": {
       "symbol": "NEARUSDT",
@@ -19995,6 +20444,8 @@
       "x_hook_en": "",
       "score": 88,
       "entry_price": 3.0261,
+      "entry_low": 3.017022,
+      "entry_high": 3.030639,
       "initial_stop_price": 2.844534,
       "stop_price": 2.844534,
       "sl_pct": 6.0,
@@ -20016,16 +20467,23 @@
       "rsi6_15m": 46.0,
       "oi_m": 46.8,
       "oi_ratio": 40.7,
+      "turnover_m": 115.0,
       "funding_pct": -0.0058,
       "change_24h": -0.47,
       "btc_1h_pct": 1.44,
-      "hold_minutes": 2746,
+      "reasons": [
+        "24H 저점 -0.6% 스윕 후 지지선 탈환(아래꼬리 72%)",
+        "최근 2봉 건전 양봉 거래량 2.3배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(41%)"
+      ],
+      "hold_minutes": 2748,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20036,8 +20494,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 115.0
+      "closed_alerted": false
     },
     "CRVUSDT_1795793999": {
       "symbol": "CRVUSDT",
@@ -20050,6 +20507,8 @@
       "x_hook_en": "",
       "score": 88,
       "entry_price": 0.1716,
+      "entry_low": 0.171085,
+      "entry_high": 0.171857,
       "initial_stop_price": 0.161304,
       "stop_price": 0.161304,
       "sl_pct": 6.0,
@@ -20071,16 +20530,23 @@
       "rsi6_15m": 36.7,
       "oi_m": 3.9,
       "oi_ratio": 84.9,
+      "turnover_m": 4.5,
       "funding_pct": 0.009,
       "change_24h": -1.5,
       "btc_1h_pct": 1.44,
-      "hold_minutes": 2746,
+      "reasons": [
+        "24H 저점 -1.1% 스윕 후 지지선 탈환(아래꼬리 80%)",
+        "최근 2봉 건전 양봉 거래량 5.7배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(85%)"
+      ],
+      "hold_minutes": 2748,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20091,8 +20557,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 4.5
+      "closed_alerted": false
     },
     "0GUSDT_1795812212": {
       "symbol": "0GUSDT",
@@ -20105,6 +20570,8 @@
       "x_hook_en": "",
       "score": 90,
       "entry_price": 0.1065,
+      "entry_low": 0.10618,
+      "entry_high": 0.10666,
       "initial_stop_price": 0.10011,
       "stop_price": 0.10011,
       "sl_pct": 6.0,
@@ -20126,9 +20593,16 @@
       "rsi6_15m": 66.6,
       "oi_m": 0.8,
       "oi_ratio": 22.9,
+      "turnover_m": 3.5,
       "funding_pct": 0.005,
       "change_24h": 5.75,
       "btc_1h_pct": -0.17,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.9%) + 건전 양봉 7.6배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.10%) 상방",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(23%)"
+      ],
       "hold_minutes": 1181,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -20146,8 +20620,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 3.5
+      "closed_alerted": true
     },
     "KAVAUSDT_1795824128": {
       "symbol": "KAVAUSDT",
@@ -20214,6 +20687,8 @@
       "x_hook_en": "",
       "score": 93,
       "entry_price": 0.1777,
+      "entry_low": 0.177167,
+      "entry_high": 0.177967,
       "initial_stop_price": 0.167038,
       "stop_price": 0.167038,
       "sl_pct": 6.0,
@@ -20235,16 +20710,23 @@
       "rsi6_15m": 65.5,
       "oi_m": 1.5,
       "oi_ratio": 39.1,
+      "turnover_m": 3.8,
       "funding_pct": 0.005,
       "change_24h": 2.68,
       "btc_1h_pct": 0.08,
-      "hold_minutes": 2235,
+      "reasons": [
+        "박스권 초응축(2.7%) 상단 돌파 + 건전 양봉 2.8배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.52%) 상방",
+        "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위",
+        "OI 집중도 최상(39%)"
+      ],
+      "hold_minutes": 2237,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20255,8 +20737,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 3.8
+      "closed_alerted": false
     },
     "BTWUSDT_1795830624": {
       "symbol": "BTWUSDT",
@@ -20269,6 +20750,8 @@
       "x_hook_en": "",
       "score": 91,
       "entry_price": 1.18734,
+      "entry_low": 1.177841,
+      "entry_high": 1.193277,
       "initial_stop_price": 0.949872,
       "stop_price": 0.949872,
       "sl_pct": 20.0,
@@ -20290,16 +20773,23 @@
       "rsi6_15m": 54.9,
       "oi_m": 2.9,
       "oi_ratio": 14.6,
+      "turnover_m": 19.8,
       "funding_pct": 0.005,
       "change_24h": 19.36,
       "btc_1h_pct": 0.51,
-      "hold_minutes": 2135,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 양봉 매집봉(거래량 4.1배) 출현·시가 방어",
+        "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
+        "1W 주봉 10MA 추세 전환 초입 확인"
+      ],
+      "hold_minutes": 2137,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20310,8 +20800,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 19.8
+      "closed_alerted": false
     },
     "LDOUSDT_1795832036": {
       "symbol": "LDOUSDT",
@@ -20324,6 +20813,8 @@
       "x_hook_en": "",
       "score": 88,
       "entry_price": 0.2376,
+      "entry_low": 0.236887,
+      "entry_high": 0.237956,
       "initial_stop_price": 0.223344,
       "stop_price": 0.223344,
       "sl_pct": 6.0,
@@ -20345,16 +20836,22 @@
       "rsi6_15m": 62.8,
       "oi_m": 4.0,
       "oi_ratio": 157.7,
+      "turnover_m": 2.6,
       "funding_pct": 0.01,
       "change_24h": 0.34,
       "btc_1h_pct": 0.03,
-      "hold_minutes": 2112,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.1%) + 건전 양봉 2.0배",
+        "OI 집중도 최상(158%)",
+        "PPO 파동 정렬(15m PPO 히스토그램 확장)"
+      ],
+      "hold_minutes": 2114,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20365,8 +20862,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.6
+      "closed_alerted": false
     },
     "HAEDALUSDT_1795834780": {
       "symbol": "HAEDALUSDT",
@@ -20379,6 +20875,8 @@
       "x_hook_en": "",
       "score": 94,
       "entry_price": 0.02209,
+      "entry_low": 0.021913,
+      "entry_high": 0.0222,
       "initial_stop_price": 0.017672,
       "stop_price": 0.017672,
       "sl_pct": 20.0,
@@ -20400,16 +20898,23 @@
       "rsi6_15m": 21.6,
       "oi_m": 1.3,
       "oi_ratio": 2.9,
+      "turnover_m": 45.2,
       "funding_pct": -1.7359,
       "change_24h": 20.49,
       "btc_1h_pct": 0.01,
-      "hold_minutes": 2066,
+      "reasons": [
+        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
+        "최근 5일 내 4H 양봉 매집봉(거래량 257.6배) 출현·시가 방어",
+        "매집봉 후 투매 이탈 없이 조정 거래량 68%+ 건조",
+        "Bybit OI/시총 28.4% 고압 화약고 압축(+3점)"
+      ],
+      "hold_minutes": 2068,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20420,8 +20925,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 45.2
+      "closed_alerted": false
     },
     "DOTUSDT_1795847327": {
       "symbol": "DOTUSDT",
@@ -20434,6 +20938,8 @@
       "x_hook_en": "swing failure pattern reclaiming key support after a flush",
       "score": 93,
       "entry_price": 0.654,
+      "entry_low": 0.652038,
+      "entry_high": 0.654981,
       "initial_stop_price": 0.61476,
       "stop_price": 0.61476,
       "sl_pct": 6.0,
@@ -20455,16 +20961,23 @@
       "rsi6_15m": 42.0,
       "oi_m": 7.6,
       "oi_ratio": 86.1,
+      "turnover_m": 8.9,
       "funding_pct": -0.0092,
       "change_24h": -5.71,
       "btc_1h_pct": 0.25,
-      "hold_minutes": 1857,
+      "reasons": [
+        "24H 저점 -0.5% 스윕 후 지지선 탈환(아래꼬리 60%)",
+        "최근 2봉 건전 양봉 거래량 2.6배 폭발 + PPO·RSI 강세 다이버전스",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(86%)"
+      ],
+      "hold_minutes": 1859,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20475,8 +20988,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 8.9
+      "closed_alerted": false
     },
     "SAHARAUSDT_1795856929": {
       "symbol": "SAHARAUSDT",
@@ -20489,6 +21001,8 @@
       "x_hook_en": "swing failure pattern reclaiming key support after a flush",
       "score": 92,
       "entry_price": 0.004601,
+      "entry_low": 0.004587,
+      "entry_high": 0.004608,
       "initial_stop_price": 0.004325,
       "stop_price": 0.004325,
       "sl_pct": 6.0,
@@ -20510,9 +21024,16 @@
       "rsi6_15m": 30.0,
       "oi_m": 0.7,
       "oi_ratio": 27.7,
+      "turnover_m": 2.6,
       "funding_pct": 0.0006,
       "change_24h": -10.93,
       "btc_1h_pct": 0.09,
+      "reasons": [
+        "24H 저점 -0.5% 스윕 후 지지선 탈환(아래꼬리 88%)",
+        "최근 2봉 건전 양봉 거래량 2.5배 폭발 + RSI 강세 다이버전스",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(28%)"
+      ],
       "hold_minutes": 898,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -20530,8 +21051,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 2.6
+      "closed_alerted": true
     },
     "SEIUSDT_1795861711": {
       "symbol": "SEIUSDT",
@@ -20544,6 +21064,8 @@
       "x_hook_en": "compressed range breakout with expanding buy momentum",
       "score": 94,
       "entry_price": 0.03862,
+      "entry_low": 0.038504,
+      "entry_high": 0.038678,
       "initial_stop_price": 0.036303,
       "stop_price": 0.036303,
       "sl_pct": 6.0,
@@ -20565,9 +21087,15 @@
       "rsi6_15m": 66.8,
       "oi_m": 3.0,
       "oi_ratio": 29.7,
+      "turnover_m": 10.1,
       "funding_pct": 0.01,
       "change_24h": -2.23,
       "btc_1h_pct": -0.44,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.9%) + 건전 양봉 3.9배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.19%) 상방",
+        "OI 집중도 최상(30%)"
+      ],
       "hold_minutes": 1316,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
@@ -20585,8 +21113,7 @@
       "trailing_closed": false,
       "sl_alerted": true,
       "expired_closed": false,
-      "closed_alerted": true,
-      "turnover_m": 10.1
+      "closed_alerted": true
     },
     "ONDOUSDT_1795902935": {
       "symbol": "ONDOUSDT",
@@ -20599,6 +21126,8 @@
       "x_hook_en": "24H low liquidity sweep followed by strong reversal buying",
       "score": 90,
       "entry_price": 0.2779,
+      "entry_low": 0.277066,
+      "entry_high": 0.278317,
       "initial_stop_price": 0.261226,
       "stop_price": 0.261226,
       "sl_pct": 6.0,
@@ -20620,16 +21149,23 @@
       "rsi6_15m": 52.2,
       "oi_m": 12.5,
       "oi_ratio": 141.2,
+      "turnover_m": 8.8,
       "funding_pct": 0.005,
       "change_24h": -3.65,
       "btc_1h_pct": -0.07,
-      "hold_minutes": 930,
+      "reasons": [
+        "24H 저점 -0.2% 스윕 후 지지선 탈환(아래꼬리 60%)",
+        "최근 2봉 건전 양봉 거래량 3.5배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(141%)"
+      ],
+      "hold_minutes": 932,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": true,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20640,8 +21176,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 8.8
+      "closed_alerted": false
     },
     "SUIUSDT_1795903145": {
       "symbol": "SUIUSDT",
@@ -20654,6 +21189,8 @@
       "x_hook_en": "24H low liquidity sweep followed by strong reversal buying",
       "score": 88,
       "entry_price": 0.6525,
+      "entry_low": 0.650542,
+      "entry_high": 0.653479,
       "initial_stop_price": 0.61335,
       "stop_price": 0.61335,
       "sl_pct": 6.0,
@@ -20675,16 +21212,23 @@
       "rsi6_15m": 47.6,
       "oi_m": 23.9,
       "oi_ratio": 90.6,
+      "turnover_m": 26.4,
       "funding_pct": -0.0134,
       "change_24h": -3.25,
       "btc_1h_pct": -0.03,
-      "hold_minutes": 927,
+      "reasons": [
+        "24H 저점 -0.4% 스윕 후 지지선 탈환(아래꼬리 64%)",
+        "최근 2봉 건전 양봉 거래량 2.3배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(91%)"
+      ],
+      "hold_minutes": 929,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20695,8 +21239,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 26.4
+      "closed_alerted": false
     },
     "NIGHTUSDT_1795923197": {
       "symbol": "NIGHTUSDT",
@@ -20709,6 +21252,8 @@
       "x_hook_en": "30-day macro range breakout backed by explosive volume",
       "score": 90,
       "entry_price": 0.05596,
+      "entry_low": 0.055512,
+      "entry_high": 0.05624,
       "initial_stop_price": 0.044768,
       "stop_price": 0.044768,
       "sl_pct": 20.0,
@@ -20730,16 +21275,23 @@
       "rsi6_15m": 68.9,
       "oi_m": 2.5,
       "oi_ratio": 32.1,
+      "turnover_m": 7.9,
       "funding_pct": 0.005,
       "change_24h": 11.59,
       "btc_1h_pct": -0.12,
-      "hold_minutes": 592,
+      "reasons": [
+        "장기 전략: D3 · 4H 30일 장기 박스권 첫 돌파",
+        "4H 30일 장기 박스권 첫 돌파 안착 + PPO(+3.21%) 0선 돌파",
+        "4H 돌파 건전 양봉 거래량 평균 대비 2.6배 폭발",
+        "1W 주봉 바닥 방어 + PPO·OBV 상방 전환"
+      ],
+      "hold_minutes": 595,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20750,8 +21302,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 7.9
+      "closed_alerted": false
     },
     "ACEUSDT_1795936182": {
       "symbol": "ACEUSDT",
@@ -20764,6 +21315,8 @@
       "x_hook_en": "loaded futures open interest igniting with buy-side volume",
       "score": 88,
       "entry_price": 0.0742,
+      "entry_low": 0.073977,
+      "entry_high": 0.074311,
       "initial_stop_price": 0.069748,
       "stop_price": 0.069748,
       "sl_pct": 6.0,
@@ -20785,16 +21338,23 @@
       "rsi6_15m": 72.4,
       "oi_m": 1.7,
       "oi_ratio": 3.9,
+      "turnover_m": 42.1,
       "funding_pct": -0.05,
       "change_24h": 8.11,
       "btc_1h_pct": 0.01,
-      "hold_minutes": 376,
+      "reasons": [
+        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 5.9%) + 건전 양봉 3.4배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.50%) 상방",
+        "Bybit OI/시총 91.9% 고압 화약고 압축(+3점)",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)"
+      ],
+      "hold_minutes": 378,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20805,8 +21365,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 42.1
+      "closed_alerted": false
     },
     "ATOMUSDT_1795937287": {
       "symbol": "ATOMUSDT",
@@ -20819,6 +21378,8 @@
       "x_hook_en": "stop-hunt wick absorption with bullish divergence reversal",
       "score": 96,
       "entry_price": 1.1607,
+      "entry_low": 1.157218,
+      "entry_high": 1.162441,
       "initial_stop_price": 1.091058,
       "stop_price": 1.091058,
       "sl_pct": 6.0,
@@ -20840,16 +21401,23 @@
       "rsi6_15m": 59.4,
       "oi_m": 4.3,
       "oi_ratio": 145.6,
+      "turnover_m": 3.0,
       "funding_pct": -0.0257,
       "change_24h": -4.06,
       "btc_1h_pct": 0.15,
-      "hold_minutes": 358,
+      "reasons": [
+        "24H 저점 -0.2% 스윕 후 지지선 탈환(아래꼬리 83%)",
+        "최근 2봉 건전 양봉 거래량 3.0배 폭발 + KDJ 바닥 급반전",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "OI 집중도 최상(146%)"
+      ],
+      "hold_minutes": 360,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20860,8 +21428,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 3.0
+      "closed_alerted": false
     },
     "TLMUSDT_1795941409": {
       "symbol": "TLMUSDT",
@@ -20874,6 +21441,8 @@
       "x_hook_en": "swing failure pattern reclaiming key support after a flush",
       "score": 94,
       "entry_price": 0.000912,
+      "entry_low": 0.000909,
+      "entry_high": 0.000913,
       "initial_stop_price": 0.000857,
       "stop_price": 0.000857,
       "sl_pct": 6.0,
@@ -20895,16 +21464,23 @@
       "rsi6_15m": 68.8,
       "oi_m": 0.2,
       "oi_ratio": 8.5,
+      "turnover_m": 2.6,
       "funding_pct": -0.0067,
       "change_24h": -15.87,
       "btc_1h_pct": -1.15,
-      "hold_minutes": 289,
+      "reasons": [
+        "24H 저점 -0.3% 스윕 후 지지선 탈환(아래꼬리 75%)",
+        "최근 2봉 건전 양봉 거래량 3.3배 폭발 + RSI 강세 다이버전스",
+        "롱 청산 매물 소화(OI -2.7%)",
+        "런던 유동성 세션(+2점)"
+      ],
+      "hold_minutes": 291,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0,
-      "last_checked_ts": 1795958772,
+      "last_checked_ts": 1795958903,
       "tp1_hit": false,
       "tp2_hit": false,
       "tp3_hit": false,
@@ -20915,8 +21491,7 @@
       "trailing_closed": false,
       "sl_alerted": false,
       "expired_closed": false,
-      "closed_alerted": false,
-      "turnover_m": 2.6
+      "closed_alerted": false
     }
   }
 }
