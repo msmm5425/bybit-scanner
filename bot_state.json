@@ -3441,6 +3441,56 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0
+    },
+    "LITUSDT": {
+      "created_at": 1795995734,
+      "last_checked_ts": 1795995734,
+      "track_type": "TRACK_A",
+      "is_long_term": false,
+      "sub_strategy": "",
+      "x_hook_ko": "볼린저·켈트너 초응축(TTM 스퀴즈) 상방 발사! 매수 델타 유입 초입",
+      "x_hook_jp": "TTMスクイーズの極限収縮から上放れし買いデルタが流入した初動",
+      "x_hook_en": "TTM squeeze breakout with strong positive buy-side delta",
+      "score": 90,
+      "entry_price": 2.842,
+      "swing_high_line": 2.92,
+      "entry_low": 2.833474,
+      "entry_high": 2.846263,
+      "initial_stop_price": 2.67148,
+      "stop_price": 2.67148,
+      "sl_pct": 6,
+      "tps": [
+        3.066518,
+        3.25409,
+        3.475766
+      ],
+      "tp_pcts": [
+        7.9,
+        14.5,
+        22.3
+      ],
+      "vol_mult": 2.19,
+      "rsi6_15m": 66.0,
+      "oi_m": 18.4,
+      "oi_ratio": 124.4,
+      "turnover_m": 14.8,
+      "change_24h": 9.8,
+      "funding_pct": 0.0003,
+      "btc_1h_pct": 0.88,
+      "reasons": [
+        "박스권 초응축(3.3%) 상단 돌파 + 건전 양봉 2.2배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.08%) 상방",
+        "OI 집중도 최상(124%)",
+        "PPO 파동 정렬(1H PPO 0선강세)"
+      ],
+      "max_high_price": 2.842,
+      "peak_ts_ms": 1795995734000,
+      "max_favorable_pct": 0.0,
+      "tp2_armed_ts_ms": 0,
+      "tp3_armed_ts_ms": 0,
+      "tp3_at": 0,
+      "sl_at": 0,
+      "expired_at": 0
     }
   },
   "alert_history": {
@@ -3462,7 +3512,8 @@
     "PEOPLEUSDT": 1795968198,
     "AVAXUSDT": 1795977164,
     "HBARUSDT": 1795977164,
-    "HYPEUSDT": 1795995734
+    "HYPEUSDT": 1795995734,
+    "LITUSDT": 1795995734
   },
   "sl_history": {
     "ZROUSDT_1795763489": {
@@ -21725,6 +21776,69 @@
         "박스권 초응축(3.2%) 상단 돌파 + 건전 양봉 4.8배",
         "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.41%) 상방",
         "OI 집중도 최상(66%)",
+        "PPO 파동 정렬(1H PPO 0선강세)"
+      ],
+      "hold_minutes": 0,
+      "tp2_armed_ts_ms": 0,
+      "tp3_armed_ts_ms": 0,
+      "tp3_at": 0,
+      "sl_at": 0,
+      "expired_at": 0,
+      "last_checked_ts": 1795995734,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "tp3_hit": false,
+      "tp1_alerted": false,
+      "tp2_alerted": false,
+      "tp3_alerted": false,
+      "tp3_completed": false,
+      "trailing_closed": false,
+      "sl_alerted": false,
+      "expired_closed": false,
+      "closed_alerted": false
+    },
+    "LITUSDT_1795995734": {
+      "symbol": "LITUSDT",
+      "created_at": 1795995734,
+      "track_type": "TRACK_A",
+      "is_long_term": false,
+      "sub_strategy": "",
+      "x_hook_ko": "볼린저·켈트너 초응축(TTM 스퀴즈) 상방 발사! 매수 델타 유입 초입",
+      "x_hook_jp": "TTMスクイーズの極限収縮から上放れし買いデルタが流入した初動",
+      "x_hook_en": "TTM squeeze breakout with strong positive buy-side delta",
+      "score": 90,
+      "entry_price": 2.842,
+      "entry_low": 2.833474,
+      "entry_high": 2.846263,
+      "initial_stop_price": 2.67148,
+      "stop_price": 2.67148,
+      "sl_pct": 6.0,
+      "exit_price": 0.0,
+      "tps": [
+        3.066518,
+        3.25409,
+        3.475766
+      ],
+      "tp_pcts": [
+        7.9,
+        14.5,
+        22.3
+      ],
+      "max_high_price": 2.842,
+      "max_favorable_pct": 0.0,
+      "realized_weighted_pct": 0.0,
+      "vol_mult": 2.19,
+      "rsi6_15m": 66.0,
+      "oi_m": 18.4,
+      "oi_ratio": 124.4,
+      "turnover_m": 14.8,
+      "funding_pct": 0.0003,
+      "change_24h": 9.8,
+      "btc_1h_pct": 0.88,
+      "reasons": [
+        "박스권 초응축(3.3%) 상단 돌파 + 건전 양봉 2.2배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.08%) 상방",
+        "OI 집중도 최상(124%)",
         "PPO 파동 정렬(1H PPO 0선강세)"
       ],
       "hold_minutes": 0,
