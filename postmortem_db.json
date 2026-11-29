@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "SAHARAUSDT_1795856929",
+      "engine_ver": "v3",
+      "symbol": "SAHARAUSDT",
+      "track_type": "TRACK_E",
+      "score": 92,
+      "entry_price": 0.004601,
+      "stop_price": 0.004325,
+      "sl_trigger_price": 0.004313,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.41,
+      "created_at": 1795856929,
+      "sl_at": 1795910827,
+      "hold_minutes": 898,
+      "max_high_price": 0.004625,
+      "max_favorable_pct": 0.52,
+      "vol_mult": 2.45,
+      "rsi6_15m": 30.0,
+      "oi_m": 0.7,
+      "oi_ratio": 27.7,
+      "funding_pct": 0.0006,
+      "change_24h": -10.93,
+      "btc_1h_pct": 0.09,
+      "kst_block": "18-21",
+      "cause": "비트 연동 급락 및 지지선 이탈",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "USUSDT_1795105006",
       "engine_ver": "v3",
       "symbol": "USUSDT",
@@ -1151,6 +1181,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795909888,
+  "updated_at": 1795910838,
   "engine_ver": "v3"
 }
