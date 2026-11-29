@@ -3543,6 +3543,56 @@
       "tp3_at": 0,
       "sl_at": 0,
       "expired_at": 0
+    },
+    "VVVUSDT": {
+      "created_at": 1795996459,
+      "last_checked_ts": 1795996459,
+      "track_type": "TRACK_A",
+      "is_long_term": false,
+      "sub_strategy": "",
+      "x_hook_ko": "좁아진 변동성 박스를 거래량 싣고 뚫어내는 에너지 폭발 초입 포착",
+      "x_hook_jp": "狭まったボラティリティレンジを出来高を伴って上抜ける爆発初動",
+      "x_hook_en": "compressed range breakout with expanding buy momentum",
+      "score": 91,
+      "entry_price": 25.6,
+      "swing_high_line": 26.18,
+      "entry_low": 25.5232,
+      "entry_high": 25.6384,
+      "initial_stop_price": 24.064,
+      "stop_price": 24.064,
+      "sl_pct": 6,
+      "tps": [
+        27.392,
+        30.0032,
+        32.3072
+      ],
+      "tp_pcts": [
+        7.0,
+        17.2,
+        26.2
+      ],
+      "vol_mult": 4.66,
+      "rsi6_15m": 68.7,
+      "oi_m": 14.4,
+      "oi_ratio": 106.0,
+      "turnover_m": 13.6,
+      "change_24h": -1.73,
+      "funding_pct": 0.005,
+      "btc_1h_pct": 0.99,
+      "reasons": [
+        "박스권 초응축(3.5%) 상단 돌파 + 건전 양봉 4.7배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.38%) 상방",
+        "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위",
+        "OI 집중도 최상(106%)"
+      ],
+      "max_high_price": 25.6,
+      "peak_ts_ms": 1795996459000,
+      "max_favorable_pct": 0.0,
+      "tp2_armed_ts_ms": 0,
+      "tp3_armed_ts_ms": 0,
+      "tp3_at": 0,
+      "sl_at": 0,
+      "expired_at": 0
     }
   },
   "alert_history": {
@@ -3566,7 +3616,8 @@
     "HBARUSDT": 1795977164,
     "HYPEUSDT": 1795995734,
     "LITUSDT": 1795995734,
-    "AEROUSDT": 1795996459
+    "AEROUSDT": 1795996459,
+    "VVVUSDT": 1795996459
   },
   "sl_history": {
     "ZROUSDT_1795763489": {
@@ -21956,6 +22007,69 @@
         "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.15%) 상방",
         "OI 집중도 최상(80%)",
         "음수 펀딩 숏스퀴즈(-0.0101%)"
+      ],
+      "hold_minutes": 0,
+      "tp2_armed_ts_ms": 0,
+      "tp3_armed_ts_ms": 0,
+      "tp3_at": 0,
+      "sl_at": 0,
+      "expired_at": 0,
+      "last_checked_ts": 1795996459,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "tp3_hit": false,
+      "tp1_alerted": false,
+      "tp2_alerted": false,
+      "tp3_alerted": false,
+      "tp3_completed": false,
+      "trailing_closed": false,
+      "sl_alerted": false,
+      "expired_closed": false,
+      "closed_alerted": false
+    },
+    "VVVUSDT_1795996459": {
+      "symbol": "VVVUSDT",
+      "created_at": 1795996459,
+      "track_type": "TRACK_A",
+      "is_long_term": false,
+      "sub_strategy": "",
+      "x_hook_ko": "좁아진 변동성 박스를 거래량 싣고 뚫어내는 에너지 폭발 초입 포착",
+      "x_hook_jp": "狭まったボラティリティレンジを出来高を伴って上抜ける爆発初動",
+      "x_hook_en": "compressed range breakout with expanding buy momentum",
+      "score": 91,
+      "entry_price": 25.6,
+      "entry_low": 25.5232,
+      "entry_high": 25.6384,
+      "initial_stop_price": 24.064,
+      "stop_price": 24.064,
+      "sl_pct": 6.0,
+      "exit_price": 0.0,
+      "tps": [
+        27.392,
+        30.0032,
+        32.3072
+      ],
+      "tp_pcts": [
+        7.0,
+        17.2,
+        26.2
+      ],
+      "max_high_price": 25.6,
+      "max_favorable_pct": 0.0,
+      "realized_weighted_pct": 0.0,
+      "vol_mult": 4.66,
+      "rsi6_15m": 68.7,
+      "oi_m": 14.4,
+      "oi_ratio": 106.0,
+      "turnover_m": 13.6,
+      "funding_pct": 0.005,
+      "change_24h": -1.73,
+      "btc_1h_pct": 0.99,
+      "reasons": [
+        "박스권 초응축(3.5%) 상단 돌파 + 건전 양봉 4.7배",
+        "15m 매수 델타(CVD)·OBV 흡수 + PPO(-0.38%) 상방",
+        "1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위",
+        "OI 집중도 최상(106%)"
       ],
       "hold_minutes": 0,
       "tp2_armed_ts_ms": 0,
