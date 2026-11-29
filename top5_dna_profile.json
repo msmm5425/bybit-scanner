@@ -2,6 +2,20 @@
   "samples": [
     {
       "dna_version": "v4_clean_launchpad",
+      "symbol": "ELSAUSDT",
+      "timestamp": 1795911704,
+      "change_24h": 18.47,
+      "caught_by_scanner": false,
+      "caught_track": "MISSED",
+      "pre_bb_width": 7.3,
+      "pre_vol_dry_ratio": 0.84,
+      "launch_vol_mult": 2.0,
+      "pre_rsi6": 64.7,
+      "pre_1h_ma20_dist": 3.75,
+      "pattern_tag": "1H 지지 추세가속"
+    },
+    {
+      "dna_version": "v4_clean_launchpad",
       "symbol": "PONSUSDT",
       "timestamp": 1795825789,
       "change_24h": 16.69,
@@ -46,9 +60,9 @@
   "active_dna_formula": {
     "enabled": false,
     "dna_version": "v4_clean_launchpad",
-    "sample_count": 3,
-    "missed_count": 3,
-    "updated_at": 1795825758
+    "sample_count": 4,
+    "missed_count": 4,
+    "updated_at": 1795911687
   },
-  "updated_at": 1795825758
+  "updated_at": 1795911687
 }
