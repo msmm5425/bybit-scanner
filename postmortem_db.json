@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "AAVEUSDT_1795767520",
+      "engine_ver": "v3",
+      "symbol": "AAVEUSDT",
+      "track_type": "TRACK_A",
+      "score": 92,
+      "entry_price": 96.98,
+      "stop_price": 91.1612,
+      "sl_trigger_price": 91.1,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.21,
+      "created_at": 1795767520,
+      "sl_at": 1795927611,
+      "hold_minutes": 2668,
+      "max_high_price": 97.73,
+      "max_favorable_pct": 0.77,
+      "vol_mult": 2.84,
+      "rsi6_15m": 68.3,
+      "oi_m": 16.0,
+      "oi_ratio": 60.6,
+      "funding_pct": 0.0016,
+      "change_24h": 0.97,
+      "btc_1h_pct": 0.81,
+      "kst_block": "15-18",
+      "cause": "비트 연동 급락 및 지지선 이탈",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "USELESSUSDT_1795792315",
       "engine_ver": "v3",
       "symbol": "USELESSUSDT",
@@ -1241,6 +1271,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795925327,
+  "updated_at": 1795927626,
   "engine_ver": "v3"
 }
