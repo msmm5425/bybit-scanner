@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "ACEUSDT_1795936182",
+      "engine_ver": "v3",
+      "symbol": "ACEUSDT",
+      "track_type": "TRACK_A",
+      "score": 88,
+      "entry_price": 0.0742,
+      "stop_price": 0.069748,
+      "sl_trigger_price": 0.0696,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.35,
+      "created_at": 1795936182,
+      "sl_at": 1795984084,
+      "hold_minutes": 798,
+      "max_high_price": 0.0764,
+      "max_favorable_pct": 2.96,
+      "vol_mult": 3.36,
+      "rsi6_15m": 72.4,
+      "oi_m": 1.7,
+      "oi_ratio": 3.9,
+      "funding_pct": -0.05,
+      "change_24h": 8.11,
+      "btc_1h_pct": 0.01,
+      "kst_block": "15-18",
+      "cause": "단기 고점 RSI 과열 추격",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "QUSDT_1795493553",
       "engine_ver": "v3",
       "symbol": "QUSDT",
@@ -1455,6 +1485,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795974478,
+  "updated_at": 1795984115,
   "engine_ver": "v3"
 }
