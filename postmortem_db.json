@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "FLOCKUSDT_1795450134",
+      "engine_ver": "v3",
+      "symbol": "FLOCKUSDT",
+      "track_type": "TRACK_D",
+      "score": 99,
+      "entry_price": 0.03319,
+      "stop_price": 0.026552,
+      "sl_trigger_price": 0.02642,
+      "sl_pct": 20,
+      "actual_sl_pct": -20.55,
+      "created_at": 1795450134,
+      "sl_at": 1795946541,
+      "hold_minutes": 8273,
+      "max_high_price": 0.03439,
+      "max_favorable_pct": 3.62,
+      "vol_mult": 0.81,
+      "rsi6_15m": 65.1,
+      "oi_m": 0.5,
+      "oi_ratio": 9.0,
+      "funding_pct": 0.005,
+      "change_24h": 8.59,
+      "btc_1h_pct": 0.0,
+      "kst_block": "00-03",
+      "cause": "비트 연동 급락 및 지지선 이탈",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "SEIUSDT_1795861711",
       "engine_ver": "v3",
       "symbol": "SEIUSDT",
@@ -1378,6 +1408,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795945251,
+  "updated_at": 1795946564,
   "engine_ver": "v3"
 }
