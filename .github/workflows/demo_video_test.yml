@@ -1,0 +1,93 @@
+name: Demo 5 Showcase Videos Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      which_demos:
+        description: '테스트할 시안 번호 (all = 5개 전체, 또는 1,2,3,4,5 중 선택 예: 1,4,5)'
+        required: false
+        default: 'all'
+        type: string
+
+concurrency:
+  # 정기 스캐너와 완전히 분리된 단독 테스트 그룹 (실전 스캔 방해 0%)
+  group: bybit-scanner-demo-preview
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
+
+      - name: Install Python packages
+        run: |
+          if [ -f requirements.txt ]; then
+            pip install -q -r requirements.txt
+          else
+            pip install -q requests pandas numpy playwright edge-tts gTTS
+          fi
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-
+
+      - name: Install Chromium browser & system deps
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            playwright install --with-deps chromium
+          else
+            playwright install-deps chromium
+          fi
+
+      - name: Cache lightweight-charts JS asset
+        id: lw-js-cache
+        uses: actions/cache@v4
+        with:
+          path: assets/lightweight-charts.standalone.production.js
+          key: lw-charts-js-4.2.0
+
+      - name: Download lightweight-charts JS asset (if cache miss)
+        if: ${{ steps.lw-js-cache.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p assets
+          curl -fsSL https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js -o assets/lightweight-charts.standalone.production.js || \
+          curl -fsSL https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js -o assets/lightweight-charts.standalone.production.js || true
+
+      - name: Ensure ffmpeg and Korean CJK font are available
+        run: |
+          NEED_UPDATE=0
+          which ffmpeg >/dev/null 2>&1 || NEED_UPDATE=1
+          fc-list :lang=ko 2>/dev/null | grep -qi noto || NEED_UPDATE=1
+          if [ "$NEED_UPDATE" -eq 1 ]; then
+            sudo apt-get update -qq
+            which ffmpeg >/dev/null 2>&1 || sudo apt-get install -y -qq ffmpeg
+            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk
+          fi
+
+      - name: Generate and Send 5 Showcase Demo Videos
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+          WHICH_DEMOS: ${{ inputs.which_demos }}
+        run: python demo_video_preview.py
