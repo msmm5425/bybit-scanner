@@ -1,10 +1,10 @@
-name: Demo 5 Showcase Videos Preview
+name: Demo 4 & 5 Showcase Videos Preview
 
 on:
   workflow_dispatch:
     inputs:
       which_demos:
-        description: '테스트할 시안 번호 (all = 5개 전체, 또는 1,2,3,4,5 중 선택 예: 1,4,5)'
+        description: '실행할 시안 선택 (all = 4번 포착·익절 + 5번 주간3D 총 3편 | 4 = 4번만 | 5 = 5번만)'
         required: false
         default: 'all'
         type: string
@@ -82,7 +82,7 @@ jobs:
             fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk
           fi
 
-      - name: Generate and Send 5 Showcase Demo Videos
+      - name: Generate and Send Demo 4 (Signal + Profit) & Demo 5 (Weekly 3D HUD)
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
