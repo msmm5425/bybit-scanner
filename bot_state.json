@@ -2158,57 +2158,6 @@
       "expired_at": 0,
       "hold_minutes": 3428
     },
-    "MONUSDT": {
-      "created_at": 1795745596,
-      "last_checked_ts": 1795860362,
-      "track_type": "TRACK_E",
-      "is_long_term": false,
-      "score": 93,
-      "entry_price": 0.01032,
-      "swing_high_line": 0.01081,
-      "entry_low": 0.010289,
-      "entry_high": 0.010335,
-      "initial_stop_price": 0.009701,
-      "stop_price": 0.009701,
-      "sl_pct": 6,
-      "tps": [
-        0.011146,
-        0.01193,
-        0.012776
-      ],
-      "tp_pcts": [
-        8.0,
-        15.6,
-        23.8
-      ],
-      "vol_mult": 3.93,
-      "rsi6_15m": 53.5,
-      "oi_m": 3.4,
-      "oi_ratio": 46.1,
-      "turnover_m": 7.5,
-      "change_24h": -8.17,
-      "funding_pct": 0.005,
-      "btc_1h_pct": 0.91,
-      "reasons": [
-        "24H 저점 -1.5% 스윕 후 지지선 탈환(아래꼬리 55%)",
-        "최근 2봉 건전 양봉 거래량 3.9배 폭발 + KDJ 바닥 급반전",
-        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
-        "OI 집중도 최상(46%)"
-      ],
-      "max_high_price": 0.01112,
-      "peak_ts_ms": 1795771800000,
-      "max_favorable_pct": 7.75,
-      "tp2_armed_ts_ms": 0,
-      "tp3_armed_ts_ms": 0,
-      "tp3_at": 0,
-      "sl_at": 1795860362,
-      "expired_at": 0,
-      "hold_minutes": 1850,
-      "exit_price": 0.0097,
-      "realized_weighted_pct": -6.16,
-      "sl_alerted": true,
-      "closed_alerted": true
-    },
     "GALAUSDT": {
       "created_at": 1795745944,
       "last_checked_ts": 1795946541,
