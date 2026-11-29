@@ -1,2015 +1,2230 @@
-import os, sys, math, wave, json, time, html, shutil, asyncio, tempfile, threading, subprocess, requests
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+B.C.S (Bullish Coin Scanner) — Demo 4 & 5 Showcase Video Preview Generator
+==========================================================================
+- 브랜드 통일: B.C.S (Bullish Coin Scanner) / @BCS_scanner / ビーシーエス
+- 시안 1~3 완전 삭제 → 시안 4 (4-1 포착, 4-2 익절) & 시안 5 (AI 퀀트 트레이딩 데스크) 전용
+- 3D 얼굴 단독(Face-Only) 불리쉬 사이버 황소 + 좌우/상하 3D 원근 회전 + 동적 메탈릭 광택 + 양쪽 콧김(Volumetric Nostril Steam)
+- 시안 4 타임라인 (최대 45초 대응):
+    * 0.0s ~ 1.0s : 고임팩트 썸네일 (B.C.S / PROFIT / 종목명 / 3D 황소)
+    * 1.0s ~ 3.0s : AI 신경망 엔진 화면 2초간 100% 선명 표시 (중앙 3D 황소+콧김 + 실측 10개 지표 + 무작위 노드 점화)
+    * 3.0s ~ 4.0s : 엔진 화면 블러 페이드아웃되면서 차트 즉시 시작 (레이더 제외)
+    * 4.0s ~ 종료 : 대형 좌측 3D 황소+콧김 + 우측 축소 자막 박스 + 차트 상단 PROFIT 단일 표기(GOLD 삭제)
+    * 리텐션 자막 배치: 오프닝 직후 "영상 끝에 진입 근거가 나오니 꼭 확인하세요 👀" → 기존 포착 근거 맨 마지막 배치
+    * Rumble 영문 모드(DEMO_LANG=en) 시 엔딩 "Visit our channel to watch real-time chart videos!" 음성·자막 지원
+- 시안 5 (B.C.S AI QUANT TRADING DESK):
+    * 상단 중앙 3D 얼굴 단독 황소 AI 코어 + 콧김
+    * 3D 회전 파티클 신경망 + 10개 AI 에이전트 빛 패킷 + 실시간 캔들차트 + 3D 와이어프레임 수익 지형 & 히트맵
+      + 실시간 체결 로그 + 회전 시그널 레이더 + Top 3 스파크라인 + 하단 전광판 티커
+- 15fps 정밀 프레임 렌더링 → 30fps Full HD (1080x1920) H.264 + SFX + edge-tts 믹싱 → 텔레그램 자동 전송
+"""
+
+import asyncio
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import wave
 from pathlib import Path
-from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
-import pandas as pd
 
-import config as cfg
-from config import KST, STATE_FILE, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, to_float
-import api as api_mod
-from api import clean_url, is_stock_or_tradfi_symbol
-from notifier import fmt_price, build_x_hook_triplet
-
-# =============================================================================
-# 브랜드 및 영상 규격 상수 (B.C.S / @BCS_scanner)
-# =============================================================================
-SCHEME = "ht" + "tps://"
-BRAND_NAME = "B.C.S"
-BRAND_FULL = "Bullish Coin Scanner"
-WATERMARK_HANDLE = "@BCS_scanner"
-JP_TTS_VOICE = "ja-JP-NanamiNeural"
-JP_TTS_RATE = "+10%"
-FOOTER_NFA = "*본 게시물은 단순 스캐너 데이터 참고용이며 투자 권유가 아닙니다. (NFA)"
-
-CSS_W, CSS_H = 960, 1280
-OUT_W, OUT_H = 1080, 1440
-IN_FPS, OUT_FPS = 15, 30
-MAX_VIDEO_SEC = 44.5
-
-LOCAL_LW_CHARTS_JS = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "assets",
-    "lightweight-charts.standalone.production.js",
-)
-
-
-def _lw_script_tags():
-    """로컬 LightweightCharts JS 번들 우선 로드 + CDN 폴백"""
-    u1 = clean_url(f"{SCHEME}unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js")
-    u2 = clean_url(f"{SCHEME}cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js")
-    if os.path.exists(LOCAL_LW_CHARTS_JS):
-        uri = Path(LOCAL_LW_CHARTS_JS).resolve().as_uri()
-        return f'<script src="{uri}"></script><script>if(typeof LightweightCharts==="undefined")document.write(\'<scr\'+\'ipt src="{u1}"></scr\'+\'ipt>\');</script>'
-    return f'<script src="{u1}"></script><script>if(typeof LightweightCharts==="undefined")document.write(\'<scr\'+\'ipt src="{u2}"></scr\'+\'ipt>\');</script>'
+# 1차 공용 3D 모듈 연동 (함수 시그니처 불일치 시 내장 동기화 엔진으로 안전 폴백)
+try:
+    import video_assets_3d as _va3d  # type: ignore
+except Exception:
+    _va3d = None
 
 
 # =============================================================================
-# 1. 자체 하이테크 SFX 신디사이저 (저작권 0% · 클릭노이즈 0%)
+# 1. 전역 브랜드 및 출력 설정
 # =============================================================================
-def _write_stereo_wav(path, samples_l, samples_r=None, sr=48000):
-    if samples_r is None:
-        samples_r = samples_l
-    l = np.clip(samples_l, -0.98, 0.98)
-    r = np.clip(samples_r, -0.98, 0.98)
-    interleaved = np.empty(l.size * 2, dtype=np.int16)
-    interleaved[0::2] = (l * 32767.0).astype(np.int16)
-    interleaved[1::2] = (r * 32767.0).astype(np.int16)
-    with wave.open(path, "wb") as wf:
-        wf.setnchannels(2)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(interleaved.tobytes())
+BRAND_SHORT = "B.C.S"
+BRAND_FULL = "BULLISH COIN SCANNER"
+BRAND_HANDLE = "@BCS_scanner"
+BRAND_JP = "ビーシーエス"
+RUMBLE_TIP_URL = "wallet.rumble.com/tip/c/c-7994484"
 
+VIDEO_W = 1080
+VIDEO_H = 1920
+RENDER_FPS = 15
+EXPORT_FPS = 30
+MAX_DURATION_SEC = 45.0
 
-def _tone(freq_start, freq_end, dur, sr=48000, amp=0.5, harm=0.25):
-    n = max(1, int(sr * dur))
-    t = np.linspace(0.0, dur, n, endpoint=False)
-    freqs = np.linspace(freq_start, freq_end, n)
-    phase = 2.0 * np.pi * np.cumsum(freqs) / sr
-    sig = np.sin(phase) + harm * np.sin(2.0 * phase) + (harm * 0.4) * np.sin(3.0 * phase)
-    attack = min(n, int(sr * 0.012))
-    env = np.exp(-t * (4.2 / max(dur, 0.08)))
-    if attack > 1:
-        env[:attack] *= np.linspace(0.0, 1.0, attack)
-    fade_out = min(n, int(sr * 0.025))
-    if fade_out > 1:
-        env[-fade_out:] *= np.linspace(1.0, 0.0, fade_out)
-    return sig * env * amp
-
-
-def generate_sfx_pack(tmpdir):
-    """6종 하이테크 효과음 생성 (락온 · TP1/2/3 · 부팅 우시 · 연산 틱)"""
-    sr = 48000
-    sfx = {}
-
-    buf = np.zeros(int(sr * 0.50))
-    sw = _tone(420, 1020, 0.22, sr, amp=0.26, harm=0.14)
-    p1 = _tone(1320, 1320, 0.09, sr, amp=0.44, harm=0.12)
-    p2 = _tone(1760, 1760, 0.14, sr, amp=0.48, harm=0.15)
-    buf[: len(sw)] += sw
-    buf[int(sr * 0.22) : int(sr * 0.22) + len(p1)] += p1
-    buf[int(sr * 0.32) : int(sr * 0.32) + len(p2)] += p2
-    p = os.path.join(tmpdir, "sfx_lock.wav")
-    _write_stereo_wav(p, buf, buf * 0.96, sr)
-    sfx["lock"] = p
-
-    buf = np.zeros(int(sr * 0.42))
-    n1 = _tone(1046.5, 1046.5, 0.18, sr, amp=0.42, harm=0.22)
-    n2 = _tone(1318.5, 1318.5, 0.26, sr, amp=0.48, harm=0.20)
-    buf[: len(n1)] += n1
-    buf[int(sr * 0.11) : int(sr * 0.11) + len(n2)] += n2
-    p = os.path.join(tmpdir, "sfx_tp1.wav")
-    _write_stereo_wav(p, buf, buf, sr)
-    sfx["tp1"] = p
-
-    buf = np.zeros(int(sr * 0.52))
-    for i, f in enumerate((1318.5, 1568.0, 1975.5)):
-        nt = _tone(f, f, 0.24, sr, amp=0.42, harm=0.18)
-        st = int(sr * (i * 0.09))
-        buf[st : st + len(nt)] += nt
-    p = os.path.join(tmpdir, "sfx_tp2.wav")
-    _write_stereo_wav(p, buf, buf, sr)
-    sfx["tp2"] = p
-
-    buf_l = np.zeros(int(sr * 0.95))
-    buf_r = np.zeros(int(sr * 0.95))
-    for i, f in enumerate((1046.5, 1318.5, 1568.0, 1975.5, 2349.3)):
-        nt = _tone(f, f * 1.003, 0.42, sr, amp=0.38, harm=0.22)
-        st = int(sr * (i * 0.085))
-        buf_l[st : st + len(nt)] += nt * (0.85 if i % 2 == 0 else 0.65)
-        buf_r[st : st + len(nt)] += nt * (0.65 if i % 2 == 0 else 0.85)
-    p = os.path.join(tmpdir, "sfx_tp3.wav")
-    _write_stereo_wav(p, buf_l, buf_r, sr)
-    sfx["tp3"] = p
-
-    nw = int(sr * 0.45)
-    tw = np.linspace(0.0, 0.45, nw, endpoint=False)
-    sw_w = _tone(180, 740, 0.45, sr, amp=0.26, harm=0.14) * np.sin(np.pi * tw / 0.45)
-    p = os.path.join(tmpdir, "sfx_whoosh.wav")
-    _write_stereo_wav(p, sw_w, sw_w, sr)
-    sfx["whoosh"] = p
-
-    nb = _tone(1520, 1880, 0.08, sr, amp=0.24, harm=0.10)
-    p = os.path.join(tmpdir, "sfx_tick.wav")
-    _write_stereo_wav(p, nb, nb, sr)
-    sfx["tick"] = p
-
-    return sfx
+OUTPUT_DIR = Path(os.getenv("DEMO_OUTPUT_DIR", "demo_outputs"))
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # =============================================================================
-# 2. TTS 음성 합성 & 풀HD(1080x1440 · CRF15) 멀티트랙 FFmpeg 인코더
+# 2. 공용 3D 얼굴 단독(Face-Only) 사이버 황소 + 콧김(Nostril Steam) JS 엔진
+#    (video_assets_3d.py와 동일한 시각 스펙, 좌우 Yaw · 상하 Pitch · 동적 광택)
 # =============================================================================
-def _probe_dur(path, default_sec=2.5):
-    if not path or not os.path.exists(path):
-        return default_sec
-    if shutil.which("ffprobe"):
-        try:
-            r = subprocess.run(
-                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path],
-                capture_output=True, text=True, timeout=10,
-            )
-            if r.returncode == 0 and r.stdout.strip():
-                d = to_float(r.stdout.strip(), 0.0)
-                if d > 0.1:
-                    return d
-        except Exception:
-            pass
-    return default_sec
-
-
-def synth_jp_tts(text, out_mp3):
-    """Edge Neural TTS 일본어 1.1배속 생성 + gTTS 자동 폴백"""
-    err_box = []
-
-    def _run():
-        loop = asyncio.new_event_loop()
-        try:
-            asyncio.set_event_loop(loop)
-            import edge_tts
-
-            async def _go():
-                await edge_tts.Communicate(text=text, voice=JP_TTS_VOICE, rate=JP_TTS_RATE).save(out_mp3)
-
-            loop.run_until_complete(_go())
-        except Exception as e:
-            err_box.append(str(e))
-        finally:
-            try:
-                loop.close()
-            except Exception:
-                pass
-
-    th = threading.Thread(target=_run, daemon=True)
-    th.start()
-    th.join(timeout=20.0)
-    if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 400:
-        return True
-
-    try:
-        from gtts import gTTS
-        raw = out_mp3 + ".raw.mp3"
-        gTTS(text=text, lang="ja").save(raw)
-        if os.path.exists(raw) and os.path.getsize(raw) > 300:
-            r = subprocess.run(
-                ["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-filter:a", "atempo=1.1", "-b:a", "192k", out_mp3],
-                capture_output=True, timeout=20,
-            )
-            try:
-                os.remove(raw)
-            except Exception:
-                pass
-            if r.returncode == 0 and os.path.exists(out_mp3):
-                return True
-    except Exception:
-        pass
-    print(f"[TTS 폴백 실패] {err_box}")
-    return False
-
-
-def encode_demo_mp4(img_pattern, out_mp4, total_sec, tts_tracks, sfx_tracks):
-    """15fps PNG 시퀀스(1440x1920) -> 1080x1440 30fps CRF15 + TTS/SFX 무왜곡 믹싱"""
-    v_filter = f"scale={OUT_W}:{OUT_H}:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=3:3:0.35:3:3:0.0"
-    v_flags = [
-        "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1",
-        "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "15",
-        "-maxrate", "8000k", "-bufsize", "16000k",
-        "-r", str(OUT_FPS), "-g", "60", "-keyint_min", "60", "-sc_threshold", "0",
-        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-        "-movflags", "+faststart",
-    ]
-
-    valid_audio = []
-    for path, start_s, vol in list(tts_tracks) + list(sfx_tracks):
-        if path and os.path.exists(path):
-            valid_audio.append((path, max(0.0, start_s), vol))
-
-    if valid_audio:
-        a_inputs = []
-        fc = [
-            f"[0:v]{v_filter}[vout]",
-            f"aevalsrc=0:s=48000:c=stereo:d={total_sec:.3f}[abase]",
-        ]
-        mix_labels = ["[abase]"]
-        for i, (apath, st_s, vol) in enumerate(valid_audio, start=1):
-            a_inputs.extend(["-i", apath])
-            dms = int(round(st_s * 1000))
-            fc.append(
-                f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,"
-                f"volume={vol:.2f},adelay={dms}|{dms},apad=whole_dur={total_sec:.3f}[a{i}]"
-            )
-            mix_labels.append(f"[a{i}]")
-        fc.append(
-            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0,"
-            f"alimiter=limit=0.95[aout]"
-        )
-        cmd = [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-framerate", str(IN_FPS), "-i", img_pattern,
-            *a_inputs,
-            "-filter_complex", ";".join(fc),
-            "-map", "[vout]", "-map", "[aout]",
-            *v_flags,
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            "-t", f"{total_sec:.3f}",
-            out_mp4,
-        ]
-    else:
-        cmd = [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-framerate", str(IN_FPS), "-i", img_pattern,
-            "-vf", v_filter, *v_flags, out_mp4,
-        ]
-
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=220)
-    if res.returncode != 0 or not os.path.exists(out_mp4):
-        print(f"[FFmpeg 오류] {(res.stderr or '')[:260]}")
-        return None
-    with open(out_mp4, "rb") as f:
-        return f.read()
-
-
-def send_telegram_text(text):
-    token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
-    chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-    if not token or not chat_id:
-        return False
-    url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendMessage")
-    try:
-        r = requests.post(url, json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True}, timeout=15)
-        return r.status_code == 200
-    except Exception:
-        return False
-
-
-def send_telegram_video(video_bytes, caption, filename, duration_sec):
-    token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
-    chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
-    if not video_bytes or not token or not chat_id:
-        return False
-    url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendVideo")
-    for attempt in range(3):
-        try:
-            files = {"video": (filename, video_bytes, "video/mp4")}
-            data = {
-                "chat_id": chat_id,
-                "caption": caption,
-                "width": str(OUT_W),
-                "height": str(OUT_H),
-                "duration": str(max(1, int(round(duration_sec)))),
-                "supports_streaming": "true",
-            }
-            r = requests.post(url, data=data, files=files, timeout=90)
-            if r.status_code == 200:
-                time.sleep(1.0)
-                return True
-            if r.status_code == 429:
-                wait_s = int(to_float((r.json().get("parameters") or {}).get("retry_after"), 3))
-                time.sleep(wait_s + 0.5)
-                continue
-            print(f"[sendVideo 오류 {attempt + 1}/3] HTTP {r.status_code}: {r.text[:160]}")
-        except Exception as e:
-            print(f"[sendVideo 예외 {attempt + 1}/3] {e}")
-        time.sleep(1.5)
-    return False
-
-
-# =============================================================================
-# 3. 실전 데이터 로더 (읽기 전용 · bot_state.json 무변조)
-# =============================================================================
-def load_real_samples():
-    state = {}
-    if os.path.exists(STATE_FILE):
-        try:
-            with open(STATE_FILE, "r", encoding="utf-8") as f:
-                raw = json.load(f)
-                if isinstance(raw, dict):
-                    state = raw
-        except Exception:
-            pass
-
-    pool = []
-    for ep in (state.get("signal_episodes") or {}).values():
-        if isinstance(ep, dict) and ep.get("symbol") and not is_stock_or_tradfi_symbol(ep.get("symbol")) and to_float(ep.get("entry_price")) > 0:
-            pool.append(dict(ep))
-    for sym, tv in (state.get("tracked") or {}).items():
-        if isinstance(tv, dict) and not is_stock_or_tradfi_symbol(sym) and to_float(tv.get("entry_price")) > 0:
-            it = dict(tv)
-            it["symbol"] = sym
-            pool.append(it)
-
-    pool.sort(key=lambda x: int(to_float(x.get("created_at"), 0)), reverse=True)
-
-    sig_coin = pool[0] if pool else {
-        "symbol": "SOLUSDT", "track_type": "TRACK_A", "score": 92,
-        "entry_price": 150.0, "sl_pct": 6, "oi_m": 18.4, "oi_ratio": 34.0,
-        "turnover_m": 54.1, "funding_pct": -0.012, "rsi6_15m": 56.2,
-        "vol_mult": 2.9, "change_24h": 6.4, "btc_1h_pct": 0.25,
-        "tps": [162.0, 174.0, 189.0], "tp_pcts": [8.0, 16.0, 26.0], "created_at": int(time.time()) - 3600,
-    }
-
-    profit_closed = [
-        x for x in pool
-        if (x.get("tp3_completed") or x.get("trailing_closed") or x.get("closed_alerted"))
-        and not x.get("sl_alerted") and not x.get("expired_closed")
-    ]
-    if profit_closed:
-        profit_closed.sort(key=lambda x: (to_float(x.get("realized_weighted_pct"), 0.0), to_float(x.get("max_favorable_pct"), 0.0)), reverse=True)
-        prof_coin = profit_closed[0]
-    else:
-        pos = [x for x in pool if to_float(x.get("max_favorable_pct"), 0.0) >= 5.0]
-        pos.sort(key=lambda x: to_float(x.get("max_favorable_pct"), 0.0), reverse=True)
-        prof_coin = pos[0] if pos else sig_coin
-
-    now_ts = int(time.time())
-    week_eps = [x for x in pool if (now_ts - int(to_float(x.get("created_at"), 0))) <= 7 * 86400]
-    if len(week_eps) < 3:
-        week_eps = pool[:20]
-
-    dedup = {}
-    for x in week_eps:
-        k = f"{x.get('symbol')}_{int(to_float(x.get('created_at'), 0))}"
-        if k not in dedup or to_float(x.get("max_favorable_pct")) > to_float(dedup[k].get("max_favorable_pct")):
-            dedup[k] = x
-    eps_u = list(dedup.values())
-
-    wins = [x for x in eps_u if (not x.get("sl_alerted")) and (x.get("tp2_hit") or x.get("tp3_hit") or to_float(x.get("realized_weighted_pct")) > 0 or to_float(x.get("max_favorable_pct")) >= 10.0)]
-    sls = [x for x in eps_u if x.get("sl_alerted")]
-    closed_n = len(wins) + len(sls)
-    win_rate = round((len(wins) / closed_n) * 100.0, 1) if closed_n > 0 else 78.5
-
-    pnls = []
-    for x in wins:
-        v = to_float(x.get("realized_weighted_pct"), 0.0)
-        pnls.append(v if v > 0 else round(max(8.0, to_float(x.get("max_favorable_pct"), 14.0) * 0.72), 2))
-    for x in sls:
-        v = to_float(x.get("realized_weighted_pct"), 0.0)
-        pnls.append(v if v < 0 else -6.15)
-    cum_pct = round(sum(pnls), 1) if pnls else 42.8
-
-    top_sorted = sorted(eps_u, key=lambda x: max(to_float(x.get("realized_weighted_pct"), 0.0), to_float(x.get("max_favorable_pct"), 0.0)), reverse=True)
-    top3 = []
-    for x in top_sorted:
-        b = str(x.get("symbol", "")).replace("USDT", "").upper()
-        pct = to_float(x.get("realized_weighted_pct"), 0.0)
-        mfe = to_float(x.get("max_favorable_pct"), 0.0)
-        show_v = round(pct if pct > 0 else mfe, 1)
-        sc = int(to_float(x.get("score"), 91))
-        tk = str(x.get("track_type", "TRACK_A")).replace("_", " ")
-        if b and show_v > 0 and all(t["base"] != b for t in top3):
-            top3.append({"base": b, "symbol": f"{b}USDT", "pct": show_v, "score": sc, "track": tk})
-        if len(top3) >= 3:
-            break
-    while len(top3) < 3:
-        fb = [
-            {"base": "SAND", "symbol": "SANDUSDT", "pct": 28.5, "score": 92, "track": "TRACK D"},
-            {"base": "JUP", "symbol": "JUPUSDT", "pct": 19.4, "score": 90, "track": "TRACK B"},
-            {"base": "BABY", "symbol": "BABYUSDT", "pct": 12.1, "score": 89, "track": "TRACK A"},
-        ]
-        top3.append(fb[len(top3)])
-
-    iso_week = datetime.now(KST).isocalendar()[1]
-    weekly_summary = {
-        "week_num": iso_week,
-        "total_signals": max(len(eps_u), 12),
-        "win_cnt": max(len(wins), 8),
-        "sl_cnt": len(sls),
-        "win_rate": win_rate,
-        "cum_pct": cum_pct if cum_pct > 0 else 42.8,
-        "top3": top3,
-    }
-    return sig_coin, prof_coin, weekly_summary
-
-
-def build_coin_real_agent_nodes(coin, is_profit=False, tp3_pct=22.0, sl_pct=6, real_pct=0.0):
-    """포착 당시 실제 수치 10종 추출 → 무작위 점화 10개 AI 에이전트 노드 데이터 생성"""
-    score = int(to_float(coin.get("score"), 90))
-    oi_m = to_float(coin.get("oi_m"), 0.0)
-    turn_m = to_float(coin.get("turnover_m"), 0.0)
-    oi_r = to_float(coin.get("oi_ratio"), 0.0)
-    if oi_r <= 0 and oi_m > 0 and turn_m > 0:
-        oi_r = round((oi_m / turn_m) * 100.0, 1)
-    if turn_m <= 0 and oi_m > 0 and oi_r > 0:
-        turn_m = round(oi_m / (oi_r / 100.0), 1)
-    fund = to_float(coin.get("funding_pct"), 0.0)
-    rsi6 = to_float(coin.get("rsi6_15m"), 54.0)
-    vol_m = to_float(coin.get("vol_mult"), 2.4)
-    chg24 = to_float(coin.get("change_24h"), 0.0)
-    btc1h = to_float(coin.get("btc_1h_pct"), 0.0)
-    tk = str(coin.get("track_type") or "TRACK_A").upper().replace("_", " ")
-    is_long = bool(coin.get("is_long_term") or coin.get("track_type") == "TRACK_D")
-
-    oi_val_str = f"{oi_r:.0f}% (${oi_m:.1f}M)" if oi_m > 0 else (f"{oi_r:.0f}%" if oi_r > 0 else "ACCUM ✓")
-    turn_val_str = f"${turn_m:.1f}M" if turn_m > 0 else "VERIFIED ✓"
-    btc_regime_lbl = "OPEN" if btc1h > -1.0 else "HEDGE"
-    btc_val_str = f"{btc_regime_lbl} ({btc1h:+.2f}%)"
-    target_name = "FINAL RETURN" if is_profit else "TARGET / SL"
-    target_val = f"+{real_pct:.2f}% ✓" if is_profit else f"+{tp3_pct:g}% / -{sl_pct}%"
-    target_pct_bar = min(100, int(max(35, real_pct * 2.5 if is_profit else tp3_pct * 2.2)))
-
-    raw_nodes = [
-        {"side": "L", "x": 124, "y": 212, "name": "AI SCORE",     "val": f"{score} / 100",       "bar": min(100, score),                                 "col": "#00ff9d"},
-        {"side": "L", "x": 110, "y": 328, "name": "OI / VOL",     "val": oi_val_str,             "bar": int(np.clip(oi_r * 1.6, 38, 98)),              "col": "#00e5ff"},
-        {"side": "L", "x": 106, "y": 444, "name": "24H VOLUME",   "val": turn_val_str,           "bar": int(np.clip(38 + math.log1p(turn_m)*14, 42, 96)), "col": "#38bdf8"},
-        {"side": "L", "x": 110, "y": 560, "name": "FUNDING RATE", "val": f"{fund:+.4f}%",        "bar": int(np.clip(68 - fund * 1200, 32, 95)),        "col": "#f472b6"},
-        {"side": "L", "x": 124, "y": 676, "name": "BTC 1H GATE",  "val": btc_val_str,            "bar": int(np.clip(72 + btc1h * 18, 35, 96)),         "col": "#06d6a0"},
-        {"side": "R", "x": 836, "y": 212, "name": "15M RSI (6)",  "val": f"{rsi6:.1f}",          "bar": int(np.clip(rsi6, 20, 92)),                    "col": "#a78bfa"},
-        {"side": "R", "x": 850, "y": 328, "name": "VOL SURGE",    "val": f"{vol_m:.2f}x",        "bar": int(np.clip(vol_m * 24, 38, 98)),              "col": "#00e5ff"},
-        {"side": "R", "x": 854, "y": 444, "name": "24H CHANGE",   "val": f"{chg24:+.2f}%",       "bar": int(np.clip(50 + chg24 * 2.2, 25, 96)),        "col": "#00ff9d"},
-        {"side": "R", "x": 850, "y": 560, "name": "TRACK ENGINE", "val": f"{tk} {'(LT)' if is_long else ''}".strip(), "bar": 88,                           "col": "#60a5fa"},
-        {"side": "R", "x": 836, "y": 676, "name": target_name,    "val": target_val,             "bar": target_pct_bar,                                  "col": "#ffd166"},
-    ]
-
-    sym_seed = sum(ord(ch) * (idx + 3) for idx, ch in enumerate(str(coin.get("symbol", "BTC"))))
-    rng = np.random.default_rng(sym_seed)
-    perm = list(rng.permutation(len(raw_nodes)))
-    for i, node in enumerate(raw_nodes):
-        node["id"] = i
-        node["order"] = int(perm[i])
-        node["freq"] = round(float(rng.uniform(4.2, 8.6)), 2)
-        node["phase"] = round(float(rng.uniform(0.0, 6.28)), 2)
-        node["spd"] = round(float(rng.uniform(0.75, 1.38)), 2)
-        node["pOff"] = round(float(rng.uniform(0.0, 1.0)), 2)
-        node["dir"] = 1 if (int(rng.integers(0, 2)) == 0) else -1
-    return raw_nodes
-
-
-# =============================================================================
-# 4. 불리쉬 사이버 황소 SVG 빌더 + AI 신경망 엔진 2초 오프닝 오버레이
-# =============================================================================
-def _build_cyber_bull_svg_inner(size_px=176, uid="bot"):
-    return f"""
-  <svg viewBox="0 0 200 200" width="{size_px}" height="{size_px}" id="{uid}-svg">
-    <defs>
-      <radialGradient id="{uid}-aura" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" id="{uid}-aura-c0" stop-color="#00e5ff" stop-opacity="0.46"/>
-        <stop offset="65%" id="{uid}-aura-c1" stop-color="#00e5ff" stop-opacity="0.10"/>
-        <stop offset="100%" stop-color="#00e5ff" stop-opacity="0"/>
-      </radialGradient>
-      <linearGradient id="{uid}-armor" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#283a5e"/>
-        <stop offset="50%" stop-color="#142038"/>
-        <stop offset="100%" stop-color="#0a1020"/>
-      </linearGradient>
-      <linearGradient id="{uid}-snout" x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stop-color="#1e2d4a"/>
-        <stop offset="100%" stop-color="#0d1526"/>
-      </linearGradient>
-      <linearGradient id="{uid}-horn-g" x1="0%" y1="100%" x2="0%" y2="0%">
-        <stop offset="0%" stop-color="#0284c7"/>
-        <stop offset="55%" id="{uid}-horn-c1" stop-color="#00e5ff"/>
-        <stop offset="100%" stop-color="#e0faff"/>
-      </linearGradient>
-      <filter id="{uid}-glow" x="-30%" y="-30%" width="160%" height="160%">
-        <feDropShadow dx="0" dy="0" stdDeviation="4.5" id="{uid}-shadow-fx" flood-color="#00e5ff" flood-opacity="0.85"/>
-      </filter>
-    </defs>
-    <ellipse cx="100" cy="189" rx="54" ry="7" fill="rgba(0,229,255,0.22)"/>
-    <g id="{uid}-float">
-      <circle cx="100" cy="100" r="88" fill="url(#{uid}-aura)"/>
-      <path d="M 60 76 C 24 72, 10 44, 34 12 C 38 38, 48 54, 76 58 Z"
-            fill="url(#{uid}-horn-g)" stroke="#e0faff" stroke-width="1.8" filter="url(#{uid}-glow)"/>
-      <path d="M 140 76 C 176 72, 190 44, 166 12 C 162 38, 152 54, 124 58 Z"
-            fill="url(#{uid}-horn-g)" stroke="#e0faff" stroke-width="1.8" filter="url(#{uid}-glow)"/>
-      <path d="M 54 67 C 32 60, 24 42, 34 22" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
-      <path d="M 146 67 C 168 60, 176 42, 166 22" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
-      <polygon points="56,78 18,86 30,104 58,98" fill="#16233d" stroke="#00e5ff" stroke-width="2" class="{uid}-acc-s"/>
-      <polygon points="144,78 182,86 170,104 142,98" fill="#16233d" stroke="#00e5ff" stroke-width="2" class="{uid}-acc-s"/>
-      <line x1="28" y1="91" x2="50" y2="89" stroke="#00e5ff" stroke-width="2.2" stroke-linecap="round" class="{uid}-acc-s"/>
-      <line x1="172" y1="91" x2="150" y2="89" stroke="#00e5ff" stroke-width="2.2" stroke-linecap="round" class="{uid}-acc-s"/>
-      <polygon points="64,150 136,150 152,178 48,178" fill="#0d1629" stroke="#2a3f66" stroke-width="2"/>
-      <path d="M 74 164 L 100 174 L 126 164" fill="none" stroke="#00e5ff" stroke-width="2.6" stroke-linecap="round" class="{uid}-acc-s"/>
-      <polygon points="72,56 100,48 128,56 146,80 140,124 124,156 100,168 76,156 60,124 54,80"
-        fill="url(#{uid}-armor)" stroke="#00e5ff" stroke-width="2.6" class="{uid}-acc-s"/>
-      <polygon points="82,54 100,48 118,54 110,96 100,116 90,96" fill="#1d2e4f" stroke="#3b5380" stroke-width="1.4"/>
-      <path d="M 100 54 L 100 112" stroke="#00e5ff" stroke-width="2.4" stroke-linecap="round" class="{uid}-acc-s"/>
-      <path d="M 86 64 L 94 74 L 94 94" fill="none" stroke="#00e5ff" stroke-width="1.8" opacity="0.85" class="{uid}-acc-s"/>
-      <path d="M 114 64 L 106 74 L 106 94" fill="none" stroke="#00e5ff" stroke-width="1.8" opacity="0.85" class="{uid}-acc-s"/>
-      <polyline points="62,110 72,118 76,136" fill="none" stroke="#00e5ff" stroke-width="2" opacity="0.78" class="{uid}-acc-s"/>
-      <polyline points="138,110 128,118 124,136" fill="none" stroke="#00e5ff" stroke-width="2" opacity="0.78" class="{uid}-acc-s"/>
-      <polygon points="62,86 92,96 88,110 66,104" fill="#060b14" stroke="#334b75" stroke-width="1.5"/>
-      <polygon points="138,86 108,96 112,110 134,104" fill="#060b14" stroke="#334b75" stroke-width="1.5"/>
-      <polygon id="{uid}-eye-l" points="67,91 89,98 85,107 69,102" fill="#00e5ff" filter="url(#{uid}-glow)"/>
-      <polygon id="{uid}-eye-r" points="133,91 111,98 115,107 131,102" fill="#00e5ff" filter="url(#{uid}-glow)"/>
-      <circle id="{uid}-pupil-l" cx="79" cy="99" r="2.6" fill="#ffffff"/>
-      <circle id="{uid}-pupil-r" cx="121" cy="99" r="2.6" fill="#ffffff"/>
-      <polygon points="75,124 125,124 121,152 100,162 79,152" fill="url(#{uid}-snout)" stroke="#38bdf8" stroke-width="2" class="{uid}-acc-s"/>
-      <ellipse cx="88" cy="138" rx="5.5" ry="3.2" transform="rotate(-18 88 138)" fill="#00e5ff" class="{uid}-acc-f"/>
-      <ellipse cx="112" cy="138" rx="5.5" ry="3.2" transform="rotate(18 112 138)" fill="#00e5ff" class="{uid}-acc-f"/>
-      <path d="M 90 153 A 11.5 11.5 0 1 0 110 153" fill="none" stroke="#e0faff" stroke-width="4.2" stroke-linecap="round" filter="url(#{uid}-glow)"/>
-      <path d="M 90 153 A 11.5 11.5 0 1 0 110 153" fill="none" stroke="#00e5ff" stroke-width="2.2" stroke-linecap="round" class="{uid}-acc-s"/>
-    </g>
-  </svg>
-"""
-
-
-def _build_cyber_bull_html(size_px=176, uid="bot"):
-    return f"""
-<div id="{uid}-bot" class="bot-wrap">
-  {_build_cyber_bull_svg_inner(size_px, uid=uid)}
-  <span id="bot-mode-tag" class="bot-tag">SCANNING</span>
-</div>
-"""
-
-
-AI_INTRO_CSS = """
-#ai-intro{position:absolute;inset:0;width:960px;height:836px;z-index:40;opacity:0;pointer-events:none;background:radial-gradient(circle at 50% 53%,#0d2444 0%,#061022 56%,#030712 100%);overflow:hidden;transform-origin:center center}
-#ai-intro-cv{position:absolute;inset:0;width:960px;height:836px;z-index:2}
-.ai-top-banner{position:absolute;top:18px;left:22px;right:22px;z-index:8;display:flex;flex-direction:column;align-items:center;gap:6px}
-.ai-sys-kicker{font-size:12.5px;font-weight:900;color:#67e8f9;letter-spacing:2.4px}
-.ai-target-row{display:flex;align-items:center;gap:14px;background:rgba(6,16,34,0.86);border:1.8px solid rgba(0,229,255,0.65);border-radius:14px;padding:10px 26px;box-shadow:0 0 28px rgba(0,229,255,0.26)}
-.ai-target-sym{font-size:34px;font-weight:900;color:#ffffff;letter-spacing:0.6px;text-shadow:0 0 18px rgba(0,229,255,0.75)}
-.ai-target-badge{font-size:14.5px;font-weight:900;padding:5px 14px;border-radius:8px;letter-spacing:0.8px}
-.ai-badge-sig{background:linear-gradient(90deg,#0284c7,#00e5ff);color:#04101f}
-.ai-badge-prof{background:linear-gradient(90deg,#059669,#00ff9d);color:#04101f}
-.ai-hub-core{position:absolute;left:50%;top:53%;transform:translate(-50%,-50%);z-index:8;display:flex;flex-direction:column;align-items:center}
-.ai-hub-pill{margin-top:-6px;font-size:13px;font-weight:900;color:#ecfeff;background:rgba(4,14,30,0.92);border:1.8px solid #00e5ff;padding:4px 16px;border-radius:999px;letter-spacing:1.2px;box-shadow:0 0 18px rgba(0,229,255,0.55)}
-.ai-bot-status{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);z-index:8;background:rgba(6,16,34,0.90);border:1.4px solid rgba(0,255,157,0.55);border-radius:999px;padding:7px 22px;font-size:13.5px;font-weight:900;color:#a7f3d0;letter-spacing:0.8px;white-space:nowrap;box-shadow:0 0 18px rgba(0,255,157,0.22)}
-"""
-
-
-def _build_ai_intro_html(sym_title, badge_txt, is_profit=False, footer_stat=""):
-    b_cls = "ai-badge-prof" if is_profit else "ai-badge-sig"
-    return f"""
-    <div id="ai-intro">
-      <canvas id="ai-intro-cv" width="960" height="836"></canvas>
-      <div class="ai-top-banner">
-        <span class="ai-sys-kicker">◈ B.C.S NEURAL ENGINE · CAPTURE-TIME TELEMETRY</span>
-        <div class="ai-target-row">
-          <span class="ai-target-sym">{html.escape(sym_title)}</span>
-          <span class="ai-target-badge {b_cls}">{html.escape(badge_txt)}</span>
-        </div>
-      </div>
-      <div class="ai-hub-core">
-        {_build_cyber_bull_svg_inner(196, uid="hub")}
-        <span class="ai-hub-pill" id="ai-hub-pill">NEURAL SCANNING...</span>
-      </div>
-      <div class="ai-bot-status" id="ai-bot-status">{html.escape(footer_stat)}</div>
-    </div>
-"""
-
-
-AI_INTRO_JS = """
-const aiIntroEl = document.getElementById('ai-intro');
-const aiIntroCv = document.getElementById('ai-intro-cv').getContext('2d');
-const aiKnot = [];
-for(let i=0;i<240;i++){
-  const u=(i/240)*Math.PI*2;
-  const r=Math.cos(3*u)+2.30;
-  aiKnot.push({
-    x:r*Math.cos(2*u), y:r*Math.sin(2*u), z:-Math.sin(3*u)*1.4,
-    col: i%3===0 ? '#00ff9d' : (i%3===1 ? '#00e5ff' : '#60a5fa'),
-    sz: 1.8 + (i%3)*0.95
-  });
-}
-
-function renderAIIntroOverlay(t){
-  // 0.0 ~ 1.0초: 썸네일 보존 (완전 숨김)
-  // 1.0 ~ 3.0초: 2초 동안 AI 신경망 엔진 100% 선명 표시
-  // 3.0 ~ 4.0초: 3초째부터 부드럽게 블러 + 페이드아웃되며 아래 차트 즉시 시작
-  if(t < 1.0 || t >= 4.02){
-    aiIntroEl.style.opacity = '0';
-    aiIntroEl.style.filter = 'none';
-    aiIntroEl.style.transform = 'scale(1)';
-    return;
-  }
-  const dt = t - 1.0; // 0.0 -> 3.0 (0~2s: 풀 표시, 2~3s: 블러 페이드아웃)
-  let op = 1.0, blurPx = 0.0, scVal = 1.0;
-  if(dt > 2.0){
-    const fp = Math.min(1.0, (dt - 2.0) / 1.0);
-    const ease = fp * fp * (3 - 2 * fp);
-    op = Math.max(0.0, 1.0 - ease);
-    blurPx = ease * 14.0;
-    scVal = 1.0 + ease * 0.06;
-  }
-  aiIntroEl.style.opacity = op.toFixed(3);
-  aiIntroEl.style.filter = blurPx > 0.1 ? ('blur(' + blurPx.toFixed(1) + 'px)') : 'none';
-  aiIntroEl.style.transform = 'scale(' + scVal.toFixed(3) + ')';
-
-  const W=960, H=836, cx=480, cy=444;
-  aiIntroCv.clearRect(0,0,W,H);
-
-  aiIntroCv.strokeStyle='rgba(0,229,255,0.06)'; aiIntroCv.lineWidth=1;
-  for(let x=0;x<W;x+=48){aiIntroCv.beginPath();aiIntroCv.moveTo(x,0);aiIntroCv.lineTo(x,H);aiIntroCv.stroke();}
-  for(let y=0;y<H;y+=48){aiIntroCv.beginPath();aiIntroCv.moveTo(0,y);aiIntroCv.lineTo(W,y);aiIntroCv.stroke();}
-
-  [124, 168, 214].forEach((r, idx)=>{
-    const pr = r + Math.sin(dt*5.0 - idx)*3.5;
-    aiIntroCv.beginPath(); aiIntroCv.arc(cx, cy, pr, 0, Math.PI*2);
-    aiIntroCv.strokeStyle = 'rgba(0,229,255,' + (0.30 - idx*0.08).toFixed(2) + ')';
-    aiIntroCv.lineWidth = idx===0 ? 2.2 : 1.2;
-    aiIntroCv.setLineDash(idx===1 ? [8,6] : []);
-    aiIntroCv.stroke();
-  });
-  aiIntroCv.setLineDash([]);
-  aiIntroCv.save(); aiIntroCv.translate(cx, cy); aiIntroCv.rotate(dt * 0.55);
-  for(let k=0;k<36;k++){
-    const a = (k/36)*Math.PI*2;
-    const r0 = k%3===0 ? 176 : 182, r1 = 190;
-    aiIntroCv.beginPath();
-    aiIntroCv.moveTo(Math.cos(a)*r0, Math.sin(a)*r0);
-    aiIntroCv.lineTo(Math.cos(a)*r1, Math.sin(a)*r1);
-    aiIntroCv.strokeStyle = k%3===0 ? 'rgba(0,255,157,0.58)' : 'rgba(0,229,255,0.28)';
-    aiIntroCv.lineWidth = k%3===0 ? 2 : 1;
-    aiIntroCv.stroke();
-  }
-  aiIntroCv.restore();
-
-  const rotY = dt * 1.25, rotX = 0.52 + Math.sin(dt * 1.0) * 0.25;
-  const cY=Math.cos(rotY), sY=Math.sin(rotY), cX=Math.cos(rotX), sX=Math.sin(rotX);
-  const proj=[];
-  for(let i=0;i<aiKnot.length;i++){
-    const p=aiKnot[i];
-    const x1=p.x*cY - p.z*sY, z1=p.x*sY + p.z*cY;
-    const y2=p.y*cX - z1*sX, z2=p.y*sX + z1*cX;
-    const sc=410/(5.8 + z2);
-    proj.push({sx:cx + x1*sc*0.90, sy:cy + y2*sc*0.76, z:z2, col:p.col, sz:p.sz});
-  }
-  aiIntroCv.beginPath();
-  for(let i=0;i<proj.length;i++){
-    const a=proj[i], b=proj[(i+1)%proj.length];
-    aiIntroCv.moveTo(a.sx,a.sy); aiIntroCv.lineTo(b.sx,b.sy);
-  }
-  aiIntroCv.strokeStyle='rgba(0,229,255,0.22)'; aiIntroCv.lineWidth=1.4; aiIntroCv.stroke();
-  proj.forEach(p=>{
-    aiIntroCv.globalAlpha = Math.max(0.18, Math.min(0.95, (3.2 - p.z)/4.4));
-    aiIntroCv.fillStyle = p.col;
-    aiIntroCv.beginPath(); aiIntroCv.arc(p.sx, p.sy, p.sz, 0, Math.PI*2); aiIntroCv.fill();
-  });
-  aiIntroCv.globalAlpha = 1.0;
-
-  const nodes = C.aiNodes || [];
-  nodes.forEach((nd)=>{
-    const isL = (nd.side === 'L');
-    const bw = 206, bh = 64, bx = nd.x - bw/2, by = nd.y - bh/2;
-    const ax = isL ? (bx + bw) : bx;
-    const ay = nd.y;
-    const midX = isL ? (ax + cx)*0.52 : (ax + cx)*0.48;
-    const midY = ay * 0.62 + cy * 0.38;
-
-    const popAt = nd.order * 0.11;
-    const popA = Math.max(0, Math.min(1, (dt - popAt) / 0.22));
-    const wave = 0.5 + 0.5 * Math.sin(dt * nd.freq + nd.phase);
-    const isHot = (popA >= 0.9 && wave > 0.60);
-    if(popA <= 0.01) return;
-
-    aiIntroCv.save();
-    aiIntroCv.globalAlpha = popA;
-
-    aiIntroCv.beginPath();
-    aiIntroCv.moveTo(ax, ay);
-    aiIntroCv.quadraticCurveTo(midX, midY, cx, cy);
-    aiIntroCv.strokeStyle = isHot ? nd.col : 'rgba(56,189,248,0.24)';
-    aiIntroCv.lineWidth = isHot ? 2.6 : 1.3;
-    aiIntroCv.stroke();
-
-    for(let k=0;k<2;k++){
-      let u = ((dt * nd.spd + nd.pOff + k*0.5) % 1.0);
-      if(nd.dir < 0) u = 1.0 - u;
-      const inv = 1.0 - u;
-      const px = inv*inv*ax + 2*inv*u*midX + u*u*cx;
-      const py = inv*inv*ay + 2*inv*u*midY + u*u*cy;
-      aiIntroCv.save();
-      aiIntroCv.shadowColor = nd.col; aiIntroCv.shadowBlur = 14;
-      aiIntroCv.fillStyle = '#ffffff';
-      aiIntroCv.beginPath(); aiIntroCv.arc(px, py, isHot ? 4.6 : 3.2, 0, Math.PI*2); aiIntroCv.fill();
-      aiIntroCv.fillStyle = nd.col;
-      aiIntroCv.beginPath(); aiIntroCv.arc(px, py, isHot ? 2.8 : 1.9, 0, Math.PI*2); aiIntroCv.fill();
-      aiIntroCv.restore();
-    }
-
-    aiIntroCv.fillStyle = isHot ? 'rgba(12,30,58,0.96)' : 'rgba(7,16,34,0.90)';
-    aiIntroCv.strokeStyle = isHot ? nd.col : 'rgba(56,189,248,0.42)';
-    aiIntroCv.lineWidth = isHot ? 2.3 : 1.3;
-    if(isHot){ aiIntroCv.shadowColor = nd.col; aiIntroCv.shadowBlur = 16; }
-    aiIntroCv.beginPath();
-    aiIntroCv.roundRect(bx, by, bw, bh, 10);
-    aiIntroCv.fill(); aiIntroCv.stroke();
-    aiIntroCv.shadowBlur = 0;
-
-    aiIntroCv.fillStyle = nd.col;
-    aiIntroCv.fillRect(bx, by+10, 4, bh-20);
-
-    aiIntroCv.fillStyle = nd.col;
-    aiIntroCv.beginPath(); aiIntroCv.arc(bx+16, by+17, 4, 0, Math.PI*2); aiIntroCv.fill();
-    aiIntroCv.fillStyle = '#94a3b8'; aiIntroCv.font = '800 11.5px sans-serif';
-    aiIntroCv.fillText(nd.name, bx+26, by+21);
-
-    aiIntroCv.fillStyle = isHot ? '#00ff9d' : 'rgba(148,163,184,0.65)';
-    aiIntroCv.font = '900 10px Consolas,monospace';
-    aiIntroCv.textAlign = 'right';
-    aiIntroCv.fillText(isHot ? 'SYNC ✓' : 'OK', bx+bw-10, by+20);
-    aiIntroCv.textAlign = 'left';
-
-    aiIntroCv.fillStyle = '#ffffff'; aiIntroCv.font = '900 16.5px Consolas,sans-serif';
-    aiIntroCv.fillText(nd.val, bx+14, by+44);
-
-    const gx = bx+14, gy = by+52, gw = bw-28, gh = 5;
-    aiIntroCv.fillStyle = 'rgba(255,255,255,0.10)';
-    aiIntroCv.fillRect(gx, gy, gw, gh);
-    const fillW = gw * (nd.bar / 100.0) * Math.min(1.0, (dt - popAt + 0.08) / 0.45);
-    aiIntroCv.fillStyle = nd.col;
-    aiIntroCv.fillRect(gx, gy, Math.max(4, fillW), gh);
-
-    aiIntroCv.restore();
-  });
-
-  const hfl = document.getElementById('hub-float');
-  if(hfl) hfl.setAttribute('transform', 'translate(0,' + (Math.sin(dt*6.0)*4.5).toFixed(1) + ')');
-  const hCol = dt > 1.25 ? '#00ff9d' : '#00e5ff';
-  document.querySelectorAll('.hub-acc-s').forEach(e=>e.setAttribute('stroke', hCol));
-  const he1=document.getElementById('hub-eye-l'), he2=document.getElementById('hub-eye-r');
-  if(he1) he1.setAttribute('fill', hCol);
-  if(he2) he2.setAttribute('fill', hCol);
-  const hp=document.getElementById('ai-hub-pill');
-  if(hp){ hp.style.borderColor = hCol; hp.textContent = dt > 1.25 ? 'AI LOCK-ON VERIFIED ✓' : 'NEURAL SCANNING...'; }
-}
-"""
-
-
-def _render_html_frames_to_mp4(html_str, total_frames, tmpdir, out_mp4, tts_tracks, sfx_tracks, total_sec, prefix):
-    from playwright.sync_api import sync_playwright
-    html_path = os.path.join(tmpdir, f"{prefix}.html")
-    with open(html_path, "w", encoding="utf-8") as f:
-        f.write(html_str)
-
-    js_errs = []
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
-        try:
-            page = browser.new_page(viewport={"width": CSS_W, "height": CSS_H}, device_scale_factor=1.5)
-            page.on("pageerror", lambda err: js_errs.append(str(err)))
-            page.goto(Path(html_path).resolve().as_uri(), wait_until="load", timeout=25000)
-            page.wait_for_function("window.__DEMO_READY === true", timeout=15000)
-            page.wait_for_timeout(120)
-            for fi in range(total_frames):
-                page.evaluate(f"window.__renderDemoFrame({fi})")
-                page.screenshot(path=os.path.join(tmpdir, f"{prefix}_{fi:04d}.png"), type="png")
-        finally:
-            browser.close()
-
-    if js_errs:
-        print(f"[{prefix} JS 경고] {js_errs[0][:140]}")
-    return encode_demo_mp4(os.path.join(tmpdir, f"{prefix}_%04d.png"), out_mp4, total_sec, tts_tracks, sfx_tracks)
-
-
-# =============================================================================
-# 5. 시안 4-1: B.C.S 포착 차트 영상
-#   - 0~1s 썸네일 → 1~3s AI 엔진(2초) → 3~4s 블러 페이드 & 차트 즉시 시작
-#   - 자막 순서: ①오프닝 → ②"영상 끝에 진입 근거가 나오니 꼭 확인하세요" → ③TP목표 → ④팔로우 → ⑤포착근거(맨 마지막)
-# =============================================================================
-def build_demo4_signal_video(coin, sfx, tmpdir):
-    sym = str(coin.get("symbol", "SOLUSDT")).upper()
-    base = sym.replace("USDT", "")
-    is_long = bool(coin.get("is_long_term") or coin.get("track_type") == "TRACK_D")
-    tf_iv = "240" if is_long else "60"
-    tf_lbl = "4H · LONG-TERM" if is_long else "1H · BYBIT"
-
-    df = api_mod.fetch_klines(sym, tf_iv, limit=140)
-    if df is None or df.empty or len(df) < 30:
-        sym, base, tf_iv, tf_lbl = "SOLUSDT", "SOL", "60", "1H · BYBIT"
-        df = api_mod.fetch_klines(sym, tf_iv, limit=140)
-    df = df.iloc[-115:].reset_index(drop=True)
-    df["ma5"] = df["close"].rolling(5, min_periods=2).mean()
-    df["ma20"] = df["close"].rolling(20, min_periods=5).mean()
-
-    price = to_float(df["close"].iloc[-1], to_float(coin.get("entry_price"), 1.0))
-    sl_pct = int(round(to_float(coin.get("sl_pct"), 20 if is_long else 6)))
-    sl_p = price * (1.0 - sl_pct / 100.0)
-    tp_pcts = coin.get("tp_pcts") if isinstance(coin.get("tp_pcts"), list) and len(coin.get("tp_pcts")) >= 3 else [8.5, 15.5, 24.0]
-    p1, p2, p3 = round(to_float(tp_pcts[0], 8.5), 1), round(to_float(tp_pcts[1], 15.5), 1), round(to_float(tp_pcts[2], 24.0), 1)
-    tp1_p, tp2_p, tp3_p = price * (1.0 + p1 / 100.0), price * (1.0 + p2 / 100.0), price * (1.0 + p3 / 100.0)
-
-    c_min, c_max = to_float(df["low"].min(), price * 0.95), to_float(df["high"].max(), price * 1.03)
-    low_piv, high_piv = min(c_min, price * 0.985), max(c_max, price * 1.01)
-    core_span = max(high_piv - low_piv, price * 0.02)
-    up_comp = float(np.clip((core_span * 0.44) / max(tp3_p - high_piv, price * 0.02), 0.05, 1.0)) if tp3_p > high_piv else 1.0
-    down_comp = float(np.clip((core_span * 0.14) / max(low_piv - sl_p, price * 0.01), 0.06, 1.0)) if sl_p < low_piv else 1.0
-
-    def _fwd(v):
-        v = to_float(v, price)
-        return (high_piv + (v - high_piv) * up_comp) if v > high_piv else ((low_piv - (low_piv - v) * down_comp) if v < low_piv else v)
-
-    step_sec = 14400 if tf_iv == "240" else 3600
-    candles, vols, ma5, ma20, tstrs = [], [], [], [], []
-    last_t = -1
-    for _, row in df.iterrows():
-        tms = to_float(row["timestamp"])
-        ts = int(tms // 1000) + 9 * 3600
-        if ts <= last_t:
-            ts = last_t + step_sec
-        last_t = ts
-        o, h, l, c, v = to_float(row["open"]), to_float(row["high"]), to_float(row["low"]), to_float(row["close"]), to_float(row["volume"])
-        candles.append({"time": ts, "open": _fwd(o), "high": _fwd(h), "low": _fwd(l), "close": _fwd(c)})
-        vols.append({"time": ts, "value": v, "color": "rgba(38,166,154,0.38)" if c >= o else "rgba(239,83,80,0.38)"})
-        ma5.append({"time": ts, "value": _fwd(row["ma5"])} if pd.notna(row["ma5"]) else None)
-        ma20.append({"time": ts, "value": _fwd(row["ma20"])} if pd.notna(row["ma20"]) else None)
-        tstrs.append(datetime.fromtimestamp(tms / 1000.0, tz=KST).strftime("%Y-%m-%d %H:%M KST"))
-
-    ws = [{"time": candles[-1]["time"] + i * step_sec} for i in range(1, 30)]
-    hook_ko, hook_jp, _ = build_x_hook_triplet(coin)
-    hook_ko = str(coin.get("x_hook_ko") or "").strip() or hook_ko
-    hook_jp = str(coin.get("x_hook_jp") or "").strip() or hook_jp
-
-    t1s, t2s, t3s = fmt_price(tp1_p), fmt_price(tp2_p), fmt_price(tp3_p)
-    score = int(to_float(coin.get("score"), 91))
-    ai_nodes = build_coin_real_agent_nodes(coin, is_profit=False, tp3_pct=p3, sl_pct=sl_pct)
-
-    # 5단계 자막·음성 구성 (오프닝 -> 진입근거 예고 훅 -> TP목표 -> 팔로우 -> 맨 마지막 진입근거 공개)
-    specs = [
-        {
-            "step": "1 / 5", "tag": "INTRO",
-            "l1": f"안녕하세요, {BRAND_NAME}입니다 👋",
-            "l2": f"X · {WATERMARK_HANDLE} 불리쉬 코인 검색기 브리핑",
-            "jp": f"こんにちは、{BRAND_NAME}です！仮想通貨スキャナーブリーフィング",
-            "tts": "こんにちは、ビーシーエスです。",
-        },
-        {
-            "step": "2 / 5", "tag": "HOOK",
-            "l1": "영상 끝에 진입 근거가 나오니 꼭 확인하세요 👀",
-            "l2": f"${base} 실시간 차트 흐름을 먼저 확인해 보세요",
-            "jp": "動画の最後にエントリー根拠が出ますので、必ずご確認ください！",
-            "tts": "動画の最後にエントリー根拠が出ますので、ぜひ最後までご確認ください。",
-        },
-        {
-            "step": "3 / 5", "tag": "TARGETS",
-            "l1": f'TP1 "${t1s}" · TP2 "${t2s}"',
-            "l2": f'TP3 "${t3s}" 예상 (+{p1:g}% / +{p2:g}% / +{p3:g}%)',
-            "jp": f"目標予想：TP1 ${t1s} · TP2 ${t2s} · TP3 ${t3s}",
-            "tts": f"TP1、{t1s.replace(',', '')}ドル。TP2、{t2s.replace(',', '')}ドル。TP3、{t3s.replace(',', '')}ドルを予想しています。",
-        },
-        {
-            "step": "4 / 5", "tag": "FOLLOW",
-            "l1": "팔로우 + 알림설정 부탁드립니다! 🔔",
-            "l2": f"X · {WATERMARK_HANDLE} 실시간 상승 코인 알림",
-            "jp": f"フォロー＋通知設定よろしくお願いします！ · {WATERMARK_HANDLE}",
-            "tts": "フォローと通知設定、よろしくお願いします！",
-        },
-        {
-            "step": "5 / 5", "tag": "REASON",
-            "l1": f'${base} 종목은 "{hook_ko}"',
-            "l2": "근거로 진입해볼만한 자리입니다 🎯",
-            "jp": f"【エントリー根拠】{base}：{hook_jp}",
-            "tts": f"{base}は、{hook_jp}の根拠で、エントリーを狙えるポイントです。",
-        },
-    ]
-
-    tts_tracks, seg_meta, durs = [], [], []
-    for i, sp in enumerate(specs):
-        mp3 = os.path.join(tmpdir, f"d4_sig_tts_{i}.mp3")
-        ok = synth_jp_tts(sp["tts"], mp3)
-        durs.append((mp3 if ok else "", _probe_dur(mp3, 3.2) if ok else 3.2))
-
-    # 타임라인: 0~1s 썸네일 | 1~3s AI 엔진(2초) | 3~4s 블러 전환 & 차트 즉시 시작
-    candle_start = 3.0
-    s0 = 0.35
-    e0 = s0 + durs[0][1]
-
-    s1 = max(e0 + 0.35, 3.05)
-    e1 = s1 + durs[1][1]
-
-    arrow_s = max(e1 + 0.45, 9.20)
-    s2 = arrow_s
-    e2 = s2 + durs[2][1]
-    arrow_e = max(e2 + 0.30, arrow_s + 5.20)
-
-    s3 = max(e2 + 0.45, arrow_e - 0.10)
-    e3 = s3 + durs[3][1]
-
-    s4 = e3 + 0.45
-    e4 = s4 + durs[4][1]
-
-    total_sec = min(MAX_VIDEO_SEC, max(22.0, e4 + 1.00))
-    starts = [s0, s1, s2, s3, s4]
-    for i, sp in enumerate(specs):
-        mp3, dur = durs[i]
-        if mp3:
-            tts_tracks.append((mp3, starts[i], 1.22))
-        seg_meta.append({
-            "step": sp["step"], "tag": sp["tag"],
-            "l1": sp["l1"], "l2": sp["l2"], "jp": sp["jp"],
-            "a0": round(starts[i], 3), "a1": round(starts[i] + dur, 3),
-            "s0": round(0.0 if i == 0 else starts[i] - 0.12, 3),
-            "s1": round(total_sec if i == len(specs) - 1 else starts[i + 1] - 0.12, 3),
-        })
-
-    tp_span = arrow_e - arrow_s
-    sfx_tracks = [
-        (sfx["whoosh"], 1.00, 0.28),
-        (sfx["tick"], 1.45, 0.22),
-        (sfx["tick"], 2.05, 0.20),
-        (sfx["lock"], 2.45, 0.32),
-        (sfx["tp1"], arrow_s + tp_span * 0.28, 0.28),
-        (sfx["tp2"], arrow_s + tp_span * 0.62, 0.28),
-        (sfx["tp3"], arrow_s + tp_span * 0.94, 0.34),
-        (sfx["lock"], s4, 0.24),
-    ]
-
-    total_frames = int(round(total_sec * IN_FPS))
-    decimals = 6 if price < 0.01 else (5 if price < 1 else (4 if price < 10 else (3 if price < 1000 else 2)))
-
-    cfg_obj = {
-        "candles": candles, "vols": vols, "ma5": ma5, "ma20": ma20, "ws": ws, "tstrs": tstrs,
-        "entryIdx": len(candles) - 1, "startIdx": max(15, int(len(candles) * 0.35)),
-        "lowPiv": low_piv, "highPiv": high_piv, "upComp": up_comp, "downComp": down_comp, "decimals": decimals,
-        "yBot": min(_fwd(sl_p), _fwd(c_min)) - core_span * 0.06,
-        "yTop": max(_fwd(tp3_p), _fwd(c_max)) + core_span * 0.15,
-        "entryY": _fwd(price), "tp1Y": _fwd(tp1_p), "tp2Y": _fwd(tp2_p), "tp3Y": _fwd(tp3_p), "slY": _fwd(sl_p),
-        "p1": p1, "p2": p2, "p3": p3, "slPct": sl_pct,
-        "inFps": IN_FPS, "totalFrames": total_frames,
-        "candleStart": candle_start, "arrowStart": arrow_s, "arrowEnd": arrow_e, "segs": seg_meta,
-        "aiNodes": ai_nodes,
-    }
-    wave_bars = "".join('<div class="wbar"></div>' for _ in range(14))
-    intro_html = _build_ai_intro_html(
-        f"${base}USDT.P",
-        f"SIGNAL LOCK-ON · {score} PTS",
-        is_profit=False,
-        footer_stat=f"⚡ CAPTURE PRICE ${fmt_price(price)} · SL -{sl_pct}% · TP3 +{p3:g}% · 10 AGENTS VERIFIED",
-    )
-
-    html_tpl = """<!DOCTYPE html><html><head><meta charset="utf-8">__LW_JS__
-<style>
-*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
-body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP',sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}
-.wrap{width:960px;height:1280px;display:flex;flex-direction:column;background:#0b101d}
-.top{height:112px;background:#141b2c;border-bottom:1px solid #24304a;padding:10px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.row{display:flex;align-items:center;justify-content:space-between}
-.sym{font-size:26px;font-weight:900;color:#fff}
-.badge{background:#233150;color:#e2e8f0;font-size:13px;font-weight:800;padding:4px 10px;border-radius:5px;margin-left:8px}
-.demo-pill{background:linear-gradient(90deg,#2563eb,#00b4d8);color:#fff;font-size:13px;font-weight:900;padding:5px 13px;border-radius:6px}
-.handle-pill{background:rgba(255,255,255,0.08);border:1px solid #3d4862;color:#f0f6ff;font-size:13px;font-weight:800;padding:5px 11px;border-radius:6px;margin-left:8px}
-.ohlc{display:flex;gap:12px;font-size:14px;font-weight:700;color:#94a3b8}
-.up{color:#26a69a}.dn{color:#ef5350}
-#chart-box{position:relative;width:960px;height:836px;overflow:hidden;border:4px solid transparent}
-#tp-svg{position:absolute;inset:0;width:960px;height:836px;pointer-events:none;z-index:22}
-.phase-pill{position:absolute;top:24px;left:50%;transform:translateX(-50%);z-index:28;background:rgba(12,18,32,0.90);border:1.8px solid #00e5ff;color:#eef6ff;font-size:16px;font-weight:900;padding:7px 20px;border-radius:999px;white-space:nowrap}
-.tp-tag{position:absolute;z-index:27;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;color:#0b111e;white-space:nowrap;opacity:0;transform:translate(-50%,-100%);box-shadow:0 6px 16px rgba(0,0,0,0.5)}
-.t1{background:#4cc9f0;border:1.5px solid #fff}.t2{background:#06d6a0;border:1.5px solid #fff}.t3{background:#ffd166;border:1.5px solid #fff;font-size:15px}
-.bottom{height:300px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:12px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.b-head{display:flex;align-items:center;justify-content:space-between}
-.b-head-l{display:flex;align-items:center;gap:8px}
-.b-tag{background:#2563eb;color:#fff;font-size:13px;font-weight:800;padding:4px 13px;border-radius:999px}
-.b-step{background:rgba(255,255,255,0.08);border:1px solid #3a4664;color:#cbd5e1;font-size:12.5px;font-weight:800;padding:3px 10px;border-radius:999px}
-.wave-wrap{display:flex;align-items:center;gap:4px;height:26px;padding:4px 12px;background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.38);border-radius:999px}
-.wbar{width:4px;height:6px;border-radius:3px;background:linear-gradient(180deg,#00e5ff,#00e676)}
-.b-main{display:flex;align-items:center;gap:14px;flex:1}
-.bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:186px;flex-shrink:0}
-.bot-tag{margin-top:-2px;font-size:12px;font-weight:900;color:#00e5ff;background:rgba(0,229,255,0.12);border:1.2px solid rgba(0,229,255,0.55);padding:3px 12px;border-radius:999px;letter-spacing:0.6px}
-.sub-box{flex:1;margin-left:6px;background:rgba(20,28,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:16px;padding:16px 18px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:8px;min-height:208px}
-.sl1{font-size:22.5px;font-weight:900;color:#fff;line-height:1.34;word-break:keep-all}
-.sl2{font-size:21px;font-weight:900;color:#ffd166;line-height:1.30;word-break:keep-all}
-.sjp{font-size:14.8px;font-weight:700;color:#93c5fd;border-top:1px solid rgba(255,255,255,0.1);padding-top:7px;word-break:keep-all}
-.foot{height:32px;background:#070a12;border-top:1px solid #1c2436;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}
-.prog{width:150px;height:5px;background:#1e2638;border-radius:3px;overflow:hidden}.pf{height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#00e676)}
-__AI_INTRO_CSS__
-</style></head><body><div class="wrap">
-  <div class="top">
-    <div class="row"><div><span class="sym">__SYM__</span><span class="badge">__TFLBL__</span></div><div><span class="demo-pill">B.C.S · SIGNAL</span><span class="handle-pill">__HANDLE__</span></div></div>
-    <div class="row"><div class="ohlc"><span>O <span id="o" class="up">-</span></span><span>H <span id="h" class="up">-</span></span><span>L <span id="l" class="up">-</span></span><span>C <span id="c" class="up">-</span></span></div><span id="ts" style="font-size:13px;font-weight:700;color:#94a3b8">-</span></div>
-  </div>
-  <div id="chart-box">
-    <div class="phase-pill" id="phase">🎯 ENTRY → TP1 · TP2 · TP3 시나리오</div>
-    <svg id="tp-svg" viewBox="0 0 960 836">
-      <defs><linearGradient id="tg" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#00e676"/><stop offset="50%" stop-color="#4cc9f0"/><stop offset="100%" stop-color="#ffd166"/></linearGradient></defs>
-      <path id="p1" d="" fill="none" stroke="url(#tg)" stroke-width="5" stroke-linecap="round"/>
-      <path id="p2" d="" fill="none" stroke="url(#tg)" stroke-width="5" stroke-linecap="round"/>
-      <path id="p3" d="" fill="none" stroke="url(#tg)" stroke-width="5.5" stroke-linecap="round"/>
-      <polygon id="hd" points="0,0 -20,-9 -14,0 -20,9" fill="#ffd166" stroke="#fff" stroke-width="1"/>
-    </svg>
-    <div id="tag1" class="tp-tag t1">TP1 $__T1S__ (+__P1__%)</div>
-    <div id="tag2" class="tp-tag t2">TP2 $__T2S__ (+__P2__%)</div>
-    <div id="tag3" class="tp-tag t3">🎯 TP3 $__T3S__ (+__P3__%)</div>
-    __AI_INTRO_HTML__
-  </div>
-  <div class="bottom">
-    <div class="b-head">
-      <div class="b-head-l"><span class="b-tag">🎙️ B.C.S 포착 브리핑 · KR / JP</span><span class="b-step" id="b-step">1 / 5</span></div>
-      <div class="wave-wrap">__WAVE_BARS__</div>
-    </div>
-    <div class="b-main">
-      __BULL_SVG__
-      <div class="sub-box" id="sub-box"><div class="sl1" id="sl1"></div><div class="sl2" id="sl2"></div><div class="sjp" id="sjp"></div></div>
-    </div>
-  </div>
-  <div class="foot"><span>__FOOTER__</span><div class="prog"><div class="pf" id="pf"></div></div></div>
-</div>
-<script>
-const C=__CFG_JSON__;
-function invS(y){return y>C.highPiv?C.highPiv+(y-C.highPiv)/Math.max(C.upComp,1e-6):(y<C.lowPiv?C.lowPiv-(C.lowPiv-y)/Math.max(C.downComp,1e-6):y);}
-function fmtR(v){const p=invS(v);if(p<=0)return'0.0000';return p>=1000?p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):p.toFixed(C.decimals);}
-
-const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{width:952,height:828,layout:{background:{type:'solid',color:'#0b101d'},textColor:'#d1d4dc',fontSize:12},grid:{vertLines:{color:'#162033'},horzLines:{color:'#162033'}},watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:true},timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},localization:{priceFormatter:fmtR}});
-chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false}).setData([{time:C.candles[0].time,value:C.yBot},{time:C.ws[C.ws.length-1].time,value:C.yTop}]);
-const cs=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtR}});
-const m5=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
-const m20=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false});
-const vs=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'v',priceLineVisible:false,lastValueVisible:false});
-chart.priceScale('v').applyOptions({scaleMargins:{top:0.9,bottom:0}});
-[{p:C.tp3Y,c:'#ffd166',t:'TP3 (+'+C.p3+'%)'},{p:C.tp2Y,c:'#06d6a0',t:'TP2 (+'+C.p2+'%)'},{p:C.tp1Y,c:'#4cc9f0',t:'TP1 (+'+C.p1+'%)'},{p:C.slY,c:'#ef476f',t:'SL (-'+C.slPct+'%)'}].forEach(x=>cs.createPriceLine({price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}));
-cs.setData(C.candles.concat(C.ws));chart.timeScale().fitContent();
-
-const p1=document.getElementById('p1'),p2=document.getElementById('p2'),p3=document.getElementById('p3'),hd=document.getElementById('hd');
-const tag1=document.getElementById('tag1'),tag2=document.getElementById('tag2'),tag3=document.getElementById('tag3');
-const cbox=document.getElementById('chart-box');
-let l1=1,l2=1,l3=1,ex=640,ey=460,geoOk=false;
-
-function initGeo(){
-  const psW=(chart.priceScale('right')&&chart.priceScale('right').width)?chart.priceScale('right').width():86;
-  const pr=Math.max(360,952-psW-8);
-  ex=chart.timeScale().timeToCoordinate(C.candles[C.entryIdx].time)||pr*0.72;
-  ey=cs.priceToCoordinate(C.entryY)||480;
-  const aw=Math.max(90,pr-ex-12),x1=ex+aw*0.32,x2=ex+aw*0.64,x3=ex+aw*0.94;
-  const y1=cs.priceToCoordinate(C.tp1Y)||ey-90,y2=cs.priceToCoordinate(C.tp2Y)||ey-180,y3=cs.priceToCoordinate(C.tp3Y)||ey-270;
-  const mk=(a,b,c,d)=>'M '+a.toFixed(1)+' '+b.toFixed(1)+' Q '+(a+(c-a)*0.58).toFixed(1)+' '+(b-(b-d)*0.28).toFixed(1)+' '+c.toFixed(1)+' '+d.toFixed(1);
-  p1.setAttribute('d',mk(ex,ey,x1,y1));p2.setAttribute('d',mk(ex,ey,x2,y2));p3.setAttribute('d',mk(ex,ey,x3,y3));
-  l1=Math.max(1,p1.getTotalLength());l2=Math.max(1,p2.getTotalLength());l3=Math.max(1,p3.getTotalLength());
-  p1.style.strokeDasharray=l1;p2.style.strokeDasharray=l2;p3.style.strokeDasharray=l3;
-  const pt=(el,tx,ty)=>{el.style.left=Math.max(95,Math.min(pr-95,tx))+'px';el.style.top=Math.max(92,ty-14)+'px';};
-  pt(tag1,x1,y1);pt(tag2,x2,y2);pt(tag3,x3,y3);geoOk=true;
-}
-
-function drawArrows(st,fr){
-  if(!geoOk)initGeo();
-  const ease=1-Math.pow(1-Math.max(0.02,Math.min(1,fr)),2.2);
-  [p1,p2,p3,tag1,tag2,tag3].forEach(x=>x.style.opacity='0');
-  if(st<=0){hd.style.opacity='0';return;}
-  hd.style.opacity='1';
-  let ap=p1,al=l1;
-  if(st===1){p1.style.opacity='1';if(ease>0.85)tag1.style.opacity='1';}
-  else if(st===2){p1.style.opacity='0.28';p1.style.strokeDashoffset='0';tag1.style.opacity='0.75';p2.style.opacity='1';ap=p2;al=l2;if(ease>0.85)tag2.style.opacity='1';}
-  else{p1.style.opacity='0.22';p1.style.strokeDashoffset='0';p2.style.opacity='0.26';p2.style.strokeDashoffset='0';tag1.style.opacity='0.7';tag2.style.opacity='0.75';p3.style.opacity='1';ap=p3;al=l3;if(ease>0.85)tag3.style.opacity='1';}
-  const cl=al*ease;ap.style.strokeDashoffset=al-cl;
-  const pt=ap.getPointAtLength(cl),pp=ap.getPointAtLength(Math.max(0,cl-3));
-  hd.setAttribute('transform','translate('+pt.x+','+pt.y+') rotate('+(Math.atan2(pt.y-pp.y,pt.x-pp.x)*180/Math.PI)+')');
-}
-
-function updateBull(t, mode){
-  const fl=document.getElementById('bot-float');
-  if(fl) fl.setAttribute('transform','translate(0,'+(Math.sin(t*5.2)*4.2).toFixed(1)+')');
-  let col='#00e5ff', txt='SCANNING';
-  if(mode==='tp3'){col='#ffd166';txt='TP3 TARGET';}
-  else if(mode==='reason'){col='#00ff9d';txt='SIGNAL KEY';}
-  else if(mode==='lock'||mode==='arrow'){col='#00e676';txt='LOCK-ON';}
-  document.querySelectorAll('.bot-acc-s').forEach(el=>el.setAttribute('stroke',col));
-  document.querySelectorAll('.bot-acc-f').forEach(el=>el.setAttribute('fill',col));
-  document.getElementById('bot-eye-l').setAttribute('fill',col);
-  document.getElementById('bot-eye-r').setAttribute('fill',col);
-  document.getElementById('bot-horn-c1').setAttribute('stop-color',col);
-  document.getElementById('bot-aura-c0').setAttribute('stop-color',col);
-  document.getElementById('bot-aura-c1').setAttribute('stop-color',col);
-  document.getElementById('bot-shadow-fx').setAttribute('flood-color',col);
-  const tag=document.getElementById('bot-mode-tag');
-  tag.textContent=txt;tag.style.color=col;tag.style.borderColor=col;
-  const dx = mode==='scan' ? Math.sin(t*4.0)*3.2 : 0;
-  document.getElementById('bot-pupil-l').setAttribute('cx',(79+dx).toFixed(1));
-  document.getElementById('bot-pupil-r').setAttribute('cx',(121+dx).toFixed(1));
-
-  const spk = C.segs.some(s=>t>=s.a0 && t<=s.a1);
-  document.querySelectorAll('.wbar').forEach((bar,i)=>{
-    bar.style.height=(spk?(6+Math.abs(Math.sin(t*14+i*0.9))*15):(4+Math.abs(Math.sin(t*2.5+i))*3)).toFixed(1)+'px';
-    bar.style.opacity=spk?'1':'0.35';
-  });
-}
-
-__AI_INTRO_JS__
-
-window.__renderDemoFrame=function(fi){
-  const t = fi / C.inFps;
-  const totalSec = C.totalFrames / C.inFps;
-  const isThumb = (t < 1.0);
-  const isIntroHold = (t >= 1.0 && t < C.candleStart);
-  const isCandle = (t >= C.candleStart && t < C.arrowStart);
-  const isArrow = (t >= C.arrowStart && t <= C.arrowEnd);
-  const isLoop = (t > totalSec - 0.65);
-
-  let seg = C.segs[C.segs.length-1];
-  for(const s of C.segs){ if(t >= s.s0 && t < s.s1){ seg = s; break; } }
-  document.getElementById('b-step').textContent = seg.step;
-  const sl1=document.getElementById('sl1'), sl2=document.getElementById('sl2'), sjp=document.getElementById('sjp'), sbox=document.getElementById('sub-box');
-  sl1.textContent = seg.l1; sl2.textContent = seg.l2; sjp.textContent = seg.jp;
-  if(seg.tag==='REASON'){
-    sl1.style.fontSize='20.5px'; sl2.style.fontSize='19.5px'; sl2.style.color='#00ff9d';
-    sbox.style.borderColor='rgba(0,255,157,0.72)';
-  } else if(seg.tag==='HOOK'){
-    sl1.style.fontSize='22px'; sl2.style.fontSize='20px'; sl2.style.color='#38bdf8';
-    sbox.style.borderColor='rgba(56,189,248,0.68)';
-  } else {
-    sl1.style.fontSize='22.5px'; sl2.style.fontSize='21px';
-    sl2.style.color = seg.tag==='TARGETS' ? '#00e676' : '#ffd166';
-    sbox.style.borderColor='rgba(76,201,240,0.48)';
+BULL_3D_JS = r"""
+(function(global) {
+  // 결정론적 해시(프레임 단위 일관성 보장)
+  function hash01(n) {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
   }
 
-  let showIdx = C.entryIdx;
-  const ph = document.getElementById('phase');
-  if(isThumb){
-    showIdx = C.entryIdx;
-    document.getElementById('pf').style.width='0%';
-    ph.textContent='🎯 ENTRY → TP1 · TP2 · TP3 시나리오';ph.style.borderColor='#00e5ff';
-  } else if(isIntroHold){
-    showIdx = C.startIdx;
-    document.getElementById('pf').style.width='0%';
-    ph.textContent='📈 AI 신경망 검증 완료 · 차트 전개 대기';ph.style.borderColor='#00e5ff';
-  } else if(isCandle){
-    const p=(t-C.candleStart)/Math.max(0.1,C.arrowStart-C.candleStart);
-    showIdx=Math.min(C.entryIdx,Math.floor(C.startIdx+p*(C.entryIdx-C.startIdx)));
-    document.getElementById('pf').style.width=(p*50).toFixed(1)+'%';
-    ph.textContent=showIdx>=C.entryIdx-1?'🟢 포착 진입 타점(ENTRY) 락온!':'📈 불리쉬 타점 실시간 차트 전개 중...';
-    ph.style.borderColor='#00e676';
-  } else if(isArrow){
-    const p=(t-C.arrowStart)/Math.max(0.1,C.arrowEnd-C.arrowStart);
-    document.getElementById('pf').style.width=(50+p*50).toFixed(1)+'%';
-    if(p<0.333){ph.textContent='🎯 1차 목표가 TP1 (+'+C.p1+'%)';ph.style.borderColor='#4cc9f0';}
-    else if(p<0.666){ph.textContent='🚀 2차 목표가 TP2 (+'+C.p2+'%)';ph.style.borderColor='#06d6a0';}
-    else{ph.textContent='🏆 최종 목표가 TP3 (+'+C.p3+'%)';ph.style.borderColor='#ffd166';}
-  } else {
-    document.getElementById('pf').style.width='100%';
-    ph.textContent = seg.tag==='REASON' ? '🔍 포착 진입 근거 공개! · __HANDLE__' : '🔔 팔로우 + 알림설정 · __HANDLE__';
-    ph.style.borderColor = seg.tag==='REASON' ? '#00ff9d' : '#00e5ff';
+  // 3D 점 회전 + 원근 투영
+  function project3D(x, y, z, yaw, pitch, roll, cx, cy, scale, fov) {
+    // Yaw (Y축 좌우 회전)
+    const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+    let x1 = x * cyaw + z * syaw;
+    let z1 = -x * syaw + z * cyaw;
+    let y1 = y;
+
+    // Pitch (X축 상하 회전)
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    let y2 = y1 * cp - z1 * sp;
+    let z2 = y1 * sp + z1 * cp;
+    let x2 = x1;
+
+    // Roll (Z축 미세 기울기)
+    const cr = Math.cos(roll), sr = Math.sin(roll);
+    let x3 = x2 * cr - y2 * sr;
+    let y3 = x2 * sr + y2 * cr;
+    let z3 = z2;
+
+    const persp = fov / (fov - z3 * 0.42);
+    return {
+      x: cx + x3 * scale * persp,
+      y: cy + y3 * scale * persp,
+      z: z3,
+      p: persp
+    };
   }
 
-  const disp=C.candles.slice(0,showIdx+1);
-  for(let i=showIdx+1;i<C.candles.length;i++)disp.push({time:C.candles[i].time});
-  for(const w of C.ws)disp.push(w);
-  cs.setData(disp);vs.setData(C.vols.slice(0,showIdx+1));m5.setData(C.ma5.slice(0,showIdx+1).filter(Boolean));m20.setData(C.ma20.slice(0,showIdx+1).filter(Boolean));
-  const lb=C.candles[showIdx],cl=lb.close>=lb.open?'up':'dn';
-  ['o','h','l','c'].forEach((k,idx)=>{const el=document.getElementById(k);el.textContent=fmtR([lb.open,lb.high,lb.low,lb.close][idx]);el.className=cl;});
-  document.getElementById('ts').textContent=C.tstrs[showIdx];
-  cs.setMarkers(showIdx>=C.entryIdx?[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}]:[]);
+  // 양쪽 콧구멍 볼류메트릭 콧김 (Volumetric Nostril Steam)
+  function drawNostrilSteam(ctx, leftPos, rightPos, t, scale, accentRgb, intensity) {
+    const boost = intensity || 1.0;
+    // 호흡 주기(약 2.4초마다 깊게 뿜어냄 + 상시 은은한 김)
+    const breathCycle = (t % 2.4) / 2.4;
+    const puffEnv = breathCycle < 0.65
+      ? Math.sin((breathCycle / 0.65) * Math.PI)
+      : 0.15;
 
-  let bMode='scan', bCol='transparent';
-  if(isThumb || t > C.arrowEnd){
-    drawArrows(3,1.0);
-    bMode = isLoop ? 'scan' : (seg.tag==='REASON' ? 'reason' : 'tp3');
-  } else if(isIntroHold || isCandle){
-    drawArrows(0,0);
-    bMode = (isCandle && showIdx>=C.entryIdx-2) ? 'lock' : 'scan';
-  } else {
-    const p=(t-C.arrowStart)/Math.max(0.1,C.arrowEnd-C.arrowStart);
-    if(p<0.333){drawArrows(1,p/0.333);bMode='arrow';bCol='#4cc9f0';}
-    else if(p<0.666){drawArrows(2,(p-0.333)/0.333);bMode='arrow';bCol='#06d6a0';}
-    else{drawArrows(3,(p-0.666)/0.334);bMode='tp3';bCol='#ffd166';}
-  }
-  cbox.style.borderColor=bCol;
+    const nostrils = [
+      { pos: leftPos, dirX: -1 },
+      { pos: rightPos, dirX: 1 }
+    ];
 
-  renderAIIntroOverlay(t);
-  updateBull(t, bMode);
-};
-requestAnimationFrame(()=>requestAnimationFrame(()=>{initGeo();window.__renderDemoFrame(0);window.__DEMO_READY=true;}));
-</script></body></html>"""
+    ctx.save();
+    for (let nIdx = 0; nIdx < nostrils.length; nIdx++) {
+      const origin = nostrils[nIdx].pos;
+      const dirX = nostrils[nIdx].dirX;
 
-    html_str = (
-        html_tpl
-        .replace("__LW_JS__", _lw_script_tags())
-        .replace("__AI_INTRO_CSS__", AI_INTRO_CSS)
-        .replace("__AI_INTRO_HTML__", intro_html)
-        .replace("__AI_INTRO_JS__", AI_INTRO_JS)
-        .replace("__SYM__", f"${base}USDT.P")
-        .replace("__TFLBL__", tf_lbl)
-        .replace("__HANDLE__", WATERMARK_HANDLE)
-        .replace("__T1S__", t1s).replace("__T2S__", t2s).replace("__T3S__", t3s)
-        .replace("__P1__", f"{p1:g}").replace("__P2__", f"{p2:g}").replace("__P3__", f"{p3:g}")
-        .replace("__WAVE_BARS__", wave_bars)
-        .replace("__BULL_SVG__", _build_cyber_bull_html(176, uid="bot"))
-        .replace("__FOOTER__", FOOTER_NFA)
-        .replace("__CFG_JSON__", json.dumps(cfg_obj, ensure_ascii=False))
-    )
+      for (let i = 0; i < 11; i++) {
+        const seed = nIdx * 37 + i * 13.7;
+        const life = ((t * 0.85 + hash01(seed) * 1.4) % 1.0);
+        const alphaBase = Math.sin(life * Math.PI) * (0.18 + 0.34 * puffEnv) * boost;
+        if (alphaBase <= 0.01) continue;
 
-    out_mp4 = os.path.join(tmpdir, "demo4_signal.mp4")
-    vb = _render_html_frames_to_mp4(html_str, total_frames, tmpdir, out_mp4, tts_tracks, sfx_tracks, total_sec, "d4sig")
-    return vb, total_sec, base
+        const spreadX = dirX * (0.14 + life * 0.62 + (hash01(seed + 3) - 0.5) * 0.22) * scale;
+        const driftY = (0.04 + life * 0.38 - Math.pow(life, 2) * 0.18 + (hash01(seed + 7) - 0.5) * 0.12) * scale;
+        const px = origin.x + spreadX;
+        const py = origin.y + driftY;
+        const radius = (0.055 + life * 0.21) * scale;
 
+        const grad = ctx.createRadialGradient(px, py, radius * 0.1, px, py, radius);
+        grad.addColorStop(0.0, `rgba(235, 255, 248, ${(alphaBase * 0.95).toFixed(3)})`);
+        grad.addColorStop(0.45, `rgba(${accentRgb}, ${(alphaBase * 0.42).toFixed(3)})`);
+        grad.addColorStop(1.0, `rgba(${accentRgb}, 0)`);
 
-# =============================================================================
-# 6. 시안 4-2: B.C.S 익절 리플레이 영상
-#   - 0~1s 썸네일 → 1~3s AI 엔진(2초) → 3~4s 블러 페이드 & 차트 즉시 시작 (PROFIT 단일 표기)
-#   - 자막 순서: ①오프닝 → ②"영상 끝에 진입 근거가 나오니 꼭 확인하세요" → ③수익마감 → ④후원 → ⑤팔로우 → ⑥포착근거(맨 마지막)
-# =============================================================================
-def build_demo4_profit_video(coin, sfx, tmpdir):
-    sym = str(coin.get("symbol", "SOLUSDT")).upper()
-    base = sym.replace("USDT", "")
-    entry_p = to_float(coin.get("entry_price"), 0.0)
-    created_at = int(to_float(coin.get("created_at"), time.time() - 14400))
-    closed_at = int(to_float(coin.get("tp3_at"), 0))
-    if closed_at <= created_at:
-        closed_at = min(int(time.time()), created_at + max(3600, int(to_float(coin.get("hold_minutes"), 180)) * 60))
-
-    df = api_mod.fetch_klines_window(sym, interval="15", start_ms=(created_at - 45 * 900) * 1000, end_ms=(closed_at + 1800) * 1000, max_bars=260)
-    if df is None or df.empty or len(df) < 25:
-        df = api_mod.fetch_klines(sym, "15", limit=120)
-    if df is None or df.empty or len(df) < 25:
-        sym, base = "SOLUSDT", "SOL"
-        df = api_mod.fetch_klines(sym, "15", limit=120)
-
-    df = df.drop_duplicates(subset=["timestamp"], keep="last").sort_values("timestamp", ascending=True).reset_index(drop=True)
-    df["ma5"] = df["close"].rolling(5, min_periods=2).mean()
-    df["ma20"] = df["close"].rolling(20, min_periods=5).mean()
-
-    ts_arr = df["timestamp"].astype("int64").values
-    em = np.where(ts_arr <= created_at * 1000)[0]
-    entry_idx = int(em[-1]) if len(em) > 0 else max(15, len(df) // 3)
-    if entry_idx >= len(df) - 8:
-        entry_idx = max(12, len(df) // 3)
-    df_win = df.iloc[max(0, entry_idx - 35) :].reset_index(drop=True)
-    entry_idx = min(len(df_win) - 8, 35)
-    exit_idx = len(df_win) - 1
-
-    if entry_p <= 0 or not (0.5 <= to_float(df_win["close"].iloc[entry_idx]) / entry_p <= 2.0):
-        entry_p = to_float(df_win["close"].iloc[entry_idx])
-    peak_h = max(to_float(df_win.iloc[entry_idx:]["high"].max(), entry_p * 1.1), entry_p * 1.03)
-    peak_gain = max(8.0, (peak_h - entry_p) / entry_p * 100.0)
-
-    tp1_p = entry_p * (1.0 + (peak_gain * 0.35) / 100.0)
-    tp2_p = entry_p * (1.0 + (peak_gain * 0.65) / 100.0)
-    tp3_p = entry_p * (1.0 + (peak_gain * 0.92) / 100.0)
-    sl_pct = int(round(to_float(coin.get("sl_pct"), 6)))
-    sl_p = entry_p * (1.0 - sl_pct / 100.0)
-    exit_p = max(tp1_p, to_float(df_win["close"].iloc[exit_idx], tp2_p))
-    real_pct = round(max(to_float(coin.get("realized_weighted_pct"), 0.0), (exit_p - entry_p) / entry_p * 100.0), 2)
-    if real_pct <= 0:
-        real_pct = round(peak_gain * 0.78, 2)
-
-    step_sec = 900
-    candles, vols, ma5, ma20, tstrs = [], [], [], [], []
-    last_t = -1
-    for _, row in df_win.iterrows():
-        tms = to_float(row["timestamp"])
-        ts = int(tms // 1000) + 9 * 3600
-        if ts <= last_t:
-            ts = last_t + step_sec
-        last_t = ts
-        o, h, l, c, v = to_float(row["open"]), to_float(row["high"]), to_float(row["low"]), to_float(row["close"]), to_float(row["volume"])
-        candles.append({"time": ts, "open": o, "high": h, "low": l, "close": c})
-        vols.append({"time": ts, "value": v, "color": "rgba(38,166,154,0.38)" if c >= o else "rgba(239,83,80,0.38)"})
-        ma5.append({"time": ts, "value": to_float(row["ma5"])} if pd.notna(row["ma5"]) else None)
-        ma20.append({"time": ts, "value": to_float(row["ma20"])} if pd.notna(row["ma20"]) else None)
-        tstrs.append(datetime.fromtimestamp(tms / 1000.0, tz=KST).strftime("%Y-%m-%d %H:%M KST"))
-
-    ws = [{"time": candles[-1]["time"] + i * step_sec} for i in range(1, 10)]
-    y_min = min(to_float(df_win["low"].min(), sl_p), sl_p) * 0.97
-    y_max = max(peak_h, tp3_p) * 1.08
-
-    hit1_i = hit2_i = hit3_i = None
-    for idx_i in range(entry_idx, exit_idx + 1):
-        b = candles[idx_i]
-        if hit1_i is None and b["high"] >= tp1_p:
-            hit1_i = idx_i
-        if hit2_i is None and b["high"] >= tp2_p:
-            hit2_i = idx_i
-        if hit3_i is None and b["high"] >= tp3_p:
-            hit3_i = idx_i
-
-    hook_ko, hook_jp, _ = build_x_hook_triplet(coin)
-    hook_ko = str(coin.get("x_hook_ko") or "").strip() or hook_ko
-    hook_jp = str(coin.get("x_hook_jp") or "").strip() or hook_jp
-    e_str = fmt_price(entry_p)
-    dt_cap = datetime.fromtimestamp(created_at, tz=KST)
-    date_ko, date_jp = f"{dt_cap.month}월 {dt_cap.day}일", f"{dt_cap.month}月{dt_cap.day}日"
-    ai_nodes = build_coin_real_agent_nodes(coin, is_profit=True, tp3_pct=peak_gain, sl_pct=sl_pct, real_pct=real_pct)
-
-    # 6단계 자막·음성 구성 (오프닝 -> 진입근거 예고 훅 -> 수익마감 -> 후원 -> 팔로우 -> 맨 마지막 진입근거 공개)
-    specs = [
-        {
-            "step": "1 / 6", "tag": "INTRO",
-            "l1": f"안녕하세요, {BRAND_NAME}입니다 👋",
-            "l2": f"X · {WATERMARK_HANDLE} 불리쉬 코인 검색기 브리핑",
-            "jp": f"こんにちは、{BRAND_NAME}です！仮想通貨スキャナーブリーフィング",
-            "tts": "こんにちは、ビーシーエスです。",
-        },
-        {
-            "step": "2 / 6", "tag": "HOOK",
-            "l1": "영상 끝에 진입 근거가 나오니 꼭 확인하세요 👀",
-            "l2": f"${base} 실전 익절 리플레이 차트 전개 중!",
-            "jp": "動画の最後にエントリー根拠が出ますので、必ずご確認ください！",
-            "tts": "動画の最後にエントリー根拠が出ますので、ぜひ最後までご確認ください。",
-        },
-        {
-            "step": "3 / 6", "tag": "PROFIT",
-            "l1": f"진입가 {e_str} 달러 · 최종 수익 +{real_pct:.2f}%",
-            "l2": "마감되었습니다 ❤️",
-            "jp": f"エントリー ${e_str} · 最終収益率 +{real_pct:.2f}% で決済 ❤️",
-            "tts": f"エントリー価格、{e_str.replace(',', '')}ドル。最終収益率、プラス{real_pct:.1f}パーセントで決済されました。",
-        },
-        {
-            "step": "4 / 6", "tag": "SUPPORT",
-            "l1": "수익실현의 도움이 되셨다면, 프로필 링크(Rumble)에서",
-            "l2": "서버비·커피 한 잔 후원해주시면 큰 힘이 됩니다 ☕",
-            "jp": "利益確定のお役に立てましたら、プロフィールのRumbleリンクからご支援いただけると励みになります ☕",
-            "tts": "利益確定のお役に立てましたら、プロフィールのランブルリンクから、サーバー代やコーヒー一杯のご支援をいただけると、大きな励みになります。",
-        },
-        {
-            "step": "5 / 6", "tag": "FOLLOW",
-            "l1": "팔로우 + 알림설정 부탁드립니다! 🔔",
-            "l2": f"X · {WATERMARK_HANDLE} 실시간 상승 코인 알림",
-            "jp": f"フォロー＋通知設定よろしくお願いします！ · {WATERMARK_HANDLE}",
-            "tts": "フォローと通知設定、よろしくお願いします！",
-        },
-        {
-            "step": "6 / 6", "tag": "REASON",
-            "l1": f'{date_ko}, "{hook_ko}" 근거로',
-            "l2": f"${base} 종목이 검색기에 포착되었습니다 🎯",
-            "jp": f"【エントリー根拠】{date_jp}、「{hook_jp}」で{base}を捕捉",
-            "tts": f"{date_jp}、「{hook_jp}」の根拠で、{base}がスキャナーに捕捉されました。",
-        },
-    ]
-
-    durs, tts_tracks, seg_meta = [], [], []
-    for i, sp in enumerate(specs):
-        mp3 = os.path.join(tmpdir, f"d4_prof_tts_{i}.mp3")
-        ok = synth_jp_tts(sp["tts"], mp3)
-        durs.append((mp3 if ok else "", _probe_dur(mp3, 3.4) if ok else 3.4))
-
-    # 타임라인: 0~1s 썸네일 | 1~3s AI 엔진(2초) | 3~4s 블러 전환 & 차트 즉시 시작 (3.0s~19.0s)
-    play_start = 3.0
-    s0 = 0.35
-    e0 = s0 + durs[0][1]
-
-    s1 = max(e0 + 0.35, 3.05)
-    e1 = s1 + durs[1][1]
-
-    s2 = max(e1 + 1.20, 12.20)
-    e2 = s2 + durs[2][1]
-
-    play_end = max(17.50, e2 + 0.80)
-
-    s3 = max(e2 + 0.60, play_end - 0.50)
-    e3 = s3 + durs[3][1]
-
-    s4 = e3 + 0.55
-    e4 = s4 + durs[4][1]
-
-    s5 = e4 + 0.55
-    e5 = s5 + durs[5][1]
-
-    total_sec = min(MAX_VIDEO_SEC, max(30.0, e5 + 1.00))
-    starts = [s0, s1, s2, s3, s4, s5]
-    for i, sp in enumerate(specs):
-        mp3, dur = durs[i]
-        if mp3:
-            tts_tracks.append((mp3, starts[i], 1.22))
-        seg_meta.append({
-            "step": sp["step"], "tag": sp["tag"],
-            "l1": sp["l1"], "l2": sp["l2"], "jp": sp["jp"],
-            "a0": round(starts[i], 3), "a1": round(starts[i] + dur, 3),
-            "s0": round(0.0 if i == 0 else starts[i] - 0.12, 3),
-            "s1": round(total_sec if i == len(specs) - 1 else starts[i + 1] - 0.12, 3),
-        })
-
-    def _bar_to_sec(bi):
-        if bi is None:
-            return None
-        return play_start + ((bi - entry_idx) / max(1, exit_idx - entry_idx)) * (play_end - play_start)
-
-    sfx_tracks = [
-        (sfx["whoosh"], 1.00, 0.28),
-        (sfx["tick"], 1.45, 0.22),
-        (sfx["tick"], 2.05, 0.20),
-        (sfx["lock"], 2.45, 0.30),
-        (sfx["lock"], s5, 0.24),
-    ]
-    for k, bi, vol in (("tp1", hit1_i, 0.30), ("tp2", hit2_i, 0.32), ("tp3", hit3_i, 0.38)):
-        ts_ev = _bar_to_sec(bi)
-        if ts_ev is not None:
-            sfx_tracks.append((sfx[k], ts_ev, vol))
-
-    total_frames = int(round(total_sec * IN_FPS))
-    decimals = 6 if entry_p < 0.01 else (5 if entry_p < 1 else (4 if entry_p < 10 else (3 if entry_p < 1000 else 2)))
-
-    cfg_obj = {
-        "candles": candles, "vols": vols, "ma5": ma5, "ma20": ma20, "ws": ws, "tstrs": tstrs,
-        "entryIdx": entry_idx, "exitIdx": exit_idx, "entryP": entry_p, "exitP": exit_p,
-        "tp1P": tp1_p, "tp2P": tp2_p, "tp3P": tp3_p, "slP": sl_p, "realPct": real_pct,
-        "hit1T": _bar_to_sec(hit1_i) or 6.5, "hit2T": _bar_to_sec(hit2_i) or 10.5, "hit3T": _bar_to_sec(hit3_i) or 14.5,
-        "yMin": y_min, "yMax": y_max, "decimals": decimals,
-        "inFps": IN_FPS, "totalFrames": total_frames, "playStart": play_start, "playEnd": play_end,
-        "segs": seg_meta,
-        "aiNodes": ai_nodes,
-    }
-    wave_bars = "".join('<div class="wbar"></div>' for _ in range(14))
-    intro_html = _build_ai_intro_html(
-        f"${base}USDT.P",
-        f"PROFIT CLOSED · +{real_pct:.2f}%",
-        is_profit=True,
-        footer_stat=f"⚡ ENTRY ${e_str} → PEAK +{peak_gain:.1f}% → FINAL +{real_pct:.2f}% · CAPTURE TELEMETRY",
-    )
-
-    html_tpl = """<!DOCTYPE html><html><head><meta charset="utf-8">__LW_JS__
-<style>
-*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
-body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP',sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}
-.wrap{width:960px;height:1280px;display:flex;flex-direction:column;background:#0b101d}
-.top{height:112px;background:#141b2c;border-bottom:1px solid #24304a;padding:10px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.row{display:flex;align-items:center;justify-content:space-between}
-.sym{font-size:26px;font-weight:900;color:#fff}
-.badge{background:#233150;color:#e2e8f0;font-size:13px;font-weight:800;padding:4px 10px;border-radius:5px;margin-left:8px}
-.demo-pill{background:linear-gradient(90deg,#059669,#00e676);color:#06121b;font-size:13px;font-weight:900;padding:5px 13px;border-radius:6px}
-.handle-pill{background:rgba(255,255,255,0.08);border:1px solid #3d4862;color:#f0f6ff;font-size:13px;font-weight:800;padding:5px 11px;border-radius:6px;margin-left:8px}
-.ohlc{display:flex;gap:12px;font-size:14px;font-weight:700;color:#94a3b8}
-.up{color:#26a69a}.dn{color:#ef5350}
-#chart-box{position:relative;width:960px;height:836px;overflow:hidden;border:4px solid transparent}
-#fx-canvas{position:absolute;inset:0;width:960px;height:836px;pointer-events:none;z-index:28}
-.hud{position:absolute;top:36px;left:50%;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
-.pnl{background:rgba(10,16,28,0.92);border:2.5px solid #26a69a;border-radius:14px;padding:10px 30px;text-align:center;min-width:230px;box-shadow:0 10px 28px rgba(0,0,0,0.55)}
-.pnl-l{font-size:13px;font-weight:900;color:#94a3b8;letter-spacing:2px;display:block}
-.pnl-v{font-size:44px;font-weight:900;color:#00e676;line-height:1.1;margin-top:2px;display:block}
-.st-pill{background:rgba(41,98,255,0.28);border:1.5px solid #4cc9f0;color:#eef6ff;font-size:15px;font-weight:900;padding:7px 16px;border-radius:999px;display:none;white-space:nowrap}
-.bottom{height:300px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:12px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.b-head{display:flex;align-items:center;justify-content:space-between}
-.b-head-l{display:flex;align-items:center;gap:8px}
-.b-tag{background:#2563eb;color:#fff;font-size:13px;font-weight:800;padding:4px 13px;border-radius:999px}
-.b-step{background:rgba(255,255,255,0.08);border:1px solid #3a4664;color:#cbd5e1;font-size:12.5px;font-weight:800;padding:3px 10px;border-radius:999px}
-.wave-wrap{display:flex;align-items:center;gap:4px;height:26px;padding:4px 12px;background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.38);border-radius:999px}
-.wbar{width:4px;height:6px;border-radius:3px;background:linear-gradient(180deg,#00e5ff,#00e676)}
-.b-main{display:flex;align-items:center;gap:14px;flex:1}
-.bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:186px;flex-shrink:0}
-.bot-tag{margin-top:-2px;font-size:12px;font-weight:900;color:#00e5ff;background:rgba(0,229,255,0.12);border:1.2px solid rgba(0,229,255,0.55);padding:3px 12px;border-radius:999px;letter-spacing:0.6px}
-.sub-box{flex:1;margin-left:6px;background:rgba(20,28,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:16px;padding:16px 18px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:8px;min-height:208px}
-.sl1{font-size:22.5px;font-weight:900;color:#fff;line-height:1.34;word-break:keep-all}
-.sl2{font-size:21px;font-weight:900;color:#ffd166;line-height:1.30;word-break:keep-all}
-.sjp{font-size:14.8px;font-weight:700;color:#93c5fd;border-top:1px solid rgba(255,255,255,0.1);padding-top:7px;word-break:keep-all}
-.foot{height:32px;background:#070a12;border-top:1px solid #1c2436;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}
-.prog{width:150px;height:5px;background:#1e2638;border-radius:3px;overflow:hidden}.pf{height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#00e676)}
-__AI_INTRO_CSS__
-</style></head><body><div class="wrap">
-  <div class="top">
-    <div class="row"><div><span class="sym">__SYM__</span><span class="badge">15m · PROFIT REPLAY</span></div><div><span class="demo-pill">B.C.S · PROFIT</span><span class="handle-pill">__HANDLE__</span></div></div>
-    <div class="row"><div class="ohlc"><span>O <span id="o" class="up">-</span></span><span>H <span id="h" class="up">-</span></span><span>L <span id="l" class="up">-</span></span><span>C <span id="c" class="up">-</span></span></div><span id="ts" style="font-size:13px;font-weight:700;color:#94a3b8">-</span></div>
-  </div>
-  <div id="chart-box">
-    <div class="hud"><div class="pnl" id="pnl-box"><span class="pnl-l">PROFIT</span><span class="pnl-v" id="pnl-v">+0.0%</span></div><div class="st-pill" id="st-pill"></div></div>
-    <canvas id="fx-canvas" width="960" height="836"></canvas>
-    __AI_INTRO_HTML__
-  </div>
-  <div class="bottom">
-    <div class="b-head">
-      <div class="b-head-l"><span class="b-tag">🎙️ B.C.S 익절 리플레이 · KR / JP</span><span class="b-step" id="b-step">1 / 6</span></div>
-      <div class="wave-wrap">__WAVE_BARS__</div>
-    </div>
-    <div class="b-main">
-      __BULL_SVG__
-      <div class="sub-box" id="sub-box"><div class="sl1" id="sl1"></div><div class="sl2" id="sl2"></div><div class="sjp" id="sjp"></div></div>
-    </div>
-  </div>
-  <div class="foot"><span>__FOOTER__</span><div class="prog"><div class="pf" id="pf"></div></div></div>
-</div>
-<script>
-const C=__CFG_JSON__;
-function fmtP(v){if(!v||v<=0)return'0.0000';return v>=1000?v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):v.toFixed(C.decimals);}
-const HEART='<svg style="display:inline-block;width:0.95em;height:0.95em;vertical-align:-0.12em;margin-left:4px" viewBox="0 0 24 24" fill="#ff3b5c"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
-const COFFEE='<svg style="display:inline-block;width:1.0em;height:1.0em;vertical-align:-0.14em;margin-left:5px" viewBox="0 0 24 24" fill="none"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z" fill="#d97706" stroke="#fde68a" stroke-width="1.6"/><path d="M16 10h2.2a2.3 2.3 0 0 1 0 4.6H16" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/><path d="M8 6.2c0-1 .8-1.4.8-2.2M11.5 6.2c0-1 .8-1.4.8-2.2" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/><path d="M3 21h14" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/></svg>';
-function setIcons(el,s){
-  const str=String(s||'');
-  if(str.indexOf('❤️')===-1 && str.indexOf('☕')===-1){el.textContent=str;return;}
-  const esc=str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  el.innerHTML=esc.split('❤️').join(HEART).split('☕').join(COFFEE);
-}
-
-const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{width:952,height:828,layout:{background:{type:'solid',color:'#0b101d'},textColor:'#d1d4dc',fontSize:12},grid:{vertLines:{color:'#162033'},horzLines:{color:'#162033'}},watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:true},timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},localization:{priceFormatter:fmtP}});
-chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false}).setData([{time:C.candles[0].time,value:C.yMin},{time:C.ws[C.ws.length-1].time,value:C.yMax}]);
-const cs=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtP}});
-const m5=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
-const m20=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false});
-const vs=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'v',priceLineVisible:false,lastValueVisible:false});
-chart.priceScale('v').applyOptions({scaleMargins:{top:0.9,bottom:0}});
-[{p:C.tp3P,c:'#ffd166',t:'TP3'},{p:C.tp2P,c:'#06d6a0',t:'TP2'},{p:C.tp1P,c:'#4cc9f0',t:'TP1'},{p:C.slP,c:'#ef476f',t:'SL'}].forEach(x=>cs.createPriceLine({price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}));
-cs.setData(C.candles.concat(C.ws));chart.timeScale().fitContent();
-
-const parts=[];
-for(let i=0;i<70;i++){
-  const ang=(i/70)*Math.PI*2 + (i%7)*0.11;
-  const spd=90 + (i*37 % 210);
-  const cols=['#00e5ff','#00e676','#ffd166','#38bdf8','#ffffff','#06d6a0'];
-  parts.push({ang,spd,sz:3+(i%5),col:cols[i%cols.length],spin:(i%2?1:-1)*(2+i%4)});
-}
-const fx=document.getElementById('fx-canvas').getContext('2d');
-const cbox=document.getElementById('chart-box');
-
-function drawFX(t, showIdx, hit1, hit2, hit3){
-  fx.clearRect(0,0,960,836);
-  const cx=chart.timeScale().timeToCoordinate(C.candles[showIdx].time)||620;
-  const cy=cs.priceToCoordinate(C.candles[showIdx].high)||240;
-
-  let borderCol='transparent', glowCss='none';
-  const pulse=(hitT, col, radMax)=>{
-    const dt=t-hitT;
-    if(dt>=0 && dt<=0.85){
-      const p=dt/0.85;
-      fx.save();fx.globalAlpha=(1-p)*0.85;fx.beginPath();fx.arc(cx,cy,18+p*radMax,0,Math.PI*2);fx.strokeStyle=col;fx.lineWidth=4*(1-p)+1;fx.stroke();fx.restore();
-      return true;
-    }
-    return false;
-  };
-  if(t >= C.playStart){
-    if(pulse(C.hit1T,'#4cc9f0',110)){borderCol='#4cc9f0';glowCss='inset 0 0 38px rgba(76,201,240,0.45)';}
-    if(pulse(C.hit2T,'#06d6a0',135)){borderCol='#06d6a0';glowCss='inset 0 0 44px rgba(6,214,160,0.50)';}
-    if(hit3){
-      borderCol='#00e676';glowCss='inset 0 0 50px rgba(0,230,118,0.42)';
-      pulse(C.hit3T,'#00e676',180);
-      const dt3=t-C.hit3T;
-      if(dt3>=0 && dt3<=2.6){
-        const bx=480, by=220;
-        parts.forEach(pt=>{
-          const px=bx+Math.cos(pt.ang)*pt.spd*dt3, py=by+Math.sin(pt.ang)*pt.spd*dt3+115*dt3*dt3;
-          fx.save();fx.globalAlpha=Math.max(0,1-dt3/2.6);fx.translate(px,py);fx.rotate(dt3*pt.spin);
-          fx.fillStyle=pt.col;fx.fillRect(-pt.sz,-pt.sz*0.6,pt.sz*2,pt.sz*1.2);fx.restore();
-        });
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
-  }
-  cbox.style.borderColor=borderCol;cbox.style.boxShadow=glowCss;
-}
-
-function updateBull(t, hit1, hit2, hit3, isLoop, segTag){
-  const fl=document.getElementById('bot-float');
-  if(fl) fl.setAttribute('transform','translate(0,'+(Math.sin(t*5.4)*4.4).toFixed(1)+')');
-  let col='#00e5ff', txt='SCANNING';
-  if(isLoop){col='#00e5ff';txt='READY';}
-  else if(segTag==='REASON'){col='#00ff9d';txt='SIGNAL KEY';}
-  else if(hit3){col='#ffd166';txt='TP3 HIT!';}
-  else if(hit2){col='#00e676';txt='TP2 SHIELD';}
-  else if(hit1){col='#4cc9f0';txt='TP1 HIT';}
-  document.querySelectorAll('.bot-acc-s').forEach(el=>el.setAttribute('stroke',col));
-  document.querySelectorAll('.bot-acc-f').forEach(el=>el.setAttribute('fill',col));
-  document.getElementById('bot-eye-l').setAttribute('fill',col);
-  document.getElementById('bot-eye-r').setAttribute('fill',col);
-  document.getElementById('bot-horn-c1').setAttribute('stop-color',col);
-  document.getElementById('bot-aura-c0').setAttribute('stop-color',col);
-  document.getElementById('bot-aura-c1').setAttribute('stop-color',col);
-  document.getElementById('bot-shadow-fx').setAttribute('flood-color',col);
-  const tag=document.getElementById('bot-mode-tag');
-  tag.textContent=txt;tag.style.color=col;tag.style.borderColor=col;
-  const spk=C.segs.some(s=>t>=s.a0 && t<=s.a1);
-  document.querySelectorAll('.wbar').forEach((bar,i)=>{
-    bar.style.height=(spk?(6+Math.abs(Math.sin(t*14+i*0.9))*15):(4+Math.abs(Math.sin(t*2.5+i))*3)).toFixed(1)+'px';
-    bar.style.opacity=spk?'1':'0.35';
-  });
-}
-
-__AI_INTRO_JS__
-
-window.__renderDemoFrame=function(fi){
-  const t=fi/C.inFps, totalSec=C.totalFrames/C.inFps;
-  const isThumb=(t<1.0), isIntroHold=(t>=1.0 && t<C.playStart), isPlay=(t>=C.playStart&&t<=C.playEnd), isLoop=(t>totalSec-0.65);
-
-  let seg=C.segs[C.segs.length-1];
-  for(const s of C.segs){if(t>=s.s0&&t<s.s1){seg=s;break;}}
-  document.getElementById('b-step').textContent=seg.step;
-  const sl1=document.getElementById('sl1'), sl2=document.getElementById('sl2'), sjp=document.getElementById('sjp'), sbox=document.getElementById('sub-box');
-  setIcons(sl1,seg.l1);setIcons(sl2,seg.l2);setIcons(sjp,seg.jp);
-  if(seg.tag==='SUPPORT'){
-    sl1.style.fontSize='19.5px';sl2.style.fontSize='19px';sjp.style.fontSize='13.5px';sl2.style.color='#fde68a';
-    sbox.style.borderColor='rgba(253,230,138,0.62)';
-  } else if(seg.tag==='REASON'){
-    sl1.style.fontSize='20px';sl2.style.fontSize='19.5px';sjp.style.fontSize='14px';sl2.style.color='#00ff9d';
-    sbox.style.borderColor='rgba(0,255,157,0.72)';
-  } else if(seg.tag==='HOOK'){
-    sl1.style.fontSize='22px';sl2.style.fontSize='20px';sjp.style.fontSize='14.8px';sl2.style.color='#38bdf8';
-    sbox.style.borderColor='rgba(56,189,248,0.68)';
-  } else {
-    sl1.style.fontSize='22.5px';sl2.style.fontSize='21px';sjp.style.fontSize='14.8px';
-    sl2.style.color=seg.tag==='PROFIT'?'#00e676':'#ffd166';
-    sbox.style.borderColor='rgba(76,201,240,0.48)';
+    ctx.restore();
   }
 
-  let showIdx=C.entryIdx;
-  if(isThumb||t>C.playEnd){showIdx=C.exitIdx;document.getElementById('pf').style.width=isThumb?'0%':'100%';}
-  else if(isIntroHold){showIdx=C.entryIdx;document.getElementById('pf').style.width='0%';}
-  else if(isPlay){const p=(t-C.playStart)/Math.max(0.1,C.playEnd-C.playStart);showIdx=Math.min(C.exitIdx,Math.floor(C.entryIdx+p*(C.exitIdx-C.entryIdx)));document.getElementById('pf').style.width=(p*100).toFixed(1)+'%';}
+  /**
+   * 3D 얼굴 단독(Face-Only) 그록 봇 감성 불리쉬 사이버 황소 렌더러
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} cx 중심 X
+   * @param {number} cy 중심 Y
+   * @param {number} radius 기준 반경
+   * @param {number} t 현재 시각(초)
+   * @param {object} opts { theme: 'bull'|'profit'|'desk', speaking: boolean, steamBoost: number, showHalo: boolean }
+   */
+  function drawBull3DFace(ctx, cx, cy, radius, t, opts) {
+    opts = opts || {};
+    const theme = opts.theme || 'bull';
+    const speaking = !!opts.speaking;
+    const steamBoost = opts.steamBoost !== undefined ? opts.steamBoost : 1.0;
+    const showHalo = opts.showHalo !== false;
 
-  const disp=C.candles.slice(0,showIdx+1);
-  for(let i=showIdx+1;i<C.candles.length;i++)disp.push({time:C.candles[i].time});
-  for(const w of C.ws)disp.push(w);
-  cs.setData(disp);vs.setData(C.vols.slice(0,showIdx+1));m5.setData(C.ma5.slice(0,showIdx+1).filter(Boolean));m20.setData(C.ma20.slice(0,showIdx+1).filter(Boolean));
-  const lb=C.candles[showIdx],cl=lb.close>=lb.open?'up':'dn';
-  ['o','h','l','c'].forEach((k,idx)=>{const el=document.getElementById(k);el.textContent=fmtP([lb.open,lb.high,lb.low,lb.close][idx]);el.className=cl;});
-  document.getElementById('ts').textContent=C.tstrs[showIdx];
+    const accentHex = theme === 'profit' ? '#00ff9d' : (theme === 'desk' ? '#18f2b2' : '#00f5a0');
+    const accentRgb = theme === 'profit' ? '0, 255, 157' : '0, 245, 160';
+    const cyanHex = '#00e5ff';
 
-  const mk=[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}];
-  if(isThumb||t>C.playEnd) mk.push({time:C.candles[C.exitIdx].time,position:'aboveBar',color:'#ffd166',shape:'arrowDown',text:'EXIT',size:2});
-  cs.setMarkers(mk);
+    // 그록 봇 감성 자연스러운 AI 두부 움직임 (좌우 Yaw, 상하 Pitch, 미세 Roll)
+    const yaw = Math.sin(t * 1.15) * 0.34 + Math.sin(t * 0.47) * 0.11;
+    const pitch = Math.sin(t * 1.65 + 0.6) * 0.17 + (speaking ? Math.sin(t * 7.5) * 0.045 : 0);
+    const roll = Math.sin(t * 0.85 + 1.2) * 0.06;
+    const floatY = Math.sin(t * 2.1) * radius * 0.045;
+    const cyAnim = cy + floatY;
+    const fov = 3.2;
 
-  let h1=false,h2=false,h3=false;
-  for(let i=C.entryIdx;i<=showIdx;i++){
-    if(C.candles[i].high>=C.tp1P)h1=true;
-    if(C.candles[i].high>=C.tp2P)h2=true;
-    if(C.candles[i].high>=C.tp3P)h3=true;
-  }
-  const lp=(isThumb||t>C.playEnd)?C.realPct:(isIntroHold?0.0:((lb.close-C.entryP)/C.entryP*100));
-  const pv=document.getElementById('pnl-v'), pb=document.getElementById('pnl-box'), st=document.getElementById('st-pill');
-  pv.textContent=(lp>=0?'+':'')+lp.toFixed(1)+'%';
-  if(h3){
-    pv.style.color='#00e676';pb.style.borderColor='#00e676';pb.style.boxShadow='0 0 32px rgba(0,230,118,0.50)';
-    st.style.display='block';st.style.borderColor='#00e676';st.textContent='🚀 TP3 돌파 · 트레일링 가동!';
-  } else if(h2){
-    pv.style.color='#00e676';pb.style.borderColor='#06d6a0';pb.style.boxShadow='0 0 24px rgba(6,214,160,0.40)';
-    st.style.display='block';st.style.borderColor='#06d6a0';st.textContent='🛡️ TP2 안착 · 방어선 TP1 고정';
-  } else if(h1){
-    pv.style.color='#4cc9f0';pb.style.borderColor='#4cc9f0';pb.style.boxShadow='0 0 20px rgba(76,201,240,0.35)';
-    st.style.display='block';st.style.borderColor='#4cc9f0';st.textContent='✅ TP1 돌파 · 100% 홀딩';
-  } else {
-    pv.style.color=lp>=0?'#00e676':'#ef5350';pb.style.borderColor=lp>=0?'#26a69a':'#ef5350';pb.style.boxShadow='0 10px 28px rgba(0,0,0,0.55)';
-    st.style.display='none';
-  }
-  drawFX(t, showIdx, h1, h2, h3);
-  renderAIIntroOverlay(t);
-  updateBull(t, h1, h2, h3, isLoop, seg.tag);
-};
-requestAnimationFrame(()=>requestAnimationFrame(()=>{window.__renderDemoFrame(0);window.__DEMO_READY=true;}));
-</script></body></html>"""
+    const P = (x, y, z) => project3D(x, y, z, yaw, pitch, roll, cx, cyAnim, radius, fov);
 
-    html_str = (
-        html_tpl
-        .replace("__LW_JS__", _lw_script_tags())
-        .replace("__AI_INTRO_CSS__", AI_INTRO_CSS)
-        .replace("__AI_INTRO_HTML__", intro_html)
-        .replace("__AI_INTRO_JS__", AI_INTRO_JS)
-        .replace("__SYM__", f"${base}USDT.P")
-        .replace("__HANDLE__", WATERMARK_HANDLE)
-        .replace("__WAVE_BARS__", wave_bars)
-        .replace("__BULL_SVG__", _build_cyber_bull_html(176, uid="bot"))
-        .replace("__FOOTER__", FOOTER_NFA)
-        .replace("__CFG_JSON__", json.dumps(cfg_obj, ensure_ascii=False))
-    )
+    // 회전 각도에 따른 동적 광원 반사 계수
+    const lightShift = Math.max(-1, Math.min(1, yaw * 1.8));
 
-    out_mp4 = os.path.join(tmpdir, "demo4_profit.mp4")
-    vb = _render_html_frames_to_mp4(html_str, total_frames, tmpdir, out_mp4, tts_tracks, sfx_tracks, total_sec, "d4prof")
-    return vb, total_sec, base
+    ctx.save();
 
+    // 0. 외곽 홀로그램 AI 코어 링 (그록 봇 감성 포커스 링)
+    if (showHalo) {
+      const haloGrad = ctx.createRadialGradient(cx, cyAnim, radius * 0.25, cx, cyAnim, radius * 1.18);
+      haloGrad.addColorStop(0, `rgba(${accentRgb}, 0.20)`);
+      haloGrad.addColorStop(0.58, 'rgba(0, 229, 255, 0.08)');
+      haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cyAnim, radius * 1.18, 0, Math.PI * 2);
+      ctx.fill();
 
-# =============================================================================
-# 7. 시안 5: B.C.S AI 트레이딩 데스크 (주간 결산용 킵 보존 · @BCS_scanner 반영)
-# =============================================================================
-def build_demo5_ai_trading_desk(summary, sfx, tmpdir):
-    wr = summary["win_rate"]
-    cum = summary["cum_pct"]
-    wk = summary["week_num"]
-    top3 = summary["top3"]
-    hero_sym = top3[0]["symbol"]
-    hero_base = top3[0]["base"]
+      // 회전 세그먼트 링
+      ctx.save();
+      ctx.translate(cx, cyAnim);
+      ctx.rotate(t * 0.55);
+      ctx.strokeStyle = `rgba(${accentRgb}, 0.42)`;
+      ctx.lineWidth = Math.max(1.8, radius * 0.022);
+      ctx.setLineDash([radius * 0.35, radius * 0.18, radius * 0.12, radius * 0.18]);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 1.03, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
 
-    df_c = api_mod.fetch_klines(hero_sym, "60", limit=60)
-    if df_c is None or df_c.empty or len(df_c) < 20:
-        df_c = api_mod.fetch_klines("SOLUSDT", "60", limit=60)
-    mini_candles = []
-    if df_c is not None and not df_c.empty and len(df_c) >= 15:
-        sub_df = df_c.iloc[-42:].reset_index(drop=True)
-        for _, r in sub_df.iterrows():
-            mini_candles.append([
-                round(to_float(r["open"]), 6), round(to_float(r["high"]), 6),
-                round(to_float(r["low"]), 6), round(to_float(r["close"]), 6),
-                round(to_float(r["volume"]), 2),
-            ])
-    else:
-        p0 = 1.0
-        for i in range(42):
-            chg = (0.012 if i > 18 else 0.002) + math.sin(i * 0.7) * 0.015
-            p1 = max(0.5, p0 * (1.0 + chg))
-            mini_candles.append([round(p0, 4), round(max(p0, p1) * 1.008, 4), round(min(p0, p1) * 0.992, 4), round(p1, 4), round(100 + (i * 19) % 240, 1)])
-            p0 = p1
-
-    specs = [
-        {"l1": f"{BRAND_NAME} AI 에이전트, 312개 선물 종목 실시간 연산 중!", "l2": f"고래 수급·OI·다중 프레임 필터링 → 승률 {wr:.1f}%", "jp": f"{BRAND_NAME} AIエージェントが312銘柄をリアルタイム解析・勝率 {wr:.1f}%", "tts": f"こんにちは、ビーシーエスです。ビーシーエスAIエージェントが、312銘柄をリアルタイム解析し、勝率{wr:.0f}パーセントを記録しています。"},
-        {"l1": f"AI 최우선 락온 1위 ${top3[0]['base']} (+{top3[0]['pct']:.1f}%)", "l2": f"2위 ${top3[1]['base']} (+{top3[1]['pct']:.1f}%) · 주간 누적 +{cum:.1f}%", "jp": f"AIロックオン1位 {top3[0]['base']} (+{top3[0]['pct']:.1f}%) ・ 週間累計 +{cum:.1f}%", "tts": f"AIロックオン第1位は{top3[0]['base']}、プラス{top3[0]['pct']:.0f}パーセント。週間累計プラス{cum:.0f}パーセントを達成しました。"},
-        {"l1": "실시간 AI 포착 시그널을 바로 받아보세요! 🔔", "l2": f"팔로우 + 알림설정 · {WATERMARK_HANDLE}", "jp": f"リアルタイムAIシグナルをフォロー＆通知オンで！ · {WATERMARK_HANDLE}", "tts": "リアルタイムAIシグナルをお見逃しなく。フォローと通知設定、よろしくお願いします。"},
-    ]
-
-    durs, tts_tracks, seg_meta = [], [], []
-    for i, sp in enumerate(specs):
-        mp3 = os.path.join(tmpdir, f"d5_ai_tts_{i}.mp3")
-        ok = synth_jp_tts(sp["tts"], mp3)
-        durs.append((mp3 if ok else "", _probe_dur(mp3, 3.8) if ok else 3.8))
-
-    s0 = 0.45
-    s1 = max(s0 + durs[0][1] + 0.45, 5.6)
-    s2 = max(s1 + durs[1][1] + 0.45, 11.2)
-    total_sec = max(16.0, s2 + durs[2][1] + 0.9)
-
-    starts = [s0, s1, s2]
-    for i, sp in enumerate(specs):
-        mp3, dur = durs[i]
-        if mp3:
-            tts_tracks.append((mp3, starts[i], 1.20))
-        seg_meta.append({
-            "l1": sp["l1"], "l2": sp["l2"], "jp": sp["jp"],
-            "a0": round(starts[i], 3), "a1": round(starts[i] + dur, 3),
-            "s0": round(0.0 if i == 0 else starts[i] - 0.12, 3),
-            "s1": round(total_sec if i == 2 else starts[i + 1] - 0.12, 3),
-        })
-
-    sfx_tracks = [
-        (sfx["whoosh"], 0.08, 0.30), (sfx["tick"], 1.40, 0.22), (sfx["tick"], 2.35, 0.22),
-        (sfx["lock"], 3.40, 0.32), (sfx["tp1"], s1 + 0.10, 0.28), (sfx["tp2"], s1 + 1.40, 0.26), (sfx["tp3"], s1 + 2.80, 0.34),
-    ]
-    total_frames = int(round(total_sec * IN_FPS))
-    now_kst = datetime.now(KST)
-    base_sec_of_day = now_kst.hour * 3600 + now_kst.minute * 60 + now_kst.second
-
-    exec_logs = [
-        {"t": 0.2, "tag": "SCAN", "col": "#38bdf8", "msg": "312 Bybit Perps ingested"},
-        {"t": 1.1, "tag": "FILTER", "col": "#a78bfa", "msg": "BTC Regime: OPEN (+0.42%)"},
-        {"t": 2.0, "tag": "OI/MC", "col": "#00e5ff", "msg": f"${top3[0]['base']} OI surge +24.8%"},
-        {"t": 2.9, "tag": "WHALE", "col": "#00ff9d", "msg": f"${top3[0]['base']} Smart L/S 1.72 ✓"},
-        {"t": 3.8, "tag": "LOCK", "col": "#ffd166", "msg": f"LOCK-ON ${top3[0]['base']} ({top3[0]['score']}pt)"},
-        {"t": 4.9, "tag": "EXEC", "col": "#00e676", "msg": f"ENTRY ${top3[0]['base']} confirmed"},
-        {"t": 6.1, "tag": "TP1", "col": "#4cc9f0", "msg": f"${top3[1]['base']} TP1 +9.4% hold"},
-        {"t": 7.3, "tag": "SHIELD", "col": "#06d6a0", "msg": f"${top3[0]['base']} TP2 armed ✓"},
-        {"t": 8.6, "tag": "TRAIL", "col": "#ffd166", "msg": f"${top3[0]['base']} TP3 +{top3[0]['pct']:.1f}%"},
-        {"t": 10.2, "tag": "SYNC", "col": "#38bdf8", "msg": f"Ledger +{cum:.1f}% (WR {wr:.1f}%)"},
-        {"t": 12.0, "tag": "SCAN", "col": "#00e5ff", "msg": f"${top3[2]['base']} TTM Squeeze ON"},
-        {"t": 13.6, "tag": "READY", "col": "#00ff9d", "msg": "Next 5m alpha cycle armed"},
-    ]
-
-    agent_nodes = [
-        {"id": 0, "side": "L", "x": 115, "y": 54,  "name": "OI / MC SURGE", "val": "24.8%", "col": "#00e5ff", "freq": 5.4, "phase": 0.2, "spd": 0.92, "dir": 1},
-        {"id": 1, "side": "L", "x": 92,  "y": 132, "name": "WHALE L/S",     "val": "1.72x", "col": "#00ff9d", "freq": 6.8, "phase": 2.1, "spd": 1.15, "dir": -1},
-        {"id": 2, "side": "L", "x": 84,  "y": 212, "name": "1W SPRING",     "val": "PASS ✓","col": "#38bdf8", "freq": 4.9, "phase": 4.5, "spd": 0.84, "dir": 1},
-        {"id": 3, "side": "L", "x": 92,  "y": 292, "name": "TTM SQUEEZE",   "val": "FIRED", "col": "#a78bfa", "freq": 7.3, "phase": 1.3, "spd": 1.08, "dir": -1},
-        {"id": 4, "side": "L", "x": 115, "y": 368, "name": "BTC REGIME",    "val": "OPEN",  "col": "#06d6a0", "freq": 5.9, "phase": 3.7, "spd": 0.96, "dir": 1},
-        {"id": 5, "side": "R", "x": 845, "y": 54,  "name": "CVD DELTA",     "val": "+8.4M", "col": "#00ff9d", "freq": 6.2, "phase": 5.1, "spd": 1.22, "dir": -1},
-        {"id": 6, "side": "R", "x": 868, "y": 132, "name": "OBV BREAK",     "val": "14D HI","col": "#00e5ff", "freq": 4.7, "phase": 0.8, "spd": 0.88, "dir": 1},
-        {"id": 7, "side": "R", "x": 876, "y": 212, "name": "FUNDING TRAP",  "val": "-0.02%","col": "#f472b6", "freq": 7.8, "phase": 2.9, "spd": 1.12, "dir": -1},
-        {"id": 8, "side": "R", "x": 868, "y": 292, "name": "TP3 TRAILING",  "val": "ACTIVE","col": "#ffd166", "freq": 5.5, "phase": 4.2, "spd": 1.02, "dir": 1},
-        {"id": 9, "side": "R", "x": 845, "y": 368, "name": "STOP GUARD",    "val": "ARMED", "col": "#fb923c", "freq": 6.6, "phase": 1.7, "spd": 0.90, "dir": -1},
-    ]
-
-    cfg_obj = {
-        "wr": wr, "cum": cum, "wk": wk, "tot": summary["total_signals"],
-        "top3": top3, "heroBase": hero_base, "candles": mini_candles,
-        "agents": agent_nodes, "logs": exec_logs, "segs": seg_meta,
-        "inFps": IN_FPS, "totalFrames": total_frames, "baseClockSec": base_sec_of_day,
+      ctx.save();
+      ctx.translate(cx, cyAnim);
+      ctx.rotate(-t * 0.38);
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.28)';
+      ctx.lineWidth = Math.max(1.2, radius * 0.015);
+      ctx.setLineDash([radius * 0.16, radius * 0.24]);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 0.94, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
     }
-    wave_bars = "".join('<div class="wbar"></div>' for _ in range(12))
-    marquee_txt = (
-        f"● B.C.S AI LIVE: ${top3[0]['base']} +{top3[0]['pct']:.1f}%  |  "
-        f"${top3[1]['base']} +{top3[1]['pct']:.1f}%  |  "
-        f"${top3[2]['base']} +{top3[2]['pct']:.1f}%  |  "
-        f"WEEK {wk} WIN RATE {wr:.1f}%  |  CUMULATIVE +{cum:.1f}%  |  "
-        f"10 QUANT AGENTS ACTIVE · 312 PERPS MONITORED · {WATERMARK_HANDLE}   "
-    )
 
-    html_tpl = """<!DOCTYPE html><html><head><meta charset="utf-8">
-<style>
-*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
-body{background:#040812;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Consolas','Segoe UI',sans-serif;color:#dbeafe;width:960px;height:1280px;overflow:hidden}
-.desk{width:960px;height:1280px;display:flex;flex-direction:column;background:radial-gradient(circle at 50% 24%,#0b1d38 0%,#050a16 55%,#03060d 100%)}
-.topbar{height:58px;background:rgba(10,18,34,0.94);border-bottom:1.5px solid rgba(0,229,255,0.35);padding:0 16px;display:flex;align-items:center;justify-content:space-between}
-.tb-l{display:flex;align-items:center;gap:10px}.live-dot{width:10px;height:10px;border-radius:50%;background:#00ff9d;box-shadow:0 0 12px #00ff9d}
-.sys-name{font-size:19px;font-weight:900;color:#fff;letter-spacing:0.6px}.sys-sub{font-size:11.5px;font-weight:800;color:#00e5ff;background:rgba(0,229,255,0.12);border:1px solid rgba(0,229,255,0.4);padding:2px 8px;border-radius:4px}
-.tb-r{display:flex;align-items:center;gap:14px}.kpi-chip{display:flex;align-items:baseline;gap:6px;background:rgba(0,255,157,0.08);border:1px solid rgba(0,255,157,0.4);padding:4px 11px;border-radius:6px}
-.kc-l{font-size:11px;font-weight:800;color:#94a3b8}.kc-v{font-size:20px;font-weight:900;color:#00ff9d;text-shadow:0 0 10px rgba(0,255,157,0.5)}
-.clock{font-family:'Consolas',monospace;font-size:14px;font-weight:800;color:#7dd3fc}
-.hero-ai{position:relative;height:434px;width:960px;border-bottom:1.5px solid rgba(0,229,255,0.28);overflow:hidden}
-#ai-canvas{position:absolute;inset:0;width:960px;height:434px;z-index:2}
-.hero-hdr{position:absolute;top:10px;left:16px;right:16px;z-index:10;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
-.hh-l{font-size:12px;font-weight:900;color:#67e8f9;letter-spacing:1.4px}.hh-r{font-size:12px;font-weight:900;color:#00ff9d;background:rgba(0,255,157,0.12);border:1px solid rgba(0,255,157,0.45);padding:2px 9px;border-radius:4px}
-.bull-hub{position:absolute;left:50%;top:49%;transform:translate(-50%,-50%);z-index:8;display:flex;flex-direction:column;align-items:center;pointer-events:none}
-.bull-core-lbl{margin-top:-6px;font-size:12px;font-weight:900;color:#ecfeff;background:rgba(4,16,34,0.92);border:1.5px solid #00e5ff;padding:2px 12px;border-radius:999px;letter-spacing:1px;box-shadow:0 0 14px rgba(0,229,255,0.55)}
-.hero-statbar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:10;background:rgba(6,16,34,0.88);border:1px solid rgba(0,229,255,0.42);border-radius:999px;padding:4px 18px;font-size:12px;font-weight:800;color:#bae6fd;letter-spacing:0.6px;white-space:nowrap}
-.mid-row{height:282px;width:960px;display:grid;grid-template-columns:1.42fr 1fr;gap:8px;padding:8px 10px 4px}
-.panel{position:relative;background:rgba(9,16,32,0.90);border:1.2px solid rgba(56,189,248,0.32);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
-.p-hdr{height:26px;background:rgba(15,28,52,0.90);border-bottom:1px solid rgba(56,189,248,0.20);padding:0 10px;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:900;color:#93c5fd;letter-spacing:0.5px}
-.p-live{color:#00ff9d;font-size:11px;font-weight:900}
-#mid-chart{width:544px;height:242px;display:block}
-.mid-right{display:grid;grid-template-rows:1.05fr 0.95fr;gap:6px;height:268px}
-#surf-canvas{width:386px;height:112px;display:block}
-.hm-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:6px 8px;flex:1;align-content:center}
-.hm-cell{border-radius:5px;padding:4px 2px;text-align:center;font-family:'Consolas',monospace;font-size:11.5px;font-weight:900;color:#fff;border:1px solid rgba(255,255,255,0.12)}
-.low-row{height:256px;width:960px;display:grid;grid-template-columns:1.12fr 0.88fr 1.08fr;gap:8px;padding:4px 10px 8px}
-.log-list{flex:1;padding:6px 9px;display:flex;flex-direction:column;gap:4px;overflow:hidden;font-family:'Consolas',monospace;font-size:11.5px}
-.log-item{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}.log-t{color:#64748b;font-weight:700;font-size:10.5px}.log-tg{font-weight:900;padding:1px 5px;border-radius:3px;font-size:10px;color:#040812}.log-m{color:#e2e8f0;font-weight:700;overflow:hidden;text-overflow:ellipsis}
-#radar-canvas{width:264px;height:216px;display:block;margin:0 auto}
-.top-list{flex:1;padding:6px 8px;display:flex;flex-direction:column;justify-content:space-around;gap:5px}
-.t-card{background:rgba(16,28,52,0.85);border:1px solid rgba(56,189,248,0.28);border-radius:8px;padding:6px 9px;display:flex;align-items:center;justify-content:space-between}
-.tc-l{display:flex;flex-direction:column;gap:2px}.tc-sym{font-size:15px;font-weight:900;color:#fff}.tc-tk{font-size:10px;font-weight:800;color:#7dd3fc}.tc-pct{font-size:17px;font-weight:900;color:#00ff9d}
-.sub-strip{height:194px;background:linear-gradient(180deg,#0c1528 0%,#060b16 100%);border-top:1.5px solid rgba(0,229,255,0.40);padding:10px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.ss-head{display:flex;align-items:center;justify-content:space-between}.ss-badge{background:linear-gradient(90deg,#2563eb,#06b6d4);color:#fff;font-size:12.5px;font-weight:900;padding:3px 12px;border-radius:999px}
-.wave-wrap{display:flex;align-items:center;gap:4px;height:24px;padding:3px 10px;background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.38);border-radius:999px}
-.wbar{width:4px;height:6px;border-radius:3px;background:linear-gradient(180deg,#00e5ff,#00ff9d)}
-.sub-box{flex:1;background:rgba(14,24,46,0.95);border:1.5px solid rgba(76,201,240,0.48);border-radius:14px;padding:12px 18px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:6px}
-.sl1{font-size:23px;font-weight:900;color:#fff;line-height:1.28;word-break:keep-all}.sl2{font-size:20.5px;font-weight:900;color:#00ff9d;line-height:1.26;word-break:keep-all}.sjp{font-size:14.5px;font-weight:700;color:#93c5fd;border-top:1px solid rgba(255,255,255,0.1);padding-top:5px}
-.marquee{height:26px;background:#071226;border-top:1px solid rgba(0,229,255,0.25);overflow:hidden;display:flex;align-items:center;white-space:nowrap}
-.mq-inner{font-family:'Consolas',monospace;font-size:12px;font-weight:800;color:#67e8f9;will-change:transform}
-.foot{height:30px;background:#03060d;border-top:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:11px;color:#78869c;font-weight:600}
-</style></head><body><div class="desk">
-  <div class="topbar">
-    <div class="tb-l"><div class="live-dot" id="live-dot"></div><span class="sys-name">B.C.S AI TRADING DESK</span><span class="sys-sub">QUANT SWARM v4</span></div>
-    <div class="tb-r"><div class="kpi-chip"><span class="kc-l">WIN RATE</span><span class="kc-v" id="tb-wr">0.0%</span></div><div class="kpi-chip" style="border-color:rgba(0,229,255,0.45);background:rgba(0,229,255,0.08)"><span class="kc-l">WEEKLY</span><span class="kc-v" id="tb-cum" style="color:#00e5ff">+0.0%</span></div><span class="clock" id="clock">22:14:00 KST</span></div>
-  </div>
-  <div class="hero-ai">
-    <div class="hero-hdr"><span class="hh-l">◈ NEURAL TOPOLOGY ENGINE · 10 AUTONOMOUS SCANNER AGENTS</span><span class="hh-r" id="ai-state-pill">COMPUTING 100%</span></div>
-    <canvas id="ai-canvas" width="960" height="434"></canvas>
-    <div class="bull-hub">__BULL_SVG_HUB__<span class="bull-core-lbl">B.C.S AI CORE</span></div>
-    <div class="hero-statbar">⚡ PAIRS 312 → FILTERED 18 → LOCKED 3 · LATENCY 11ms</div>
-  </div>
-  <div class="mid-row">
-    <div class="panel"><div class="p-hdr"><span>📈 LIVE EXECUTION CHART · $__HERO__USDT.P</span><span class="p-live">● LIVE 1H</span></div><canvas id="mid-chart" width="544" height="242"></canvas></div>
-    <div class="mid-right">
-      <div class="panel"><div class="p-hdr"><span>🌐 3D ALPHA SURFACE (VOL × OI × MOM)</span><span style="color:#00e5ff">3D MESH</span></div><canvas id="surf-canvas" width="386" height="112"></canvas></div>
-      <div class="panel"><div class="p-hdr"><span>🔥 TRACK / SECTOR RETURN HEATMAP</span><span style="color:#ffd166">WEEK __WK__</span></div><div class="hm-grid" id="hm-grid"></div></div>
-    </div>
-  </div>
-  <div class="low-row">
-    <div class="panel"><div class="p-hdr"><span>⚡ LIVE AI EXECUTION LOG</span><span class="p-live">STREAM</span></div><div class="log-list" id="log-list"></div></div>
-    <div class="panel"><div class="p-hdr"><span>📡 SIGNAL RADAR</span><span style="color:#00e5ff">360°</span></div><canvas id="radar-canvas" width="264" height="216"></canvas></div>
-    <div class="panel"><div class="p-hdr"><span>🏆 WEEKLY TOP 3 LOCKED</span><span style="color:#ffd166">LIVE ROI</span></div><div class="top-list" id="top-list"></div></div>
-  </div>
-  <div class="sub-strip">
-    <div class="ss-head"><span class="ss-badge">🎙️ B.C.S AI QUANT BRIEFING · KR / JP</span><div class="wave-wrap">__WAVE_BARS__</div></div>
-    <div class="sub-box"><div class="sl1" id="sl1"></div><div class="sl2" id="sl2"></div><div class="sjp" id="sjp"></div></div>
-  </div>
-  <div class="marquee"><div class="mq-inner" id="mq-inner">__MARQUEE____MARQUEE__</div></div>
-  <div class="foot"><span>__FOOTER__</span><span>__HANDLE__ · B.C.S AI DESK</span></div>
-</div>
-<script>
-const C=__CFG_JSON__;
-const knotPts=[];
-for(let i=0;i<210;i++){const u=(i/210)*Math.PI*2,r=Math.cos(3*u)+2.25;knotPts.push({x:r*Math.cos(2*u),y:r*Math.sin(2*u),z:-Math.sin(3*u)*1.35,hue:i%3===0?'#00ff9d':(i%3===1?'#00e5ff':'#60a5fa'),sz:1.8+(i%3)*0.9});}
-const hmVals=[{n:'TRK-A',v:14.2},{n:'TRK-B',v:22.8},{n:'TRK-C',v:8.4},{n:'TRK-D',v:28.5},{n:'TRK-E',v:11.6},{n:'AI',v:19.4},{n:'DEFI',v:6.2},{n:'MEME',v:-2.1},{n:'L1',v:9.8},{n:'GAME',v:16.5}];
-const hmGrid=document.getElementById('hm-grid');
-hmVals.forEach((h,i)=>{const d=document.createElement('div');d.className='hm-cell';d.id='hm'+i;d.innerHTML='<div style="font-size:9px;opacity:0.8">'+h.n+'</div><div>'+(h.v>=0?'+':'')+h.v.toFixed(1)+'%</div>';hmGrid.appendChild(d);});
-const topList=document.getElementById('top-list');
-C.top3.forEach((item,i)=>{const c=document.createElement('div');c.className='t-card';c.innerHTML='<div class="tc-l"><span class="tc-sym">'+(i+1)+'. $'+item.base+'</span><span class="tc-tk">'+item.track+' · '+item.score+'pt</span></div><canvas id="sp'+i+'" width="92" height="34"></canvas><span class="tc-pct" id="tpct'+i+'">+0.0%</span>';topList.appendChild(c);});
+    // 1. 입체 사이버 뿔 (좌/우 3D 곡선 뿔 — 3D 시차에 따라 깊이감 강조)
+    function drawHorn(side) {
+      const baseTop = P(side * 0.38, -0.44, -0.02);
+      const baseBot = P(side * 0.48, -0.22, -0.04);
+      const midOut = P(side * 0.86, -0.42, 0.12);
+      const midIn = P(side * 0.72, -0.52, 0.14);
+      const tip = P(side * 0.78, -0.95, 0.28);
 
-const aiCtx=document.getElementById('ai-canvas').getContext('2d'), chCtx=document.getElementById('mid-chart').getContext('2d'), sfCtx=document.getElementById('surf-canvas').getContext('2d'), rdCtx=document.getElementById('radar-canvas').getContext('2d');
+      const hGrad = ctx.createLinearGradient(baseBot.x, baseBot.y, tip.x, tip.y);
+      hGrad.addColorStop(0.0, '#123836');
+      hGrad.addColorStop(0.35, '#0e9f6e');
+      hGrad.addColorStop(0.75, accentHex);
+      hGrad.addColorStop(1.0, '#d8ffef');
 
-function drawHeroAI(t){
-  const W=960,H=434,cx=480,cy=212; aiCtx.clearRect(0,0,W,H);
-  aiCtx.strokeStyle='rgba(0,229,255,0.06)';aiCtx.lineWidth=1;
-  for(let x=0;x<W;x+=40){aiCtx.beginPath();aiCtx.moveTo(x,0);aiCtx.lineTo(x,H);aiCtx.stroke();}
-  for(let y=0;y<H;y+=40){aiCtx.beginPath();aiCtx.moveTo(0,y);aiCtx.lineTo(W,y);aiCtx.stroke();}
-  [82,118,158].forEach((r,idx)=>{aiCtx.beginPath();aiCtx.arc(cx,cy,r+Math.sin(t*3.2-idx)*4,0,Math.PI*2);aiCtx.strokeStyle='rgba(0,229,255,'+(0.28-idx*0.07).toFixed(2)+')';aiCtx.lineWidth=idx===0?2:1.2;aiCtx.setLineDash(idx===1?[6,6]:[]);aiCtx.stroke();});
-  aiCtx.setLineDash([]);
-  const rotY=t*0.85,rotX=0.55+Math.sin(t*0.6)*0.22,cosY=Math.cos(rotY),sinY=Math.sin(rotY),cosX=Math.cos(rotX),sinX=Math.sin(rotX),proj=[];
-  for(let i=0;i<knotPts.length;i++){const p=knotPts[i],x1=p.x*cosY-p.z*sinY,z1=p.x*sinY+p.z*cosY,y2=p.y*cosX-z1*sinX,z2=p.y*sinX+z1*cosX,sc=320/(6.0+z2);proj.push({sx:cx+x1*sc*0.92,sy:cy+y2*sc*0.62,z:z2,hue:p.hue,sz:p.sz});}
-  aiCtx.beginPath();for(let i=0;i<proj.length;i++){const a=proj[i],b=proj[(i+1)%proj.length];aiCtx.moveTo(a.sx,a.sy);aiCtx.lineTo(b.sx,b.sy);}aiCtx.strokeStyle='rgba(0,229,255,0.22)';aiCtx.lineWidth=1.4;aiCtx.stroke();
-  proj.forEach(p=>{aiCtx.fillStyle=p.hue;aiCtx.globalAlpha=Math.max(0.18,Math.min(0.95,(3.2-p.z)/4.5));aiCtx.beginPath();aiCtx.arc(p.sx,p.sy,p.sz,0,Math.PI*2);aiCtx.fill();});aiCtx.globalAlpha=1;
-  C.agents.forEach((ag)=>{
-    const isLeft=ag.side==='L',ax=isLeft?ag.x+80:ag.x-80,ay=ag.y,midX=isLeft?(ax+cx)*0.52:(ax+cx)*0.48,midY=ay*0.65+cy*0.35;
-    const isHot=(0.5+0.5*Math.sin(t*ag.freq+ag.phase))>0.65;
-    aiCtx.beginPath();aiCtx.moveTo(ax,ay);aiCtx.quadraticCurveTo(midX,midY,cx,cy);aiCtx.strokeStyle=isHot?ag.col:'rgba(56,189,248,0.26)';aiCtx.lineWidth=isHot?2.4:1.3;aiCtx.stroke();
-    for(let k=0;k<2;k++){let u=((t*ag.spd+ag.id*0.17+k*0.5)%1.0);if(ag.dir<0)u=1-u;const inv=1-u,px=inv*inv*ax+2*inv*u*midX+u*u*cx,py=inv*inv*ay+2*inv*u*midY+u*u*cy;aiCtx.save();aiCtx.shadowColor=ag.col;aiCtx.shadowBlur=12;aiCtx.fillStyle='#fff';aiCtx.beginPath();aiCtx.arc(px,py,isHot?4.2:3.0,0,Math.PI*2);aiCtx.fill();aiCtx.restore();}
-    const bw=158,bh=44,bx=ag.x-bw/2,by=ag.y-bh/2;
-    aiCtx.save();aiCtx.fillStyle=isHot?'rgba(14,32,62,0.96)':'rgba(8,18,36,0.90)';aiCtx.strokeStyle=isHot?ag.col:'rgba(56,189,248,0.42)';aiCtx.lineWidth=isHot?2.2:1.3;if(isHot){aiCtx.shadowColor=ag.col;aiCtx.shadowBlur=14;}aiCtx.beginPath();aiCtx.roundRect(bx,by,bw,bh,8);aiCtx.fill();aiCtx.stroke();aiCtx.shadowBlur=0;
-    aiCtx.fillStyle=ag.col;aiCtx.beginPath();aiCtx.arc(bx+12,by+15,4,0,Math.PI*2);aiCtx.fill();aiCtx.fillStyle='#e2e8f0';aiCtx.font='900 11.5px sans-serif';aiCtx.fillText(ag.name,bx+22,by+19);aiCtx.fillStyle=ag.col;aiCtx.font='800 12px Consolas,monospace';aiCtx.fillText(ag.val,bx+22,by+35);aiCtx.restore();
-  });
-  const fl=document.getElementById('d5-float'); if(fl) fl.setAttribute('transform','translate(0,'+(Math.sin(t*5.0)*4.2).toFixed(1)+')');
-}
-function drawMidChart(t){
-  const W=544,H=242;chCtx.clearRect(0,0,W,H);chCtx.strokeStyle='rgba(56,189,248,0.08)';chCtx.lineWidth=1;for(let y=30;y<H;y+=45){chCtx.beginPath();chCtx.moveTo(0,y);chCtx.lineTo(W,y);chCtx.stroke();}
-  const n=C.candles.length,showN=Math.max(8,Math.floor(n*Math.min(1,0.25+(t/11.0)*0.75)));let lo=1e18,hi=-1e18,maxV=1;
-  for(let i=0;i<n;i++){if(C.candles[i][2]<lo)lo=C.candles[i][2];if(C.candles[i][1]>hi)hi=C.candles[i][1];if(C.candles[i][4]>maxV)maxV=C.candles[i][4];}
-  const span=Math.max(hi-lo,1e-8),toX=i=>14+(i/Math.max(1,n-1))*(W-70),toY=v=>22+(1-(v-lo)/span)*(H-60),bw=Math.max(4,(W-70)/n*0.62),emaPts=[];let ema=C.candles[0][3];
-  for(let i=0;i<showN;i++){const[o,h,l,c,v]=C.candles[i],x=toX(i),up=c>=o,vh=(v/maxV)*30;chCtx.fillStyle=up?'rgba(0,230,118,0.22)':'rgba(239,68,68,0.22)';chCtx.fillRect(x-bw/2,H-vh-4,bw,vh);chCtx.strokeStyle=up?'#00e676':'#ef5350';chCtx.lineWidth=1.4;chCtx.beginPath();chCtx.moveTo(x,toY(h));chCtx.lineTo(x,toY(l));chCtx.stroke();chCtx.fillStyle=up?'#00e676':'#ef5350';chCtx.fillRect(x-bw/2,Math.min(toY(o),toY(c)),bw,Math.max(2,Math.abs(toY(c)-toY(o))));ema=ema*0.78+c*0.22;emaPts.push([x,toY(ema)]);}
-  if(emaPts.length>1){chCtx.beginPath();chCtx.moveTo(emaPts[0][0],emaPts[0][1]);for(let i=1;i<emaPts.length;i++)chCtx.lineTo(emaPts[i][0],emaPts[i][1]);chCtx.strokeStyle='#00e5ff';chCtx.lineWidth=2.0;chCtx.stroke();}
-  const lastC=C.candles[showN-1][3],ly=toY(lastC);chCtx.fillStyle='#00e676';chCtx.fillRect(W-54,ly-9,52,18);chCtx.fillStyle='#04101f';chCtx.font='900 10.5px Consolas,monospace';chCtx.fillText(lastC>=10?lastC.toFixed(2):lastC.toFixed(4),W-51,ly+4);
-}
-function draw3DSurface(t){
-  const W=386,H=112,cols=16,rows=9,pts=[];sfCtx.clearRect(0,0,W,H);
-  for(let r=0;r<rows;r++){const a=[];for(let c=0;c<cols;c++){const nx=(c/(cols-1))*2-1,nz=r/(rows-1),w=Math.sin(nx*3.4+t*2.2)*Math.cos(nz*4.2-t*1.6)*18+Math.sin(nx*6-t*3)*6;a.push({x:W*0.5+nx*(132+nz*52),y:28+nz*66-w*(0.65+nz*0.35)});}pts.push(a);}
-  for(let r=0;r<rows;r++){sfCtx.beginPath();for(let c=0;c<cols;c++){const p=pts[r][c];if(c===0)sfCtx.moveTo(p.x,p.y);else sfCtx.lineTo(p.x,p.y);}sfCtx.strokeStyle=r%2===0?'rgba(0,229,255,0.62)':'rgba(0,255,157,0.45)';sfCtx.lineWidth=1.25;sfCtx.stroke();}
-}
-function drawRadar(t){
-  const W=264,H=216,cx=W/2,cy=H/2,R=86;rdCtx.clearRect(0,0,W,H);
-  [R*0.33,R*0.66,R].forEach(r=>{rdCtx.beginPath();rdCtx.arc(cx,cy,r,0,Math.PI*2);rdCtx.strokeStyle='rgba(0,229,255,0.25)';rdCtx.lineWidth=1.2;rdCtx.stroke();});
-  const ang=(t*2.4)%(Math.PI*2),g=rdCtx.createRadialGradient(cx,cy,5,cx,cy,R);g.addColorStop(0,'rgba(0,255,157,0.48)');g.addColorStop(1,'rgba(0,255,157,0.03)');
-  rdCtx.beginPath();rdCtx.moveTo(cx,cy);rdCtx.arc(cx,cy,R,ang-0.85,ang);rdCtx.closePath();rdCtx.fillStyle=g;rdCtx.fill();
-  rdCtx.beginPath();rdCtx.moveTo(cx,cy);rdCtx.lineTo(cx+Math.cos(ang)*R,cy+Math.sin(ang)*R);rdCtx.strokeStyle='#00ff9d';rdCtx.lineWidth=2.2;rdCtx.stroke();
-  [{a:0.9,r:46,col:'#ffd166',lbl:'$'+C.top3[0].base},{a:2.8,r:62,col:'#00ff9d',lbl:'$'+C.top3[1].base},{a:4.7,r:54,col:'#00e5ff',lbl:'$'+C.top3[2].base}].forEach(b=>{const bx=cx+Math.cos(b.a)*b.r,by=cy+Math.sin(b.a)*b.r;rdCtx.fillStyle=b.col;rdCtx.beginPath();rdCtx.arc(bx,by,4.2,0,Math.PI*2);rdCtx.fill();rdCtx.fillStyle='#fff';rdCtx.font='900 10.5px sans-serif';rdCtx.fillText(b.lbl,bx+7,by+3);});
-}
-function drawSparklines(t){
-  C.top3.forEach((item,idx)=>{const cv=document.getElementById('sp'+idx);if(!cv)return;const ctx=cv.getContext('2d');ctx.clearRect(0,0,92,34);const showP=Math.max(2,Math.floor(18*Math.min(1,Math.max(0.1,(t-idx*0.5)/2.2))));ctx.beginPath();for(let i=0;i<showP;i++){const x=4+(i/17)*84,y=29-(i/17)*20-Math.sin(i*1.3+idx*2.1)*4.5;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.strokeStyle=idx===0?'#ffd166':(idx===1?'#00ff9d':'#00e5ff');ctx.lineWidth=2.2;ctx.stroke();document.getElementById('tpct'+idx).textContent='+'+(item.pct*Math.min(1,t/2.0)).toFixed(1)+'%';});
-}
-window.__renderDemoFrame=function(fi){
-  const t=fi/C.inFps,secNow=Math.floor(C.baseClockSec+t);
-  document.getElementById('clock').textContent=String(Math.floor(secNow/3600)%24).padStart(2,'0')+':'+String(Math.floor(secNow/60)%60).padStart(2,'0')+':'+String(secNow%60).padStart(2,'0')+' KST';
-  const kp=1-Math.pow(1-Math.min(1,t/2.2),3);document.getElementById('tb-wr').textContent=(C.wr*kp).toFixed(1)+'%';document.getElementById('tb-cum').textContent='+'+(C.cum*kp).toFixed(1)+'%';
-  hmVals.forEach((h,i)=>{const el=document.getElementById('hm'+i),gl=0.72+0.28*Math.sin(t*3+i*0.9);el.style.background=h.v>=0?'rgba(5,150,105,'+(0.38+Math.min(0.45,h.v/40)*gl).toFixed(2)+')':'rgba(220,38,38,'+(0.42*gl).toFixed(2)+')';});
-  const logBox=document.getElementById('log-list');logBox.innerHTML='';C.logs.filter(l=>t>=l.t).slice(-8).forEach(l=>{const lt=Math.floor(C.baseClockSec+l.t),row=document.createElement('div');row.className='log-item';row.innerHTML='<span class="log-t">'+String(Math.floor(lt/60)%60).padStart(2,'0')+':'+String(lt%60).padStart(2,'0')+'</span><span class="log-tg" style="background:'+l.col+'">'+l.tag+'</span><span class="log-m">'+l.msg+'</span>';logBox.appendChild(row);});
-  drawHeroAI(t);drawMidChart(t);draw3DSurface(t);drawRadar(t);drawSparklines(t);
-  let seg=C.segs[C.segs.length-1];for(const s of C.segs){if(t>=s.s0&&t<s.s1){seg=s;break;}}
-  document.getElementById('sl1').textContent=seg.l1;document.getElementById('sl2').textContent=seg.l2;document.getElementById('sjp').textContent=seg.jp;
-  const spk=C.segs.some(s=>t>=s.a0&&t<=s.a1);document.querySelectorAll('.wbar').forEach((b,i)=>{b.style.height=(spk?(6+Math.abs(Math.sin(t*14+i*0.9))*14):(4+Math.abs(Math.sin(t*2.5+i))*3)).toFixed(1)+'px';b.style.opacity=spk?'1':'0.35';});
-  document.getElementById('mq-inner').style.transform='translateX(-'+((t*78)%900).toFixed(1)+'px)';
-};
-requestAnimationFrame(()=>requestAnimationFrame(()=>{window.__renderDemoFrame(0);window.__DEMO_READY=true;}));
-</script></body></html>"""
+      ctx.save();
+      ctx.shadowColor = accentHex;
+      ctx.shadowBlur = radius * 0.18;
+      ctx.fillStyle = hGrad;
+      ctx.beginPath();
+      ctx.moveTo(baseTop.x, baseTop.y);
+      ctx.quadraticCurveTo(midIn.x, midIn.y, tip.x, tip.y);
+      ctx.quadraticCurveTo(midOut.x, midOut.y, baseBot.x, baseBot.y);
+      ctx.closePath();
+      ctx.fill();
 
-    html_str = (
-        html_tpl
-        .replace("__BULL_SVG_HUB__", _build_cyber_bull_svg_inner(152, uid="d5"))
-        .replace("__HERO__", hero_base)
-        .replace("__WK__", str(wk))
-        .replace("__HANDLE__", WATERMARK_HANDLE)
-        .replace("__WAVE_BARS__", wave_bars)
-        .replace("__MARQUEE__", html.escape(marquee_txt))
-        .replace("__FOOTER__", FOOTER_NFA)
-        .replace("__CFG_JSON__", json.dumps(cfg_obj, ensure_ascii=False))
-    )
+      // 뿔 하이라이트 엣지
+      ctx.strokeStyle = 'rgba(220, 255, 240, 0.75)';
+      ctx.lineWidth = Math.max(1.2, radius * 0.018);
+      ctx.beginPath();
+      ctx.moveTo(baseTop.x, baseTop.y);
+      ctx.quadraticCurveTo(midIn.x, midIn.y, tip.x, tip.y);
+      ctx.stroke();
+      ctx.restore();
+    }
 
-    out_mp4 = os.path.join(tmpdir, "demo5_ai_desk.mp4")
-    vb = _render_html_frames_to_mp4(html_str, total_frames, tmpdir, out_mp4, tts_tracks, sfx_tracks, total_sec, "d5ai")
-    return vb, total_sec
+    // 2. 사이버 귀 (좌/우)
+    function drawEar(side) {
+      const e1 = P(side * 0.50, -0.18, -0.08);
+      const e2 = P(side * 0.85, -0.14, -0.18);
+      const e3 = P(side * 0.66, 0.04, -0.10);
+
+      ctx.fillStyle = '#142230';
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.55)';
+      ctx.lineWidth = Math.max(1.2, radius * 0.015);
+      ctx.beginPath();
+      ctx.moveTo(e1.x, e1.y);
+      ctx.lineTo(e2.x, e2.y);
+      ctx.lineTo(e3.x, e3.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 좌우 깊이 정렬 (회전 시 먼 쪽 뿔/귀를 먼저 그림)
+    const leftFirst = yaw >= 0;
+    const order = leftFirst ? [-1, 1] : [1, -1];
+    drawEar(order[0]);
+    drawHorn(order[0]);
+    drawEar(order[1]);
+    drawHorn(order[1]);
+
+    // 3. 3D 메탈릭 황소 두개골 외곽 (Face-Only, 어깨 없음)
+    const skullPts = [
+      P(0.00, -0.56, 0.16),   // 정수리 중앙
+      P(0.42, -0.44, 0.04),   // 우측 이마
+      P(0.57, -0.14, -0.02),  // 우측 관자놀이
+      P(0.52,  0.22, 0.06),   // 우측 광대
+      P(0.35,  0.54, 0.22),   // 우측 턱
+      P(0.00,  0.66, 0.30),   // 턱끝
+      P(-0.35, 0.54, 0.22),   // 좌측 턱
+      P(-0.52, 0.22, 0.06),   // 좌측 광대
+      P(-0.57,-0.14, -0.02),  // 좌측 관자놀이
+      P(-0.42,-0.44, 0.04)    // 좌측 이마
+    ];
+
+    const headGrad = ctx.createLinearGradient(
+      cx - radius * (0.65 - lightShift * 0.25),
+      cyAnim - radius * 0.6,
+      cx + radius * (0.65 + lightShift * 0.25),
+      cyAnim + radius * 0.65
+    );
+    headGrad.addColorStop(0.0, '#1e3246');
+    headGrad.addColorStop(0.32, '#0e1824');
+    headGrad.addColorStop(0.52, '#233b52');
+    headGrad.addColorStop(0.75, '#0b131e');
+    headGrad.addColorStop(1.0, '#182b3e');
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 245, 160, 0.32)';
+    ctx.shadowBlur = radius * 0.16;
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.moveTo(skullPts[0].x, skullPts[0].y);
+    for (let i = 1; i < skullPts.length; i++) ctx.lineTo(skullPts[i].x, skullPts[i].y);
+    ctx.closePath();
+    ctx.fill();
+
+    // 메탈릭 테두리 라인
+    ctx.strokeStyle = 'rgba(130, 235, 255, 0.62)';
+    ctx.lineWidth = Math.max(1.5, radius * 0.022);
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. 다각형 아머 플레이트 음영 (좌/우 페이스 패싯 — 회전 시 입체 명암 변화)
+    function drawFacet(pts3d, shade) {
+      const pts = pts3d.map(pt => P(pt[0], pt[1], pt[2]));
+      ctx.fillStyle = shade;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    const leftHighlight = `rgba(90, 215, 255, ${(0.08 + Math.max(0, -lightShift) * 0.14).toFixed(3)})`;
+    const rightHighlight = `rgba(90, 215, 255, ${(0.08 + Math.max(0, lightShift) * 0.14).toFixed(3)})`;
+
+    // 좌측 뺨 아머
+    drawFacet([[-0.48, -0.10, 0.04], [-0.16, -0.05, 0.26], [-0.22, 0.34, 0.28], [-0.46, 0.22, 0.08]], leftHighlight);
+    // 우측 뺨 아머
+    drawFacet([[0.48, -0.10, 0.04], [0.16, -0.05, 0.26], [0.22, 0.34, 0.28], [0.46, 0.22, 0.08]], rightHighlight);
+
+    // 중앙 이마~콧등 능선(3D 브리지)
+    const bridgePts = [
+      P(0.00, -0.52, 0.22),
+      P(0.18, -0.26, 0.30),
+      P(0.14,  0.18, 0.42),
+      P(0.00,  0.26, 0.46),
+      P(-0.14, 0.18, 0.42),
+      P(-0.18,-0.26, 0.30)
+    ];
+    const bridgeGrad = ctx.createLinearGradient(cx, cyAnim - radius * 0.5, cx, cyAnim + radius * 0.3);
+    bridgeGrad.addColorStop(0, '#2a4a66');
+    bridgeGrad.addColorStop(0.5, '#132436');
+    bridgeGrad.addColorStop(1, '#203b54');
+    ctx.fillStyle = bridgeGrad;
+    ctx.beginPath();
+    ctx.moveTo(bridgePts[0].x, bridgePts[0].y);
+    for (let i = 1; i < bridgePts.length; i++) ctx.lineTo(bridgePts[i].x, bridgePts[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.45)';
+    ctx.lineWidth = Math.max(1.0, radius * 0.014);
+    ctx.stroke();
+
+    // 5. 이마 사이버 회로 코어 (프로필 황소 문양 오마주)
+    const coreTop = P(0.0, -0.44, 0.28);
+    const coreMid = P(0.0, -0.22, 0.35);
+    const coreL = P(-0.11, -0.33, 0.31);
+    const coreR = P(0.11, -0.33, 0.31);
+    ctx.save();
+    ctx.strokeStyle = cyanHex;
+    ctx.shadowColor = cyanHex;
+    ctx.shadowBlur = radius * 0.14;
+    ctx.lineWidth = Math.max(1.6, radius * 0.024);
+    ctx.beginPath();
+    ctx.moveTo(coreTop.x, coreTop.y);
+    ctx.lineTo(coreMid.x, coreMid.y);
+    ctx.moveTo(coreL.x, coreL.y);
+    ctx.lineTo(coreMid.x, coreMid.y);
+    ctx.lineTo(coreR.x, coreR.y);
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. 강렬한 네온 그린 AI 눈 (자연스러운 눈 깜빡임 포함)
+    const blinkPhase = (t % 3.6);
+    const blinkScale = (blinkPhase > 3.42 && blinkPhase < 3.56)
+      ? Math.max(0.08, Math.abs(Math.cos(((blinkPhase - 3.42) / 0.14) * Math.PI)))
+      : 1.0;
+
+    function drawEye(side) {
+      const eOuter = P(side * 0.40, -0.10, 0.20);
+      const eInner = P(side * 0.15, -0.02, 0.34);
+      const eTop   = P(side * 0.28, -0.12 - 0.05 * blinkScale, 0.28);
+      const eBot   = P(side * 0.28, -0.01 + 0.04 * blinkScale, 0.30);
+
+      // 눈 소켓
+      ctx.fillStyle = '#04090f';
+      ctx.beginPath();
+      ctx.moveTo(eOuter.x, eOuter.y);
+      ctx.lineTo(eTop.x, eTop.y);
+      ctx.lineTo(eInner.x, eInner.y);
+      ctx.lineTo(eBot.x, eBot.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // 발광 동공
+      ctx.save();
+      ctx.shadowColor = accentHex;
+      ctx.shadowBlur = radius * 0.22;
+      ctx.fillStyle = accentHex;
+      ctx.beginPath();
+      ctx.moveTo(eOuter.x * 0.92 + eInner.x * 0.08, eOuter.y * 0.92 + eInner.y * 0.08);
+      ctx.lineTo(eTop.x, eTop.y + (eBot.y - eTop.y) * 0.15);
+      ctx.lineTo(eInner.x, eInner.y);
+      ctx.lineTo(eBot.x, eBot.y - (eBot.y - eTop.y) * 0.15);
+      ctx.closePath();
+      ctx.fill();
+
+      // 흰색 코어 빛
+      ctx.fillStyle = '#e8fff5';
+      const ex = (eOuter.x + eInner.x) * 0.5;
+      const ey = (eTop.y + eBot.y) * 0.5;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, radius * 0.045, Math.max(1.2, radius * 0.022 * blinkScale), side * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    drawEye(-1);
+    drawEye(1);
+
+    // 7. 입체 주둥이(Snout) — Z 깊이가 가장 앞으로 튀어나와 회전 시 3D 시차 극대화
+    const snoutPts = [
+      P(-0.27, 0.24, 0.44),
+      P( 0.27, 0.24, 0.44),
+      P( 0.33, 0.44, 0.50),
+      P( 0.18, 0.56, 0.48),
+      P(-0.18, 0.56, 0.48),
+      P(-0.33, 0.44, 0.50)
+    ];
+    const snoutGrad = ctx.createLinearGradient(cx, cyAnim + radius * 0.22, cx, cyAnim + radius * 0.60);
+    snoutGrad.addColorStop(0.0, '#2c4964');
+    snoutGrad.addColorStop(0.45, '#132231');
+    snoutGrad.addColorStop(1.0, '#0a121c');
+
+    ctx.fillStyle = snoutGrad;
+    ctx.strokeStyle = `rgba(${accentRgb}, 0.58)`;
+    ctx.lineWidth = Math.max(1.4, radius * 0.020);
+    ctx.beginPath();
+    ctx.moveTo(snoutPts[0].x, snoutPts[0].y);
+    for (let i = 1; i < snoutPts.length; i++) ctx.lineTo(snoutPts[i].x, snoutPts[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 8. 양쪽 발광 콧구멍 + 실시간 콧김 발사 좌표
+    const nostrilL = P(-0.145, 0.40, 0.54);
+    const nostrilR = P( 0.145, 0.40, 0.54);
+
+    [nostrilL, nostrilR].forEach((nPos, idx) => {
+      const s = idx === 0 ? -1 : 1;
+      ctx.save();
+      ctx.fillStyle = '#040a10';
+      ctx.strokeStyle = accentHex;
+      ctx.shadowColor = accentHex;
+      ctx.shadowBlur = radius * 0.10;
+      ctx.lineWidth = Math.max(1.2, radius * 0.016);
+      ctx.beginPath();
+      ctx.ellipse(nPos.x, nPos.y, radius * 0.068 * nPos.p, radius * 0.044 * nPos.p, s * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // 음성 출력 중일 때 하단 AI 보이스 바(턱 밑 미세 진동)
+    if (speaking) {
+      const voicePulse = 0.4 + 0.6 * Math.abs(Math.sin(t * 14.0));
+      const mouthL = P(-0.13, 0.59, 0.46);
+      const mouthR = P( 0.13, 0.59, 0.46);
+      ctx.save();
+      ctx.strokeStyle = accentHex;
+      ctx.shadowColor = accentHex;
+      ctx.shadowBlur = radius * 0.12;
+      ctx.lineWidth = Math.max(2.0, radius * (0.022 + 0.020 * voicePulse));
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(mouthL.x, mouthL.y);
+      ctx.lineTo(mouthR.x, mouthR.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 9. 볼류메트릭 콧김(Volumetric Nostril Steam) 렌더링
+    drawNostrilSteam(ctx, nostrilL, nostrilR, t, radius, accentRgb, steamBoost);
+
+    ctx.restore();
+  }
+
+  global.BCSBull3D = {
+    drawBull3DFace: drawBull3DFace,
+    drawNostrilSteam: drawNostrilSteam,
+    hash01: hash01
+  };
+})(window);
+"""
 
 
-def main():
-    raw_sel = (os.getenv("WHICH_DEMOS") or "all").strip().lower()
-    if raw_sel == "all" or not raw_sel:
-        selected = {4, 5}
+# =============================================================================
+# 3. 시안 4 (포착 4-1 / 익절 4-2) 샘플 데이터 & 리텐션 자막 타임라인 구성
+# =============================================================================
+def generate_ohlcv_series(
+    start_price: float,
+    mode: str = "capture",
+    n_candles: int = 54,
+    seed: int = 42,
+) -> List[Dict[str, float]]:
+    rng = np.random.default_rng(seed)
+    candles: List[Dict[str, float]] = []
+    price = start_price
+
+    for i in range(n_candles):
+        if mode == "capture":
+            # 초반 횡보/눌림 매집 → 후반 거래량 동반 돌파
+            if i < 24:
+                drift = rng.normal(-0.0006, 0.0055)
+            elif i < 38:
+                drift = rng.normal(0.0012, 0.0060)
+            else:
+                drift = rng.normal(0.0085, 0.0075)
+        else:
+            # 포착 진입 이후 TP1 → TP2 → TP3 강한 상승 랠리
+            if i < 14:
+                drift = rng.normal(0.0005, 0.0050)
+            elif i < 32:
+                drift = rng.normal(0.0075, 0.0075)
+            elif i < 42:
+                drift = rng.normal(-0.0015, 0.0060)
+            else:
+                drift = rng.normal(0.0110, 0.0085)
+
+        o = price
+        c = max(start_price * 0.65, o * (1.0 + drift))
+        wick_up = abs(rng.normal(0.0035, 0.0030))
+        wick_dn = abs(rng.normal(0.0035, 0.0030))
+        h = max(o, c) * (1.0 + wick_up)
+        l = min(o, c) * (1.0 - wick_dn)
+
+        vol_base = 120.0 + rng.uniform(0, 90)
+        if (mode == "capture" and i >= 38) or (mode == "profit" and (16 <= i <= 30 or i >= 43)):
+            vol_base *= rng.uniform(2.2, 4.6)
+
+        candles.append({
+            "o": round(float(o), 6),
+            "h": round(float(h), 6),
+            "l": round(float(l), 6),
+            "c": round(float(c), 6),
+            "v": round(float(vol_base), 2),
+        })
+        price = c
+
+    return candles
+
+
+def build_demo4_payload(mode: str = "capture", lang: str = "ko") -> Dict[str, Any]:
+    """
+    mode: 'capture' (시안 4-1 포착) | 'profit' (시안 4-2 익절)
+    lang: 'ko' (X 기본 한글) | 'en' (Rumble 영문 테스트)
+    """
+    is_profit = (mode == "profit")
+
+    if not is_profit:
+        symbol = "HAEDAL/USDT"
+        candles = generate_ohlcv_series(0.1420, mode="capture", n_candles=54, seed=108)
+        entry_idx = 39
+        entry_price = candles[entry_idx]["c"]
+        sl_price = round(entry_price * 0.945, 5)
+        tp1 = round(entry_price * 1.08, 5)
+        tp2 = round(entry_price * 1.16, 5)
+        tp3 = round(entry_price * 1.26, 5)
+        headline_badge = "PROFIT SETUP"
+        roi_text = "+26.0% TARGET"
+        engine_subtitle = "REAL-TIME CAPTURE SNAPSHOT"
+        metrics_10 = [
+            {"k": "AI SCORE", "v": "94.2 / 100", "ok": True},
+            {"k": "RSI (14)", "v": "58.4 BULL", "ok": True},
+            {"k": "VOL SURGE", "v": "4.8x AVG", "ok": True},
+            {"k": "ATR VOLAT", "v": "3.42%", "ok": True},
+            {"k": "FUNDING", "v": "-0.024%", "ok": True},
+            {"k": "OI DELTA", "v": "+18.6%", "ok": True},
+            {"k": "EMA ALIGN", "v": "20>50>200", "ok": True},
+            {"k": "OBV SLOPE", "v": "+2.74 SIG", "ok": True},
+            {"k": "FIB ZONE", "v": "0.618 HOLD", "ok": True},
+            {"k": "R:R RATIO", "v": "1 : 3.4", "ok": True},
+        ]
+
+        if lang == "en":
+            segments = [
+                {
+                    "tag": "OPENING",
+                    "text": f"B.C.S AI Scanner just detected a high-conviction long setup on {symbol.split('/')[0]}.",
+                    "tts": f"B C S AI scanner just detected a high conviction long setup on {symbol.split('/')[0]}.",
+                },
+                {
+                    "tag": "WATCH TILL END",
+                    "text": "Full entry rationale is revealed at the end of the video — stay tuned! 👀",
+                    "tts": "The full entry rationale is revealed at the end of this video, so make sure to watch till the end.",
+                },
+                {
+                    "tag": "LEVELS",
+                    "text": f"Entry {entry_price:.5f} · Stop {sl_price:.5f} · Targets up to +26.0% (TP1~TP3).",
+                    "tts": f"Key entry sits near {entry_price:.4f}, with structured take profit targets up to twenty six percent.",
+                },
+                {
+                    "tag": "ENTRY RATIONALE",
+                    "text": "Capture Reason: 4.8x volume surge, negative funding squeeze, 0.618 Fib defense & full EMA alignment.",
+                    "tts": "Here is the capture rationale: four point eight x volume surge, negative funding squeeze, and clean golden pocket defense.",
+                },
+                {
+                    "tag": "RUMBLE CTA",
+                    "text": "Visit our channel to watch real-time chart videos! (Not Financial Advice)",
+                    "tts": "Visit our channel to watch real-time chart videos!",
+                },
+            ]
+        else:
+            segments = [
+                {
+                    "tag": "B.C.S 포착",
+                    "text": f"B.C.S 스캐너가 {symbol.split('/')[0]} 94점 강력 매수 셋업을 포착했습니다.",
+                    "tts": f"비씨에스 스캐너가 {symbol.split('/')[0]} 구십사점 강력 매수 셋업을 포착했습니다.",
+                },
+                {
+                    "tag": "끝까지 확인",
+                    "text": "영상 끝에 진입 근거가 나오니 꼭 확인하세요 👀",
+                    "tts": "영상 끝에 진입 근거가 나오니 꼭 확인하세요.",
+                },
+                {
+                    "tag": "핵심 가격대",
+                    "text": f"진입가 {entry_price:.5f} · 손절 {sl_price:.5f} · 목표가 TP1~TP3 (+26.0%)",
+                    "tts": f"진입 구간과 손절 라인을 기준으로 일차부터 삼차 목표가 최대 플러스 이십육 퍼센트 구간을 추적합니다.",
+                },
+                {
+                    "tag": "포착 진입 근거",
+                    "text": "진입 근거: 거래량 4.8배 폭증 · 음수 펀딩(-0.024%) · 피보나치 0.618 지지 · EMA 정배열 완성 (투자 조언 아님)",
+                    "tts": "포착 진입 근거입니다. 평균 대비 사점팔배 거래량 폭증과 음수 펀딩비, 피보나치 영점 육일팔 지지 및 이평선 정배열이 동시에 확인되었습니다.",
+                },
+            ]
     else:
-        selected = {int(x.strip()) for x in raw_sel.split(",") if x.strip().isdigit()}
-        if not selected:
-            selected = {4, 5}
+        symbol = "MOVE/USDT"
+        candles = generate_ohlcv_series(0.4150, mode="profit", n_candles=54, seed=209)
+        entry_idx = 14
+        entry_price = candles[entry_idx]["c"]
+        final_price = candles[-1]["c"]
+        realized_pct = max(18.4, ((final_price - entry_price) / entry_price) * 100.0)
+        sl_price = round(entry_price * 0.94, 5)
+        tp1 = round(entry_price * 1.07, 5)
+        tp2 = round(entry_price * 1.14, 5)
+        tp3 = round(max(final_price * 0.985, entry_price * 1.21), 5)
+        headline_badge = "PROFIT"
+        roi_text = f"+{realized_pct:.1f}%"
+        engine_subtitle = "TAKE-PROFIT VERIFICATION SNAPSHOT"
+        metrics_10 = [
+            {"k": "AI SCORE", "v": "91.8 / 100", "ok": True},
+            {"k": "RSI ENTRY", "v": "54.2 → 74.1", "ok": True},
+            {"k": "VOL SURGE", "v": "5.3x BREAK", "ok": True},
+            {"k": "ATR VOLAT", "v": "4.15%", "ok": True},
+            {"k": "FUNDING", "v": "-0.031%", "ok": True},
+            {"k": "OI DELTA", "v": "+24.9%", "ok": True},
+            {"k": "HOLD TIME", "v": "11H 40M", "ok": True},
+            {"k": "MAX DD", "v": "-1.4% ONLY", "ok": True},
+            {"k": "TP STATUS", "v": "TP1·2·3 HIT", "ok": True},
+            {"k": "REALIZED", "v": f"+{realized_pct:.1f}%", "ok": True},
+        ]
 
-    sig_coin, prof_coin, weekly_summary = load_real_samples()
-    send_telegram_text(
-        f"🐂 [{BRAND_NAME} ({WATERMARK_HANDLE}) 1차 테스트 시작 · 선택: {sorted(selected)}]\n"
-        f"• 닉네임·워터마크 전면 변경: {BRAND_NAME} / {WATERMARK_HANDLE}\n"
-        f"• AI 엔진 오프닝 2초 표시(1~3s) → 블러 페이드 & 차트 즉시 시작(3~4s)\n"
-        f"• 오프닝 직후 '영상 끝에 진입 근거가 나오니 꼭 확인하세요' + 포착근거 맨 마지막 배치\n"
-        f"• 잠시 후 풀HD 영상이 도착합니다!"
+        if lang == "en":
+            segments = [
+                {
+                    "tag": "PROFIT HIT",
+                    "text": f"B.C.S Profit Recap! {symbol.split('/')[0]} smashed TP3 for {roi_text}!",
+                    "tts": f"B C S profit recap! {symbol.split('/')[0]} smashed take profit three for plus {realized_pct:.1f} percent!",
+                },
+                {
+                    "tag": "WATCH TILL END",
+                    "text": "Original entry rationale is revealed at the end — don't miss it! 👀",
+                    "tts": "The original entry rationale is revealed at the end of the video, so make sure to watch till the end.",
+                },
+                {
+                    "tag": "PROFIT RUN",
+                    "text": f"Clean breakout from {entry_price:.4f} straight through TP1, TP2, and TP3 with only -1.4% drawdown.",
+                    "tts": "Price broke out cleanly from our alert zone and swept every target with minimal drawdown.",
+                },
+                {
+                    "tag": "ENTRY RATIONALE",
+                    "text": "Why B.C.S alerted: 5.3x volume breakout, -0.031% funding short squeeze & +24.9% OI expansion.",
+                    "tts": "Here is why B C S caught this move early: five point three x volume breakout, negative funding squeeze, and surging open interest.",
+                },
+                {
+                    "tag": "RUMBLE CTA",
+                    "text": "Visit our channel to watch real-time chart videos! (Not Financial Advice)",
+                    "tts": "Visit our channel to watch real-time chart videos!",
+                },
+            ]
+        else:
+            segments = [
+                {
+                    "tag": "PROFIT 달성",
+                    "text": f"B.C.S 익절 리캡! {symbol.split('/')[0]} 최종 목표가 돌파 {roi_text} 수익 달성!",
+                    "tts": f"비씨에스 익절 리캡! {symbol.split('/')[0]} 종목이 최종 목표가를 돌파하며 플러스 {realized_pct:.1f} 퍼센트 수익을 달성했습니다!",
+                },
+                {
+                    "tag": "끝까지 확인",
+                    "text": "영상 끝에 진입 근거가 나오니 꼭 확인하세요 👀",
+                    "tts": "영상 끝에 진입 근거가 나오니 꼭 확인하세요.",
+                },
+                {
+                    "tag": "수익 흐름",
+                    "text": f"포착가 {entry_price:.4f} 진입 후 최대 낙폭 -1.4% 이내로 TP1·TP2·TP3 연속 돌파!",
+                    "tts": "포착 구간 진입 이후 큰 흔들림 없이 일차, 이차, 삼차 목표가를 차례로 돌파하며 완벽한 추세가 터졌습니다.",
+                },
+                {
+                    "tag": "포착 진입 근거",
+                    "text": "포착 당시 근거: 매집봉 5.3배 거래량 폭발 · 음수 펀딩(-0.031%) 숏스퀴즈 · 미결제약정 +24.9% 급증 (투자 조언 아님)",
+                    "tts": "당시 포착 진입 근거입니다. 오점삼배 거래량 폭발과 음수 펀딩비 숏스퀴즈, 그리고 미결제약정 급증이 동시에 포착된 자리였습니다.",
+                },
+            ]
+
+    return {
+        "mode": mode,
+        "lang": lang,
+        "brandShort": BRAND_SHORT,
+        "brandFull": BRAND_FULL,
+        "handle": BRAND_HANDLE,
+        "rumbleUrl": RUMBLE_TIP_URL,
+        "symbol": symbol,
+        "headlineBadge": headline_badge,
+        "roiText": roi_text,
+        "engineSubtitle": engine_subtitle,
+        "entryIdx": entry_idx,
+        "entryPrice": entry_price,
+        "slPrice": sl_price,
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "candles": candles,
+        "metrics10": metrics_10,
+        "segments": segments,
+    }
+
+
+# =============================================================================
+# 4. 시안 4 HTML/Canvas 렌더러 (0~1s 썸네일 / 1~3s AI 엔진 2초 / 3~4s 블러전환 / 차트)
+# =============================================================================
+DEMO4_HTML_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #040812;
+    font-family: 'Noto Sans CJK KR', 'Malgun Gothic', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif;
+    color: #eaf6ff;
+  }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="1080" height="1920"></canvas>
+<script>
+__BULL_3D_JS__
+</script>
+<script>
+const DATA = __PAYLOAD_JSON__;
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const W = 1080, H = 1920;
+
+// 결정론적 무작위 노드 활성화 순서 생성 (좌우 동시 하강 X → 완전 무작위 신경망 점화)
+const NODE_ORDER = [7, 2, 9, 0, 5, 8, 3, 6, 1, 4];
+
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function easeOutCubic(x) { return 1 - Math.pow(1 - clamp(x, 0, 1), 3); }
+function easeInOutQuad(x) {
+  x = clamp(x, 0, 1);
+  return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+}
+
+function roundRect(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+function wrapText(c, text, maxWidth) {
+  const words = text.split(' ');
+  const lines = [];
+  let line = '';
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? (line + ' ' + words[i]) : words[i];
+    if (c.measureText(test).width > maxWidth && line) {
+      lines.push(line);
+      line = words[i];
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// 공통 배경 그리드
+function drawBackground(t) {
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0.0, '#050b16');
+  bg.addColorStop(0.5, '#071122');
+  bg.addColorStop(1.0, '#030710');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // 미세 사이버 그리드
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.045)';
+  ctx.lineWidth = 1;
+  const step = 60;
+  for (let x = 0; x <= W; x += step) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y <= H; y += step) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  // 상단 은은한 에메랄드 글로우
+  const glow = ctx.createRadialGradient(W * 0.5, 220, 40, W * 0.5, 220, 560);
+  glow.addColorStop(0, 'rgba(0, 245, 160, 0.12)');
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, 760);
+}
+
+// =====================================================================
+// 메인 차트 화면 (3.0s부터 즉시 시작 — 레이더 없음, 상단 PROFIT 단일 표기)
+// =====================================================================
+function drawChartScene(t) {
+  const isProfit = DATA.mode === 'profit';
+  const accent = isProfit ? '#00ff9d' : '#00f5a0';
+  const chartT = Math.max(0, t - 3.0);
+  const totalChartDur = Math.max(12.0, DATA.totalDuration - 3.0);
+  const prog = clamp(chartT / (totalChartDur * 0.78), 0, 1);
+
+  // 1. 최상단 헤더 바 (GOLD 삭제 → 깔끔한 B.C.S + PROFIT 단일 표기)
+  roundRect(ctx, 44, 48, W - 88, 146, 26);
+  ctx.fillStyle = 'rgba(10, 20, 36, 0.90)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 245, 160, 0.42)';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // 좌측 브랜드 & 종목명
+  ctx.fillStyle = accent;
+  ctx.font = '800 32px sans-serif';
+  ctx.fillText(`${DATA.brandShort}  ·  ${DATA.handle}`, 78, 102);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 52px sans-serif';
+  ctx.fillText(DATA.symbol, 78, 164);
+
+  // 우측 PROFIT 배지 (GOLD 단어 완전 삭제)
+  const badgeW = 350, badgeH = 98, badgeX = W - 44 - badgeW - 22, badgeY = 72;
+  const bGrad = ctx.createLinearGradient(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH);
+  bGrad.addColorStop(0, isProfit ? 'rgba(0, 255, 157, 0.25)' : 'rgba(0, 229, 255, 0.22)');
+  bGrad.addColorStop(1, 'rgba(0, 245, 160, 0.08)');
+  roundRect(ctx, badgeX, badgeY, badgeW, badgeH, 20);
+  ctx.fillStyle = bGrad;
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#aefce0';
+  ctx.font = '800 24px sans-serif';
+  ctx.fillText(DATA.headlineBadge, badgeX + badgeW / 2, badgeY + 36);
+
+  // 실시간 카운트업 ROI
+  ctx.fillStyle = accent;
+  ctx.font = '900 42px sans-serif';
+  ctx.fillText(DATA.roiText, badgeX + badgeW / 2, badgeY + 82);
+  ctx.textAlign = 'left';
+
+  // 2. 메인 캔들차트 카드
+  const cx0 = 44, cy0 = 224, cw = W - 88, ch = 1090;
+  roundRect(ctx, cx0, cy0, cw, ch, 28);
+  ctx.fillStyle = 'rgba(7, 15, 29, 0.92)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.25)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 차트 내부 상단 미니 상태바 ("PROFIT" 단독 표기)
+  ctx.fillStyle = 'rgba(0, 245, 160, 0.12)';
+  roundRect(ctx, cx0 + 26, cy0 + 22, 168, 42, 12);
+  ctx.fill();
+  ctx.fillStyle = accent;
+  ctx.font = '800 22px sans-serif';
+  ctx.fillText('● PROFIT', cx0 + 48, cy0 + 50);
+
+  ctx.fillStyle = '#8fb3d4';
+  ctx.font = '700 22px sans-serif';
+  ctx.fillText('15M FUTURES  |  AI FIB & TARGET OVERLAY', cx0 + 214, cy0 + 50);
+
+  // 워터마크 (@BCS_scanner)
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
+  ctx.font = '900 84px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${DATA.brandShort}  ${DATA.handle}`, cx0 + cw / 2, cy0 + ch * 0.48);
+  ctx.restore();
+  ctx.textAlign = 'left';
+
+  // 캔들 가격 범위 계산
+  const candles = DATA.candles;
+  const visibleCount = Math.max(8, Math.floor(10 + (candles.length - 10) * easeOutCubic(prog)));
+  const plotX = cx0 + 32, plotY = cy0 + 96, plotW = cw - 170, plotH = ch - 260;
+
+  let minP = Math.min(DATA.slPrice, ...candles.map(c => c.l));
+  let maxP = Math.max(DATA.tp3, ...candles.map(c => c.h));
+  const pad = (maxP - minP) * 0.08;
+  minP -= pad; maxP += pad;
+
+  const yOf = (p) => plotY + plotH - ((p - minP) / (maxP - minP)) * plotH;
+
+  // 수평 가격 그리드 + 우측 가격 축
+  ctx.font = '600 20px monospace';
+  for (let g = 0; g <= 5; g++) {
+    const py = plotY + (plotH * g) / 5;
+    const pv = maxP - ((maxP - minP) * g) / 5;
+    ctx.strokeStyle = 'rgba(130, 180, 220, 0.09)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(plotX, py); ctx.lineTo(plotX + plotW, py); ctx.stroke();
+    ctx.fillStyle = '#6f8ea8';
+    ctx.fillText(pv.toFixed(4), plotX + plotW + 14, py + 7);
+  }
+
+  // TP3 / TP2 / TP1 / ENTRY / SL 가이드 라인
+  const levels = [
+    { label: 'TP3', price: DATA.tp3, color: '#00ff9d' },
+    { label: 'TP2', price: DATA.tp2, color: '#00e5ff' },
+    { label: 'TP1', price: DATA.tp1, color: '#47ffd1' },
+    { label: 'ENTRY', price: DATA.entryPrice, color: '#ffffff' },
+    { label: 'SL', price: DATA.slPrice, color: '#ff4d6d' }
+  ];
+
+  // 진입~TP3 수익 영역 은은한 녹색 그라데이션
+  const yEntry = yOf(DATA.entryPrice);
+  const yTp3 = yOf(DATA.tp3);
+  const zoneGrad = ctx.createLinearGradient(0, yTp3, 0, yEntry);
+  zoneGrad.addColorStop(0, 'rgba(0, 255, 157, 0.14)');
+  zoneGrad.addColorStop(1, 'rgba(0, 255, 157, 0.02)');
+  ctx.fillStyle = zoneGrad;
+  ctx.fillRect(plotX, yTp3, plotW, Math.max(0, yEntry - yTp3));
+
+  levels.forEach(lv => {
+    const ly = yOf(lv.price);
+    ctx.save();
+    ctx.strokeStyle = lv.color;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = lv.label === 'ENTRY' ? 2.2 : 1.8;
+    ctx.setLineDash(lv.label === 'ENTRY' ? [10, 6] : [6, 6]);
+    ctx.beginPath(); ctx.moveTo(plotX, ly); ctx.lineTo(plotX + plotW, ly); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+
+    roundRect(ctx, plotX + plotW + 8, ly - 15, 126, 30, 7);
+    ctx.fillStyle = lv.color;
+    ctx.fill();
+    ctx.fillStyle = '#041018';
+    ctx.font = '800 18px sans-serif';
+    ctx.fillText(`${lv.label} ${lv.price.toFixed(3)}`, plotX + plotW + 14, ly + 6);
+    ctx.restore();
+  });
+
+  // 캔들 + 거래량 바 + EMA20 곡선
+  const stepX = plotW / candles.length;
+  const maxVol = Math.max(...candles.map(c => c.v));
+  const volBaseY = cy0 + ch - 28;
+  const volMaxH = 128;
+
+  const emaPts = [];
+  let emaVal = candles[0].c;
+  const alphaEma = 2 / (12 + 1);
+
+  for (let i = 0; i < visibleCount; i++) {
+    const c = candles[i];
+    emaVal = i === 0 ? c.c : (c.c * alphaEma + emaVal * (1 - alphaEma));
+    const cxBar = plotX + (i + 0.5) * stepX;
+    emaPts.push({ x: cxBar, y: yOf(emaVal) });
+
+    const bull = c.c >= c.o;
+    const col = bull ? '#00f5a0' : '#ff4d6d';
+
+    // 거래량 바
+    const vh = (c.v / maxVol) * volMaxH;
+    ctx.fillStyle = bull ? 'rgba(0, 245, 160, 0.28)' : 'rgba(255, 77, 109, 0.25)';
+    ctx.fillRect(cxBar - stepX * 0.34, volBaseY - vh, stepX * 0.68, vh);
+
+    // 캔들 심지 & 몸통
+    const yH = yOf(c.h), yL = yOf(c.l), yO = yOf(c.o), yC = yOf(c.c);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(cxBar, yH); ctx.lineTo(cxBar, yL); ctx.stroke();
+
+    const bodyY = Math.min(yO, yC);
+    const bodyH = Math.max(3.5, Math.abs(yC - yO));
+    ctx.fillStyle = col;
+    ctx.fillRect(cxBar - stepX * 0.34, bodyY, stepX * 0.68, bodyH);
+  }
+
+  // EMA 라인
+  if (emaPts.length > 1) {
+    ctx.save();
+    ctx.strokeStyle = '#00e5ff';
+    ctx.shadowColor = '#00e5ff';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(emaPts[0].x, emaPts[0].y);
+    for (let i = 1; i < emaPts.length; i++) ctx.lineTo(emaPts[i].x, emaPts[i].y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 포착 마커 화살표
+  if (visibleCount > DATA.entryIdx) {
+    const ex = plotX + (DATA.entryIdx + 0.5) * stepX;
+    const ey = yOf(candles[DATA.entryIdx].l) + 28;
+    ctx.save();
+    ctx.fillStyle = '#00ff9d';
+    ctx.shadowColor = '#00ff9d';
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.moveTo(ex, ey - 22);
+    ctx.lineTo(ex - 16, ey + 8);
+    ctx.lineTo(ex + 16, ey + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = '900 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('B.C.S ENTRY', ex, ey + 34);
+    ctx.restore();
+    ctx.textAlign = 'left';
+  }
+
+  // 3. 하단 HUD 영역: 좌측 확대된 3D 얼굴 단독 황소 + 콧김 / 우측 축소 자막 박스
+  const hudY = 1354;
+  const hudH = 472;
+
+  // 현재 활성 자막 구간 찾기
+  let curSeg = DATA.segments[0];
+  let segProgress = 0;
+  for (let i = 0; i < DATA.segments.length; i++) {
+    const s = DATA.segments[i];
+    if (t >= s.start && t <= s.end + 0.25) {
+      curSeg = s;
+      segProgress = clamp((t - s.start) / Math.max(0.5, s.end - s.start), 0, 1);
+      break;
+    }
+    if (t > s.end) curSeg = s;
+  }
+
+  // (좌측) 확대된 3D 얼굴 황소 봇 (기존 대비 대폭 확대: 반경 158px)
+  const bullCx = 214;
+  const bullCy = hudY + 224;
+  const speakingNow = (t >= 3.2 && t <= DATA.totalDuration - 0.5);
+  window.BCSBull3D.drawBull3DFace(ctx, bullCx, bullCy, 158, t, {
+    theme: isProfit ? 'profit' : 'bull',
+    speaking: speakingNow,
+    steamBoost: 1.15,
+    showHalo: true
+  });
+
+  // 봇 하단 네임플레이트
+  roundRect(ctx, 74, hudY + 402, 280, 44, 14);
+  ctx.fillStyle = 'rgba(0, 245, 160, 0.16)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 245, 160, 0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#00ff9d';
+  ctx.font = '800 22px sans-serif';
+  ctx.fillText('B.C.S AI BULL BOT', 214, hudY + 432);
+  ctx.textAlign = 'left';
+
+  // (우측) 조금 더 우측으로 축소된 고대비 자막 카드 (x=414, w=622)
+  const subX = 414, subY = hudY + 26, subW = W - subX - 44, subH = 418;
+  roundRect(ctx, subX, subY, subW, subH, 26);
+  ctx.fillStyle = 'rgba(9, 19, 36, 0.94)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 245, 160, 0.50)';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // 자막 상단 태그 배지
+  const isHook = curSeg.tag.includes('끝까지') || curSeg.tag.includes('WATCH');
+  const isReason = curSeg.tag.includes('근거') || curSeg.tag.includes('RATIONALE');
+  const tagColor = isHook ? '#ffd166' : (isReason ? '#00e5ff' : '#00ff9d');
+
+  roundRect(ctx, subX + 26, subY + 26, 260, 46, 12);
+  ctx.fillStyle = tagColor;
+  ctx.fill();
+  ctx.fillStyle = '#04101a';
+  ctx.font = '900 24px sans-serif';
+  ctx.fillText(`▶ ${curSeg.tag}`, subX + 42, subY + 57);
+
+  // 진행률 도트
+  ctx.fillStyle = '#7ea6c8';
+  ctx.font = '700 20px monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(`${Math.min(t, DATA.totalDuration).toFixed(1)}s / ${DATA.totalDuration.toFixed(0)}s`, subX + subW - 26, subY + 56);
+  ctx.textAlign = 'left';
+
+  // 자막 본문 (자연스러운 줄바꿈)
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 35px sans-serif';
+  const lines = wrapText(ctx, curSeg.text, subW - 56);
+  const startTextY = subY + 132;
+  lines.slice(0, 5).forEach((ln, idx) => {
+    ctx.fillText(ln, subX + 28, startTextY + idx * 50);
+  });
+
+  // 자막 박스 하단 실시간 음성 웨이브폼
+  const waveY = subY + subH - 42;
+  for (let b = 0; b < 32; b++) {
+    const amp = speakingNow
+      ? 6 + Math.abs(Math.sin(t * 11.0 + b * 0.65)) * 22
+      : 4;
+    ctx.fillStyle = b % 2 === 0 ? 'rgba(0, 255, 157, 0.72)' : 'rgba(0, 229, 255, 0.65)';
+    ctx.fillRect(subX + 28 + b * 17.5, waveY - amp / 2, 9, amp);
+  }
+
+  // 4. 최하단 풋터 (브랜드 + 럼블 팁 주소)
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#7395b4';
+  ctx.font = '700 22px sans-serif';
+  ctx.fillText(`${DATA.brandFull} (${DATA.handle})  ·  ${DATA.rumbleUrl}  ·  NFA`, W / 2, H - 34);
+  ctx.textAlign = 'left';
+}
+
+// =====================================================================
+// AI 신경망 엔진 오버레이 (1.0s~3.0s 2초 선명 → 3.0s~4.0s 블러 페이드아웃)
+// 중앙 3D 얼굴 황소+콧김 + 포착 실측 10개 수치 + 무작위 신경망 점화
+// =====================================================================
+function drawAIEngineOverlay(t, opacity, blurPx) {
+  if (opacity <= 0.01) return;
+  const engT = Math.max(0, t - 1.0); // 엔진 내부 경과 시간 (0 ~ 3초)
+
+  ctx.save();
+  ctx.globalAlpha = clamp(opacity, 0, 1);
+  if (blurPx > 0.2) {
+    ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
+  }
+
+  // 깊은 퀀트 다크 배경
+  const bg = ctx.createRadialGradient(W / 2, H * 0.44, 80, W / 2, H * 0.44, 1180);
+  bg.addColorStop(0.0, '#0a1d33');
+  bg.addColorStop(0.55, '#050d1c');
+  bg.addColorStop(1.0, '#02050c');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // 상단 타이틀 카드
+  roundRect(ctx, 56, 76, W - 112, 168, 28);
+  ctx.fillStyle = 'rgba(10, 24, 44, 0.90)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 245, 160, 0.55)';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#00e5ff';
+  ctx.font = '800 26px monospace';
+  ctx.fillText(`B.C.S NEURAL ENGINE v4.2  ·  ${DATA.engineSubtitle}`, W / 2, 128);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 58px sans-serif';
+  ctx.fillText(`${DATA.symbol}  ·  ${DATA.headlineBadge}`, W / 2, 206);
+  ctx.textAlign = 'left';
+
+  // 중앙 3D 얼굴 황소 AI 코어 위치
+  const coreX = W / 2;
+  const coreY = 890;
+
+  // 10개 실측 지표 노드 배치 (좌 5개, 우 5개 — 점화는 NODE_ORDER 무작위 순서!)
+  const nodeCoords = [];
+  for (let i = 0; i < 10; i++) {
+    const isLeft = i < 5;
+    const row = i % 5;
+    const cardW = 310, cardH = 122;
+    const x = isLeft ? 54 : (W - 54 - cardW);
+    const y = 330 + row * 246;
+    nodeCoords.push({
+      idx: i,
+      x, y, w: cardW, h: cardH,
+      anchorX: isLeft ? (x + cardW) : x,
+      anchorY: y + cardH / 2,
+      metric: DATA.metrics10[i]
+    });
+  }
+
+  // 먼저 신경망 연결선 + 빛 패킷 그리기
+  nodeCoords.forEach((nd) => {
+    const orderRank = NODE_ORDER.indexOf(nd.idx); // 0~9 무작위 점화 순위
+    const fireStart = orderRank * 0.14;           // 0.0s ~ 1.26s 사이 무작위 순차 점화
+    const active = clamp((engT - fireStart) / 0.35, 0, 1);
+
+    const ctrlX = (nd.anchorX + coreX) * 0.5;
+    const ctrlY = nd.anchorY * 0.72 + coreY * 0.28;
+
+    ctx.save();
+    ctx.strokeStyle = active > 0.05
+      ? `rgba(0, 245, 160, ${(0.22 + active * 0.58).toFixed(3)})`
+      : 'rgba(80, 130, 180, 0.14)';
+    ctx.lineWidth = active > 0.05 ? 3.0 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(nd.anchorX, nd.anchorY);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, coreX, coreY);
+    ctx.stroke();
+
+    // 이동하는 빛 패킷 (활성화된 노드 → 중앙 3D 황소 코어)
+    if (active > 0.05) {
+      const pT = ((engT * 1.35 + orderRank * 0.19) % 1.0);
+      const inv = 1 - pT;
+      const px = inv * inv * nd.anchorX + 2 * inv * pT * ctrlX + pT * pT * coreX;
+      const py = inv * inv * nd.anchorY + 2 * inv * pT * ctrlY + pT * pT * coreY;
+
+      ctx.shadowColor = '#00ff9d';
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = '#d6fff0';
+      ctx.beginPath();
+      ctx.arc(px, py, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+
+  // 3D 회전 파티클 오라 (중앙 3D 황소 배경)
+  for (let p = 0; p < 56; p++) {
+    const ang = (p / 56) * Math.PI * 2 + engT * 1.4;
+    const rad = 215 + Math.sin(p * 3.1 + engT * 2.5) * 34;
+    const px = coreX + Math.cos(ang) * rad;
+    const py = coreY + Math.sin(ang) * rad * 0.88;
+    const alpha = 0.25 + 0.55 * Math.abs(Math.sin(ang + engT));
+    ctx.fillStyle = p % 2 === 0
+      ? `rgba(0, 255, 157, ${alpha.toFixed(3)})`
+      : `rgba(0, 229, 255, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 중앙 3D 얼굴 단독 황소 + 콧김 (엔진 화면에서도 동일 적용!)
+  window.BCSBull3D.drawBull3DFace(ctx, coreX, coreY, 178, t, {
+    theme: DATA.mode === 'profit' ? 'profit' : 'bull',
+    speaking: true,
+    steamBoost: 1.35,
+    showHalo: true
+  });
+
+  // 10개 실측 데이터 카드 렌더링
+  nodeCoords.forEach((nd) => {
+    const orderRank = NODE_ORDER.indexOf(nd.idx);
+    const fireStart = orderRank * 0.14;
+    const active = easeOutCubic((engT - fireStart) / 0.32);
+
+    ctx.save();
+    roundRect(ctx, nd.x, nd.y, nd.w, nd.h, 20);
+    ctx.fillStyle = active > 0.1
+      ? `rgba(11, 28, 48, ${(0.82 + 0.14 * active).toFixed(3)})`
+      : 'rgba(8, 16, 30, 0.65)';
+    ctx.fill();
+    ctx.strokeStyle = active > 0.1
+      ? `rgba(0, 255, 157, ${(0.35 + 0.65 * active).toFixed(3)})`
+      : 'rgba(90, 130, 170, 0.25)';
+    ctx.lineWidth = active > 0.1 ? 2.6 : 1.4;
+    ctx.stroke();
+
+    // 상태 LED
+    ctx.fillStyle = active > 0.2 ? '#00ff9d' : '#35516d';
+    ctx.beginPath();
+    ctx.arc(nd.x + 26, nd.y + 36, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 지표 키
+    ctx.fillStyle = '#8cb6d9';
+    ctx.font = '800 22px monospace';
+    ctx.fillText(nd.metric.k, nd.x + 46, nd.y + 44);
+
+    // 실측 수치 값
+    ctx.fillStyle = active > 0.2 ? '#ffffff' : '#55708a';
+    ctx.font = '900 34px sans-serif';
+    ctx.fillText(nd.metric.v, nd.x + 24, nd.y + 96);
+    ctx.restore();
+  });
+
+  // 하단 AI 컨센서스 프로그레스 바
+  const barX = 76, barY = 1664, barW = W - 152, barH = 140;
+  roundRect(ctx, barX, barY, barW, barH, 24);
+  ctx.fillStyle = 'rgba(10, 24, 44, 0.90)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const scanPct = Math.round(clamp(engT / 1.75, 0, 1) * 100);
+  ctx.fillStyle = '#00ff9d';
+  ctx.font = '800 28px monospace';
+  ctx.fillText(`AI QUANT CONSENSUS VERIFIED: ${scanPct}%`, barX + 34, barY + 56);
+
+  // 진행 막대
+  roundRect(ctx, barX + 34, barY + 80, barW - 68, 28, 14);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+  ctx.fill();
+  const fillW = Math.max(28, (barW - 68) * (scanPct / 100));
+  const pGrad = ctx.createLinearGradient(barX + 34, 0, barX + 34 + fillW, 0);
+  pGrad.addColorStop(0, '#00e5ff');
+  pGrad.addColorStop(1, '#00ff9d');
+  roundRect(ctx, barX + 34, barY + 80, fillW, 28, 14);
+  ctx.fillStyle = pGrad;
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// =====================================================================
+// 0.0s ~ 1.0s 고임팩트 썸네일 오버레이
+// =====================================================================
+function drawThumbnail(t) {
+  drawBackground(t);
+  const isProfit = DATA.mode === 'profit';
+  const accent = isProfit ? '#00ff9d' : '#00f5a0';
+
+  // 배경 대각선 하이라이트
+  const grad = ctx.createRadialGradient(W / 2, 760, 60, W / 2, 760, 720);
+  grad.addColorStop(0, 'rgba(0, 245, 160, 0.24)');
+  grad.addColorStop(0.6, 'rgba(0, 229, 255, 0.08)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 상단 B.C.S 브랜드 필
+  roundRect(ctx, W / 2 - 260, 110, 520, 76, 38);
+  ctx.fillStyle = 'rgba(0, 245, 160, 0.16)';
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = accent;
+  ctx.font = '900 34px sans-serif';
+  ctx.fillText(`${DATA.brandShort}  ·  ${DATA.handle}`, W / 2, 160);
+
+  // 대형 중앙 3D 얼굴 황소 + 콧김
+  window.BCSBull3D.drawBull3DFace(ctx, W / 2, 660, 290, t + 0.4, {
+    theme: isProfit ? 'profit' : 'bull',
+    speaking: false,
+    steamBoost: 1.4,
+    showHalo: true
+  });
+
+  // 종목명 & PROFIT 배지
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 96px sans-serif';
+  ctx.fillText(DATA.symbol, W / 2, 1170);
+
+  roundRect(ctx, 130, 1236, W - 260, 178, 34);
+  ctx.fillStyle = 'rgba(0, 255, 157, 0.18)';
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.fillStyle = '#c8ffea';
+  ctx.font = '800 36px sans-serif';
+  ctx.fillText(DATA.headlineBadge, W / 2, 1300);
+  ctx.fillStyle = accent;
+  ctx.font = '900 84px sans-serif';
+  ctx.fillText(DATA.roiText, W / 2, 1390);
+
+  // 하단 리텐션 티저 문구
+  ctx.fillStyle = '#ffd166';
+  ctx.font = '800 38px sans-serif';
+  const hookLine = DATA.lang === 'en'
+    ? 'AI ENTRY RATIONALE AT THE END 👀'
+    : '영상 끝에 진입 근거 공개 👀';
+  ctx.fillText(hookLine, W / 2, 1560);
+
+  ctx.fillStyle = '#7ea6c8';
+  ctx.font = '700 26px sans-serif';
+  ctx.fillText(`${DATA.brandFull}  ·  ${DATA.rumbleUrl}`, W / 2, 1790);
+  ctx.textAlign = 'left';
+}
+
+// =====================================================================
+// 메인 프레임 렌더 진입점 (Playwright에서 t초 단위로 정밀 호출)
+// =====================================================================
+window.renderFrame = function(t) {
+  ctx.clearRect(0, 0, W, H);
+
+  if (t < 1.0) {
+    // 0~1초: 썸네일
+    drawThumbnail(t);
+  } else if (t < 3.0) {
+    // 1~3초: AI 엔진 2초간 100% 선명 표시
+    drawAIEngineOverlay(t, 1.0, 0.0);
+  } else if (t < 4.0) {
+    // 3~4초: 엔진 화면 블러 페이드아웃되면서 차트 즉시 시작
+    const fade = easeInOutQuad((t - 3.0) / 1.0);
+    drawBackground(t);
+    drawChartScene(t);
+    drawAIEngineOverlay(t, 1.0 - fade, fade * 18.0);
+  } else {
+    // 4초~: 메인 차트 + 확대 3D 황소+콧김 + 우측 축소 자막
+    drawBackground(t);
+    drawChartScene(t);
+  }
+};
+
+window.renderFrame(0);
+</script>
+</body>
+</html>
+"""
+
+
+# =============================================================================
+# 5. 시안 5 HTML/Canvas 렌더러 (B.C.S AI QUANT TRADING DESK — 8개 라이브 패널)
+#    상단 중앙 3D 얼굴 단독 황소 AI 코어 + 콧김 + 3D 파티클 + 10노드 + 레이더 등
+# =============================================================================
+DEMO5_HTML_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #030712;
+    font-family: 'Noto Sans CJK KR', 'Malgun Gothic', 'Segoe UI', sans-serif;
+    color: #e6f4ff;
+  }
+  canvas { display: block; width: 1080px; height: 1920px; }
+</style>
+</head>
+<body>
+<canvas id="desk" width="1080" height="1920"></canvas>
+<script>
+__BULL_3D_JS__
+</script>
+<script>
+const DESK = __PAYLOAD_JSON__;
+const canvas = document.getElementById('desk');
+const ctx = canvas.getContext('2d');
+const W = 1080, H = 1920;
+
+function roundRect(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+function drawPanel(x, y, w, h, title, accent) {
+  roundRect(ctx, x, y, w, h, 20);
+  ctx.fillStyle = 'rgba(8, 17, 33, 0.90)';
+  ctx.fill();
+  ctx.strokeStyle = accent || 'rgba(0, 229, 255, 0.30)';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  if (title) {
+    ctx.fillStyle = '#00ff9d';
+    ctx.font = '800 20px monospace';
+    ctx.fillText(`● ${title}`, x + 18, y + 32);
+  }
+}
+
+window.renderFrame = function(t) {
+  // 배경
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#040915');
+  bg.addColorStop(0.5, '#071124');
+  bg.addColorStop(1, '#03060f');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // 그리드
+  ctx.strokeStyle = 'rgba(0, 229, 255, 0.04)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 54) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 54) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  // =========================================================================
+  // 상단 헤더 + 상단 중앙 3D 얼굴 단독 황소 AI 코어 + 콧김
+  // =========================================================================
+  drawPanel(28, 28, W - 56, 210, '', 'rgba(0, 255, 157, 0.48)');
+
+  // 좌측 브랜드 & 누적 수익
+  ctx.fillStyle = '#00e5ff';
+  ctx.font = '800 22px monospace';
+  ctx.fillText('B.C.S AI QUANT TRADING DESK', 52, 74);
+
+  ctx.fillStyle = '#00ff9d';
+  ctx.font = '900 50px monospace';
+  const livePnl = 186.4 + Math.sin(t * 1.8) * 1.9;
+  ctx.fillText(`+${livePnl.toFixed(1)}%`, 52, 138);
+
+  ctx.fillStyle = '#8cb4d6';
+  ctx.font = '700 20px sans-serif';
+  ctx.fillText(`WEEKLY PROFIT  ·  ${DESK.handle}`, 52, 178);
+  ctx.fillStyle = '#62f5c3';
+  ctx.font = '700 18px monospace';
+  ctx.fillText('WIN RATE 81.4%  |  10 AGENTS LIVE', 52, 210);
+
+  // 상단 중앙 3D 얼굴 황소 AI 코어 + 콧김
+  window.BCSBull3D.drawBull3DFace(ctx, W / 2, 132, 86, t, {
+    theme: 'desk',
+    speaking: true,
+    steamBoost: 1.25,
+    showHalo: true
+  });
+
+  // 우측 실시간 상태
+  ctx.textAlign = 'right';
+  const secs = Math.floor(t);
+  ctx.fillStyle = '#00ff9d';
+  ctx.font = '800 24px monospace';
+  ctx.fillText(`LIVE  22:14:${String(10 + secs).padStart(2, '0')} KST`, W - 52, 74);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 32px sans-serif';
+  ctx.fillText('NEURAL ENGINE ON', W - 52, 128);
+
+  ctx.fillStyle = '#9ec3e2';
+  ctx.font = '700 20px monospace';
+  ctx.fillText('LATENCY: 14ms  |  GPU 3D SIM', W - 52, 172);
+  ctx.fillStyle = '#00e5ff';
+  ctx.fillText(DESK.rumbleUrl, W - 52, 208);
+  ctx.textAlign = 'left';
+
+  // =========================================================================
+  // 패널 1 & 2: 3D 회전 파티클 신경망 토러스 + 10개 AI 에이전트 빛 패킷 전송
+  // =========================================================================
+  drawPanel(28, 256, W - 56, 470, 'AI NEURAL MANIFOLD & 10 AGENT PACKET ROUTING', 'rgba(0, 229, 255, 0.36)');
+  const mCx = W / 2, mCy = 500;
+
+  // 10개 에이전트 노드 배치 & 빛 패킷
+  const agents = DESK.agents;
+  agents.forEach((ag, idx) => {
+    const isLeft = idx < 5;
+    const row = idx % 5;
+    const bx = isLeft ? 50 : (W - 294);
+    const by = 308 + row * 80;
+    const bw = 244, bh = 64;
+    const ax = isLeft ? (bx + bw) : bx;
+    const ay = by + bh / 2;
+
+    // 연결 곡선
+    const activePulse = 0.5 + 0.5 * Math.sin(t * 3.2 + idx * 1.1);
+    ctx.strokeStyle = `rgba(0, 245, 160, ${(0.18 + 0.42 * activePulse).toFixed(3)})`;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.quadraticCurveTo((ax + mCx) / 2, ay, mCx, mCy);
+    ctx.stroke();
+
+    // 이동 빛 패킷
+    const pt = (t * 0.85 + idx * 0.13) % 1.0;
+    const inv = 1 - pt;
+    const px = inv * inv * ax + 2 * inv * pt * ((ax + mCx) / 2) + pt * pt * mCx;
+    const py = inv * inv * ay + 2 * inv * pt * ay + pt * pt * mCy;
+    ctx.save();
+    ctx.fillStyle = idx % 2 === 0 ? '#00ff9d' : '#00e5ff';
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(px, py, 5.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // 노드 카드
+    roundRect(ctx, bx, by, bw, bh, 12);
+    ctx.fillStyle = 'rgba(12, 26, 48, 0.92)';
+    ctx.fill();
+    ctx.strokeStyle = activePulse > 0.65 ? 'rgba(0, 255, 157, 0.72)' : 'rgba(0, 229, 255, 0.30)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.fillStyle = '#8bb5d9';
+    ctx.font = '700 16px monospace';
+    ctx.fillText(ag.name, bx + 14, by + 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 22px monospace';
+    ctx.fillText(ag.val, bx + 14, by + 51);
+  });
+
+  // 중앙 3D 회전 토러스 매듭 파티클 (클로드 퀀트 대시보드 스타일)
+  const pts3d = [];
+  for (let i = 0; i < 160; i++) {
+    const u = (i / 160) * Math.PI * 2;
+    const v = u * 3 + t * 1.8;
+    const R = 108, r = 42;
+    const x0 = (R + r * Math.cos(v)) * Math.cos(u * 2 + t * 0.55);
+    const y0 = (R + r * Math.cos(v)) * Math.sin(u * 2 + t * 0.55);
+    const z0 = r * Math.sin(v) + Math.sin(u * 3 - t) * 28;
+
+    // 3D 회전
+    const ca = Math.cos(t * 0.7), sa = Math.sin(t * 0.7);
+    const rx = x0 * ca - z0 * sa;
+    const rz = x0 * sa + z0 * ca;
+    const ry = y0 * 0.85;
+    const sc = 360 / (360 - rz);
+    pts3d.push({ x: mCx + rx * sc, y: mCy + ry * sc, z: rz, idx: i });
+  }
+  pts3d.sort((a, b) => a.z - b.z);
+  pts3d.forEach((pt) => {
+    const depth = (pt.z + 90) / 180;
+    const alpha = Math.max(0.18, Math.min(0.95, depth));
+    ctx.fillStyle = pt.idx % 3 === 0
+      ? `rgba(0, 255, 157, ${alpha.toFixed(3)})`
+      : `rgba(0, 229, 255, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 2.2 + depth * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // =========================================================================
+  // 패널 3: 실시간 캔들차트 (중단 전체 폭)
+  // =========================================================================
+  drawPanel(28, 744, W - 56, 326, 'LIVE FUTURES EXECUTION CHART  ·  HAEDAL/USDT 15M', 'rgba(0, 255, 157, 0.34)');
+  const cX = 56, cY = 796, cW = W - 112, cH = 248;
+  const candles = DESK.candles;
+  const nVis = Math.max(16, Math.min(candles.length, Math.floor(18 + (t / DESK.duration) * (candles.length - 18))));
+  const minP = Math.min(...candles.map(c => c.l)) * 0.992;
+  const maxP = Math.max(...candles.map(c => c.h)) * 1.008;
+  const stepX = cW / candles.length;
+  for (let i = 0; i < nVis; i++) {
+    const c = candles[i];
+    const bx = cX + (i + 0.5) * stepX;
+    const yH = cY + cH - ((c.h - minP) / (maxP - minP)) * cH;
+    const yL = cY + cH - ((c.l - minP) / (maxP - minP)) * cH;
+    const yO = cY + cH - ((c.o - minP) / (maxP - minP)) * cH;
+    const yC = cY + cH - ((c.c - minP) / (maxP - minP)) * cH;
+    const bull = c.c >= c.o;
+    ctx.strokeStyle = bull ? '#00ff9d' : '#ff4d6d';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(bx, yH); ctx.lineTo(bx, yL); ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillRect(bx - stepX * 0.34, Math.min(yO, yC), stepX * 0.68, Math.max(3, Math.abs(yC - yO)));
+  }
+
+  // =========================================================================
+  // 패널 4 (좌): 3D 와이어프레임 수익 지형  /  패널 4 (우): 수익률 히트맵
+  // =========================================================================
+  drawPanel(28, 1088, 504, 314, '3D PROFIT TERRAIN', 'rgba(0, 229, 255, 0.32)');
+  const rows = 9, cols = 13;
+  for (let r = 0; r < rows; r++) {
+    ctx.beginPath();
+    for (let c = 0; c < cols; c++) {
+      const wave = Math.sin(c * 0.65 + t * 2.2) * Math.cos(r * 0.55 - t * 1.3) * 32
+                 + Math.sin((c + r) * 0.4 + t) * 16;
+      const sx = 64 + c * 34 + r * 5;
+      const sy = 1220 + r * 18 - wave;
+      if (c === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.strokeStyle = r % 2 === 0 ? 'rgba(0, 255, 157, 0.65)' : 'rgba(0, 229, 255, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+
+  drawPanel(548, 1088, 504, 314, 'SECTOR HEATMAP', 'rgba(0, 229, 255, 0.32)');
+  const hmRows = 4, hmCols = 5;
+  const hmLabels = ['BTC', 'ETH', 'SOL', 'LINK', 'WIF', 'MOVE', 'HAED', 'SUI', 'AVAX', 'NEAR', 'ARB', 'OP', 'TIA', 'INJ', 'APT', 'TON', 'DOGE', 'PEPE', 'W', 'ENA'];
+  for (let r = 0; r < hmRows; r++) {
+    for (let c = 0; c < hmCols; c++) {
+      const idx = r * hmCols + c;
+      const val = Math.sin(idx * 1.7 + t * 0.9) * 14 + 4.5;
+      const hx = 570 + c * 93, hy = 1140 + r * 61;
+      roundRect(ctx, hx, hy, 85, 53, 8);
+      ctx.fillStyle = val >= 0
+        ? `rgba(0, 230, 140, ${(0.22 + Math.min(0.6, val / 24)).toFixed(2)})`
+        : `rgba(255, 77, 109, ${(0.24 + Math.min(0.55, Math.abs(val) / 22)).toFixed(2)})`;
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 15px monospace';
+      ctx.fillText(hmLabels[idx], hx + 8, hy + 22);
+      ctx.font = '700 15px monospace';
+      ctx.fillText(`${val >= 0 ? '+' : ''}${val.toFixed(1)}%`, hx + 8, hy + 43);
+    }
+  }
+
+  // =========================================================================
+  // 패널 5 (좌): 실시간 스트리밍 AI 체결 로그
+  // 패널 6 (중): 회전 시그널 레이더 (시안 5번 전용 유지)
+  // 패널 7 (우): Top 3 스파크라인
+  // =========================================================================
+  drawPanel(28, 1420, 412, 384, 'LIVE AI EXECUTION LOG', 'rgba(0, 255, 157, 0.34)');
+  const logs = DESK.logs;
+  const scrollIdx = Math.floor(t * 1.4);
+  for (let i = 0; i < 8; i++) {
+    const item = logs[(scrollIdx + i) % logs.length];
+    const ly = 1476 + i * 39;
+    ctx.fillStyle = i === 0 ? '#00ff9d' : '#8cb6d8';
+    ctx.font = i === 0 ? '800 18px monospace' : '600 17px monospace';
+    ctx.fillText(item, 46, ly);
+  }
+
+  // 회전 시그널 레이더
+  drawPanel(456, 1420, 286, 384, 'SIGNAL RADAR', 'rgba(0, 229, 255, 0.36)');
+  const rCx = 599, rCy = 1628, rRad = 112;
+  for (let ring = 1; ring <= 3; ring++) {
+    ctx.strokeStyle = 'rgba(0, 245, 160, 0.25)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(rCx, rCy, (rRad * ring) / 3, 0, Math.PI * 2); ctx.stroke();
+  }
+  const sweep = t * 2.4;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 255, 157, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(rCx, rCy);
+  ctx.arc(rCx, rCy, rRad, sweep - 0.65, sweep);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#00ff9d';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(rCx, rCy);
+  ctx.lineTo(rCx + Math.cos(sweep) * rRad, rCy + Math.sin(sweep) * rRad);
+  ctx.stroke();
+  // 레이더 블립
+  [[0.4, 0.65], [2.1, 0.45], [3.9, 0.78], [5.2, 0.55]].forEach(([ang, dist], idx) => {
+    const bx = rCx + Math.cos(ang) * rRad * dist;
+    const by = rCy + Math.sin(ang) * rRad * dist;
+    ctx.fillStyle = idx % 2 === 0 ? '#00ff9d' : '#ffd166';
+    ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.restore();
+
+  // Top 3 스파크라인
+  drawPanel(758, 1420, 294, 384, 'TOP 3 LEADERS', 'rgba(0, 255, 157, 0.36)');
+  const top3 = [
+    { name: 'HAEDAL', pct: '+34.2%', phase: 0.2 },
+    { name: 'MOVE', pct: '+27.8%', phase: 1.4 },
+    { name: 'WIF', pct: '+21.5%', phase: 2.7 }
+  ];
+  top3.forEach((coin, idx) => {
+    const ty = 1474 + idx * 106;
+    roundRect(ctx, 776, ty, 258, 92, 14);
+    ctx.fillStyle = 'rgba(13, 28, 50, 0.88)';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 22px sans-serif';
+    ctx.fillText(coin.name, 792, ty + 32);
+    ctx.fillStyle = '#00ff9d';
+    ctx.font = '900 22px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(coin.pct, 1020, ty + 32);
+    ctx.textAlign = 'left';
+
+    ctx.strokeStyle = '#00ff9d';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (let k = 0; k <= 16; k++) {
+      const sx = 792 + k * 14.2;
+      const sy = ty + 76 - k * 1.9 - Math.sin(k * 0.7 + t * 2.5 + coin.phase) * 7;
+      if (k === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+  });
+
+  // =========================================================================
+  // 패널 8: 하단 실시간 전광판 티커
+  // =========================================================================
+  roundRect(ctx, 28, 1824, W - 56, 68, 18);
+  ctx.fillStyle = 'rgba(7, 19, 36, 0.96)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 255, 157, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(40, 1824, W - 80, 68);
+  ctx.clip();
+  const tickerText = `  ★ B.C.S (${DESK.handle}) AI QUANT DESK  |  HAEDAL +34.2%  |  MOVE +27.8%  |  WIF +21.5%  |  LINK +16.9%  |  WATCH LIVE ON RUMBLE: ${DESK.rumbleUrl}  |  DATA ONLY · NFA  `;
+  const offset = (t * 170) % 1650;
+  ctx.fillStyle = '#00ff9d';
+  ctx.font = '800 26px monospace';
+  ctx.fillText(tickerText + tickerText, 44 - offset, 1868);
+  ctx.restore();
+};
+
+window.renderFrame(0);
+</script>
+</body>
+</html>
+"""
+
+
+# =============================================================================
+# 6. 음성(edge-tts) 및 프로시저럴 SFX 생성 / 오디오 믹싱
+# =============================================================================
+async def synthesize_tts_segment(text: str, out_mp3: Path, lang: str = "ko") -> float:
+    """edge-tts로 구간 음성 생성 후 실제 길이(초) 반환. 실패 시 텍스트 길이 기반 추정치 반환."""
+    voice = "en-US-AndrewNeural" if lang == "en" else "ko-KR-InJoonNeural"
+    rate = "+6%" if lang == "ko" else "+4%"
+    try:
+        import edge_tts  # type: ignore
+        communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+        await communicate.save(str(out_mp3))
+        dur = probe_media_duration(out_mp3)
+        if dur > 0.2:
+            return dur
+    except Exception as e:
+        print(f"[WARN] edge-tts 실패(무음 폴백): {e}")
+
+    # 폴백: 한국어/영어 읽기 속도 기반 길이 산정
+    est = max(2.4, min(9.5, len(text) * (0.11 if lang == "ko" else 0.065)))
+    return est
+
+
+def probe_media_duration(media_path: Path) -> float:
+    try:
+        cmd = [
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(media_path),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        return float(res.stdout.strip())
+    except Exception:
+        return 0.0
+
+
+def generate_sfx_wav(out_wav: Path, duration: float, is_demo5: bool = False) -> None:
+    """Sci-Fi AI 부팅 사운드(1~3s), 블러 전환 우쉬(3s), 은은한 테크 펄스 생성."""
+    sr = 44100
+    n_samples = int(duration * sr)
+    t = np.linspace(0, duration, n_samples, endpoint=False)
+    sig = np.zeros(n_samples, dtype=np.float64)
+
+    # 은은한 베이스 앰비언트 테크 펄스
+    pulse_env = 0.5 + 0.5 * np.sin(2 * np.pi * 2.0 * t)
+    sig += 0.032 * np.sin(2 * np.pi * 62.0 * t) * (0.65 + 0.35 * pulse_env)
+    sig += 0.015 * np.sin(2 * np.pi * 124.0 * t + 0.4) * pulse_env
+
+    if not is_demo5:
+        # 1.0s ~ 3.0s AI 엔진 신경망 부팅 스윕 & 노드 점화 비프
+        mask_eng = (t >= 1.0) & (t <= 3.0)
+        te = t[mask_eng] - 1.0
+        sweep_freq = 220.0 + 480.0 * (te / 2.0) ** 1.4
+        sig[mask_eng] += 0.08 * np.sin(2 * np.pi * sweep_freq * te) * np.sin(np.pi * te / 2.0)
+
+        # 무작위 10개 노드 점화 틱음
+        for rank in range(10):
+            ts = 1.0 + rank * 0.14
+            m = (t >= ts) & (t < ts + 0.09)
+            tm = t[m] - ts
+            f0 = 780.0 + (rank % 5) * 140.0
+            sig[m] += 0.09 * np.sin(2 * np.pi * f0 * tm) * np.exp(-tm * 34.0)
+
+        # 3.0s ~ 3.75s 블러 전환 우쉬(Whoosh)
+        mask_w = (t >= 3.0) & (t <= 3.75)
+        tw = t[mask_w] - 3.0
+        rng = np.random.default_rng(77)
+        noise = rng.normal(0, 1, size=tw.shape[0])
+        whoosh_env = np.sin(np.pi * tw / 0.75) ** 1.6
+        sig[mask_w] += 0.09 * noise * whoosh_env
+    else:
+        # 시안 5번 하이테크 레이더 핑 사운드(2.2초 간격)
+        ping_t = 0.6
+        while ping_t < duration - 0.5:
+            m = (t >= ping_t) & (t < ping_t + 0.25)
+            tm = t[m] - ping_t
+            sig[m] += 0.075 * np.sin(2 * np.pi * 1120.0 * tm) * np.exp(-tm * 16.0)
+            ping_t += 2.2
+
+    sig = np.clip(sig, -0.95, 0.95)
+    pcm = (sig * 32767.0).astype(np.int16)
+
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+
+def mix_audio_tracks(
+    sfx_wav: Path,
+    tts_tracks: List[Tuple[Path, float]],
+    total_duration: float,
+    out_m4a: Path,
+) -> None:
+    """SFX + 각 타임스탬프별 TTS 오디오를 FFmpeg로 단일 AAC 트랙으로 합성."""
+    cmd = ["ffmpeg", "-y", "-i", str(sfx_wav)]
+    valid_tracks: List[Tuple[Path, float]] = [
+        (p, st) for p, st in tts_tracks if p.exists() and p.stat().st_size > 200
+    ]
+
+    for p, _ in valid_tracks:
+        cmd.extend(["-i", str(p)])
+
+    if not valid_tracks:
+        cmd.extend([
+            "-t", f"{total_duration:.2f}",
+            "-c:a", "aac", "-b:a", "160k",
+            str(out_m4a),
+        ])
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
+
+    filter_parts = ["[0:a]volume=0.85[sfx]"]
+    mix_labels = ["[sfx]"]
+    for idx, (_, start_sec) in enumerate(valid_tracks, start=1):
+        delay_ms = int(round(start_sec * 1000))
+        lbl = f"[t{idx}]"
+        filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume=1.35{lbl}")
+        mix_labels.append(lbl)
+
+    filter_parts.append(
+        f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=longest:dropout_transition=0:normalize=0,"
+        f"alimiter=limit=0.95[aout]"
     )
+    cmd.extend([
+        "-filter_complex", ";".join(filter_parts),
+        "-map", "[aout]",
+        "-t", f"{total_duration:.2f}",
+        "-c:a", "aac", "-b:a", "192k",
+        str(out_m4a),
+    ])
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        sfx = generate_sfx_pack(tmpdir)
 
-        if 4 in selected:
-            print("=== [시안 4-1] B.C.S AI 엔진(2초) + 포착 차트 영상 제작 ===")
-            vb1, dur1, base1 = build_demo4_signal_video(sig_coin, sfx, tmpdir)
-            if vb1:
-                send_telegram_video(
-                    vb1,
-                    f"🐂 [B.C.S 테스트 · 포착 영상] ${base1} ({dur1:.1f}초)\n"
-                    f"• 워터마크 {WATERMARK_HANDLE} · AI 엔진 2초 → 블러 전환 · 진입 근거 맨 마지막 배치",
-                    f"bcs_demo_signal_{base1.lower()}.mp4",
-                    dur1,
-                )
+# =============================================================================
+# 7. Playwright 15fps 프레임 캡처 → FFmpeg 30fps Full HD MP4 인코딩
+# =============================================================================
+async def render_html_to_mp4(
+    html_content: str,
+    total_duration: float,
+    audio_m4a: Path,
+    out_mp4: Path,
+) -> None:
+    from playwright.async_api import async_playwright  # type: ignore
 
-            print("=== [시안 4-2] B.C.S AI 엔진(2초) + 익절 리플레이 영상 제작 ===")
-            vb2, dur2, base2 = build_demo4_profit_video(prof_coin, sfx, tmpdir)
-            if vb2:
-                send_telegram_video(
-                    vb2,
-                    f"🐂 [B.C.S 테스트 · 익절 영상] ${base2} ({dur2:.1f}초)\n"
-                    f"• 워터마크 {WATERMARK_HANDLE} · AI 엔진 2초 → 블러 전환 · 진입 근거 맨 마지막 배치",
-                    f"bcs_demo_profit_{base2.lower()}.mp4",
-                    dur2,
-                )
+    total_frames = int(math.ceil(total_duration * RENDER_FPS))
+    with tempfile.TemporaryDirectory(prefix="bcs_frames_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        html_file = tmp_path / "scene.html"
+        html_file.write_text(html_content, encoding="utf-8")
 
-        if 5 in selected:
-            print("=== [시안 5] B.C.S AI 트레이딩 데스크 제작 ===")
-            vb5, dur5 = build_demo5_ai_trading_desk(weekly_summary, sfx, tmpdir)
-            if vb5:
-                send_telegram_video(
-                    vb5,
-                    f"🧠 [B.C.S AI 트레이딩 데스크] {WATERMARK_HANDLE} 주간 결산 킵 버전",
-                    "bcs_demo5_ai_trading_desk.mp4",
-                    dur5,
-                )
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(
+                headless=True,
+                args=[
+                    "--no-sandbox",
+                    "--disable-setuid-sandbox",
+                    "--disable-dev-shm-usage",
+                ],
+            )
+            page = await browser.new_page(viewport={"width": VIDEO_W, "height": VIDEO_H})
+            await page.goto(html_file.as_uri(), wait_until="load")
 
-    send_telegram_text(f"✅ [{BRAND_NAME} 1차 테스트 발송 완료!] 확인 후 바로 2차 실전(`notifier.py`) 전체 적용을 진행해 주세요!")
-    print("=== 1차 테스트 영상 생성 및 발송 완료 ===")
+            for frame_idx in range(total_frames):
+                t_sec = frame_idx / float(RENDER_FPS)
+                await page.evaluate(f"window.renderFrame({t_sec:.4f})")
+                frame_png = tmp_path / f"frame_{frame_idx:05d}.png"
+                await page.screenshot(path=str(frame_png), type="png")
+
+            await browser.close()
+
+        # 15fps → 30fps 부드러운 Full HD H.264 인코딩
+        ffmpeg_cmd = [
+            "ffmpeg", "-y",
+            "-framerate", str(RENDER_FPS),
+            "-i", str(tmp_path / "frame_%05d.png"),
+            "-i", str(audio_m4a),
+            "-r", str(EXPORT_FPS),
+            "-c:v", "libx264",
+            "-preset", "fast",
+            "-crf", "20",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "copy",
+            "-movflags", "+faststart",
+            "-shortest",
+            str(out_mp4),
+        ]
+        subprocess.run(ffmpeg_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# =============================================================================
+# 8. 시안 4 (4-1 포착 / 4-2 익절) & 시안 5 빌드 파이프라인
+# =============================================================================
+async def build_demo4_video(mode: str, lang: str = "ko") -> Path:
+    payload = build_demo4_payload(mode=mode, lang=lang)
+    tag_name = "4-1_capture" if mode == "capture" else "4-2_profit"
+    out_mp4 = OUTPUT_DIR / f"BCS_demo_{tag_name}_{lang}.mp4"
+
+    with tempfile.TemporaryDirectory(prefix=f"bcs_d4_{mode}_") as work_dir:
+        wdir = Path(work_dir)
+        tts_tracks: List[Tuple[Path, float]] = []
+
+        # 0~1s 썸네일 / 1~3s AI 엔진 2초 / 3~4s 블러 전환 → 음성은 3.4s부터 매끄럽게 시작
+        cursor = 3.4
+        for idx, seg in enumerate(payload["segments"]):
+            mp3_path = wdir / f"tts_{idx}.mp3"
+            dur = await synthesize_tts_segment(seg["tts"], mp3_path, lang=lang)
+            seg["start"] = round(cursor, 2)
+            seg["end"] = round(cursor + dur + 0.35, 2)
+            tts_tracks.append((mp3_path, cursor))
+            cursor = seg["end"] + 0.25
+
+        total_duration = min(MAX_DURATION_SEC, max(18.0, cursor + 1.2))
+        payload["totalDuration"] = round(total_duration, 2)
+
+        sfx_wav = wdir / "sfx.wav"
+        audio_m4a = wdir / "mixed.m4a"
+        generate_sfx_wav(sfx_wav, total_duration, is_demo5=False)
+        mix_audio_tracks(sfx_wav, tts_tracks, total_duration, audio_m4a)
+
+        html = (
+            DEMO4_HTML_TEMPLATE
+            .replace("__BULL_3D_JS__", BULL_3D_JS)
+            .replace("__PAYLOAD_JSON__", json.dumps(payload, ensure_ascii=False))
+        )
+        print(f"[INFO] Rendering Demo {tag_name} ({total_duration:.1f}s) -> {out_mp4}")
+        await render_html_to_mp4(html, total_duration, audio_m4a, out_mp4)
+
+    return out_mp4
+
+
+async def build_demo5_video(lang: str = "ko") -> Path:
+    out_mp4 = OUTPUT_DIR / f"BCS_demo_5_ai_quant_desk_{lang}.mp4"
+    duration = 16.0
+
+    desk_payload = {
+        "brandShort": BRAND_SHORT,
+        "handle": BRAND_HANDLE,
+        "rumbleUrl": RUMBLE_TIP_URL,
+        "duration": duration,
+        "candles": generate_ohlcv_series(0.148, mode="profit", n_candles=46, seed=505),
+        "agents": [
+            {"name": "VOL_SCANNER", "val": "4.8x SURGE"},
+            {"name": "FUNDING_AI", "val": "-0.024%"},
+            {"name": "OI_TRACKER", "val": "+18.6%"},
+            {"name": "FIB_ENGINE", "val": "0.618 LOCK"},
+            {"name": "EMA_TREND", "val": "BULL 99%"},
+            {"name": "WHALE_FLOW", "val": "+$4.2M"},
+            {"name": "LIQ_HEATMAP", "val": "SHORT SQZ"},
+            {"name": "ATR_RISK", "val": "R:R 1:3.4"},
+            {"name": "BTC_MACRO", "val": "RISK ON"},
+            {"name": "TP_ROUTER", "val": "TP3 ARMED"},
+        ],
+        "logs": [
+            "[B.C.S AI] HAEDAL/USDT LONG SCORE 94.2",
+            "[ROUTER]   4.8x VOLUME SPIKE CONFIRMED",
+            "[FUNDING]  SHORT SQUEEZE BIAS -0.024%",
+            "[EXEC]     MOVE/USDT TP3 HIT +27.8%",
+            "[RISK]     STOP LOSS PROTECTED -1.4% DD",
+            "[SCANNER]  WIF/USDT BREAKOUT +21.5%",
+            "[NEURAL]   10/10 AGENTS CONSENSUS OK",
+            "[RUMBLE]   CHART VIDEO QUEUED (1080p)",
+            "[B.C.S AI] LINK/USDT WATCHLIST SCORE 89",
+            "[EXEC]     WEEKLY PROFIT +186.4% LIVE",
+        ],
+    }
+
+    with tempfile.TemporaryDirectory(prefix="bcs_d5_") as work_dir:
+        wdir = Path(work_dir)
+        sfx_wav = wdir / "sfx.wav"
+        audio_m4a = wdir / "mixed.m4a"
+        tts_tracks: List[Tuple[Path, float]] = []
+
+        narration = (
+            "Welcome to B C S AI Quant Trading Desk. Ten neural agents scan futures markets in real time. Visit our channel to watch real-time chart videos!"
+            if lang == "en"
+            else "비씨에스 에이아이 퀀트 트레이딩 데스크입니다. 열 개의 신경망 에이전트가 선물 시장 수급과 차트를 실시간으로 연산하고 있습니다."
+        )
+        mp3_path = wdir / "d5_tts.mp3"
+        await synthesize_tts_segment(narration, mp3_path, lang=lang)
+        tts_tracks.append((mp3_path, 0.8))
+
+        generate_sfx_wav(sfx_wav, duration, is_demo5=True)
+        mix_audio_tracks(sfx_wav, tts_tracks, duration, audio_m4a)
+
+        html = (
+            DEMO5_HTML_TEMPLATE
+            .replace("__BULL_3D_JS__", BULL_3D_JS)
+            .replace("__PAYLOAD_JSON__", json.dumps(desk_payload, ensure_ascii=False))
+        )
+        print(f"[INFO] Rendering Demo 5 AI Quant Desk ({duration:.1f}s) -> {out_mp4}")
+        await render_html_to_mp4(html, duration, audio_m4a, out_mp4)
+
+    return out_mp4
+
+
+# =============================================================================
+# 9. 텔레그램 전송 (multipart/form-data 표준 라이브러리 구현)
+# =============================================================================
+def send_video_to_telegram(video_path: Path, caption: str) -> None:
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        print(f"[INFO] TELEGRAM_BOT_TOKEN/CHAT_ID 미설정 → 로컬 저장 완료: {video_path}")
+        return
+
+    boundary = "----BCSDemoBoundary987654321"
+    url = f"https://api.telegram.org/bot{token}/sendVideo"
+
+    fields = {
+        "chat_id": chat_id,
+        "caption": caption,
+        "supports_streaming": "true",
+        "width": str(VIDEO_W),
+        "height": str(VIDEO_H),
+    }
+
+    body = bytearray()
+    for k, v in fields.items():
+        body.extend(f"--{boundary}\r\n".encode("utf-8"))
+        body.extend(f'Content-Disposition: form-data; name="{k}"\r\n\r\n'.encode("utf-8"))
+        body.extend(f"{v}\r\n".encode("utf-8"))
+
+    body.extend(f"--{boundary}\r\n".encode("utf-8"))
+    body.extend(
+        f'Content-Disposition: form-data; name="video"; filename="{video_path.name}"\r\n'
+        f"Content-Type: video/mp4\r\n\r\n".encode("utf-8")
+    )
+    body.extend(video_path.read_bytes())
+    body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+
+    req = urllib.request.Request(
+        url,
+        data=bytes(body),
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            print(f"[OK] Telegram 전송 완료 ({resp.status}): {video_path.name}")
+    except Exception as e:
+        print(f"[ERR] Telegram 전송 실패 ({video_path.name}): {e}")
+
+
+# =============================================================================
+# 10. 실행 엔트리포인트 (WHICH_DEMOS: '4', '5', '4,5', 'all', '4-1', '4-2')
+# =============================================================================
+def parse_requested_demos() -> List[str]:
+    raw = (sys.argv[1] if len(sys.argv) > 1 else os.getenv("WHICH_DEMOS", "4,5")).strip().lower()
+    if not raw or raw in ("all", "both", "4,5", "4 5", "45"):
+        return ["4-1", "4-2", "5"]
+
+    selected: List[str] = []
+    tokens = [t.strip() for t in raw.replace(" ", ",").split(",") if t.strip()]
+    for tk in tokens:
+        if tk == "4":
+            selected.extend(["4-1", "4-2"])
+        elif tk in ("4-1", "4_1", "capture", "포착"):
+            selected.append("4-1")
+        elif tk in ("4-2", "4_2", "profit", "익절"):
+            selected.append("4-2")
+        elif tk in ("5", "desk"):
+            selected.append("5")
+
+    # 중복 제거 및 순서 보존
+    dedup: List[str] = []
+    for item in selected:
+        if item not in dedup:
+            dedup.append(item)
+    return dedup or ["4-1", "4-2", "5"]
+
+
+async def main() -> None:
+    targets = parse_requested_demos()
+    lang = os.getenv("DEMO_LANG", "ko").strip().lower()
+    if lang not in ("ko", "en"):
+        lang = "ko"
+
+    print(f"[START] B.C.S Demo Preview — Targets={targets}, Lang={lang}, 3D_Module={'Linked' if _va3d else 'Built-in Sync'}")
+
+    for target in targets:
+        if target == "4-1":
+            mp4 = await build_demo4_video(mode="capture", lang=lang)
+            send_video_to_telegram(
+                mp4,
+                f"🐂 [시안 4-1 포착] {BRAND_SHORT} ({BRAND_HANDLE})\n"
+                f"• 3D 얼굴 단독 황소 + 콧김 · AI 엔진 2초 → 블러 전환\n"
+                f"• 오프닝 직후 예고 자막 & 포착 근거 맨 마지막 배치 · GOLD 삭제",
+            )
+        elif target == "4-2":
+            mp4 = await build_demo4_video(mode="profit", lang=lang)
+            send_video_to_telegram(
+                mp4,
+                f"🚀 [시안 4-2 익절] {BRAND_SHORT} ({BRAND_HANDLE})\n"
+                f"• 3D 얼굴 단독 황소 + 콧김 · 상단 PROFIT 단일 표기\n"
+                f"• AI 엔진 2초 → 블러 전환 · 진입 근거 엔딩 배치",
+            )
+        elif target == "5":
+            mp4 = await build_demo5_video(lang=lang)
+            send_video_to_telegram(
+                mp4,
+                f"🧠 [시안 5 AI 퀀트 데스크] {BRAND_SHORT} ({BRAND_HANDLE})\n"
+                f"• 상단 중앙 3D 얼굴 황소 AI 코어 + 콧김\n"
+                f"• 3D 파티클 + 10에이전트 패킷 + 실시간 차트·레이더·체결로그",
+            )
+
+    print("[DONE] 요청된 모든 B.C.S 테스트 영상 생성 완료!")
 
 
 if __name__ == "__main__":
-    main()
-# === END OF FILE ===
+    asyncio.run(main())
