@@ -3692,33 +3692,6 @@
     "ATOMUSDT": 1795937287
   },
   "sl_history": {
-    "MAGMAUSDT_1795293727": {
-      "symbol": "MAGMAUSDT",
-      "track_type": "TRACK_A",
-      "score": 99,
-      "entry_price": 0.2554,
-      "stop_price": 0.240076,
-      "sl_trigger_price": 0.23775,
-      "sl_pct": 6,
-      "actual_sl_pct": -7.06,
-      "created_at": 1795293727,
-      "sl_at": 1795678469,
-      "hold_minutes": 6412,
-      "max_high_price": 0.27853,
-      "max_favorable_pct": 9.06,
-      "vol_mult": 3.62,
-      "rsi6_15m": 56.0,
-      "oi_m": 0.7,
-      "oi_ratio": 18.8,
-      "funding_pct": 0.005,
-      "change_24h": 10.27,
-      "btc_1h_pct": 0.0,
-      "reasons": [
-        "TTM Squeeze(BB<KC) 발사(응축폭 7.4%) + 15m PPO(+1.96%) 상방",
-        "OI 집중도 최상(19%)",
-        "PPO 파동 정렬(1H PPO 0선강세)"
-      ]
-    },
     "EULUSDT_1795209009": {
       "symbol": "EULUSDT",
       "track_type": "TRACK_E",
