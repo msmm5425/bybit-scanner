@@ -2546,57 +2546,6 @@
       "tp1_hit": true,
       "tp1_alerted": true
     },
-    "IRYSUSDT": {
-      "created_at": 1795781331,
-      "last_checked_ts": 1795862798,
-      "track_type": "TRACK_E",
-      "is_long_term": false,
-      "score": 90,
-      "entry_price": 0.0157,
-      "swing_high_line": 0.01626,
-      "entry_low": 0.015653,
-      "entry_high": 0.015724,
-      "initial_stop_price": 0.014758,
-      "stop_price": 0.014758,
-      "sl_pct": 6,
-      "tps": [
-        0.016877,
-        0.018385,
-        0.019782
-      ],
-      "tp_pcts": [
-        7.5,
-        17.1,
-        26.0
-      ],
-      "vol_mult": 6.69,
-      "rsi6_15m": 34.4,
-      "oi_m": 1.2,
-      "oi_ratio": 45.8,
-      "turnover_m": 2.6,
-      "change_24h": -2.76,
-      "funding_pct": 0.005,
-      "btc_1h_pct": 0.03,
-      "reasons": [
-        "24H 저점 -0.4% 스윕 후 지지선 탈환(아래꼬리 73%)",
-        "최근 2봉 건전 양봉 거래량 6.7배 폭발 + PPO·RSI 강세 다이버전스",
-        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
-        "OI 집중도 최상(46%)"
-      ],
-      "max_high_price": 0.01608,
-      "peak_ts_ms": 1795829400000,
-      "max_favorable_pct": 2.42,
-      "tp2_armed_ts_ms": 0,
-      "tp3_armed_ts_ms": 0,
-      "tp3_at": 0,
-      "sl_at": 1795862798,
-      "expired_at": 0,
-      "hold_minutes": 1254,
-      "exit_price": 0.01475,
-      "realized_weighted_pct": -6.2,
-      "sl_alerted": true,
-      "closed_alerted": true
-    },
     "UNIUSDT": {
       "created_at": 1795788823,
       "last_checked_ts": 1795940723,
