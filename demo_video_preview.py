@@ -18,6 +18,7 @@ B.C.S (Bullish Coin Scanner) — Demo 4 & 5 Showcase Video Preview Generator
     * 3D 회전 파티클 신경망 + 10개 AI 에이전트 빛 패킷 + 실시간 캔들차트 + 3D 와이어프레임 수익 지형 & 히트맵
       + 실시간 체결 로그 + 회전 시그널 레이더 + Top 3 스파크라인 + 하단 전광판 티커
 - 15fps 정밀 프레임 렌더링 → 30fps Full HD (1080x1920) H.264 + SFX + edge-tts 믹싱 → 텔레그램 자동 전송
+- 텔레그램 시크릿 호환: TELEGRAM_TOKEN / TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID / CHAT_ID 자동 인식
 """
 
 import asyncio
@@ -2114,14 +2115,33 @@ async def build_demo5_video(lang: str = "ko") -> Path:
 
 
 # =============================================================================
-# 9. 텔레그램 전송 (multipart/form-data 표준 라이브러리 구현)
+# 9. 텔레그램 전송 (TELEGRAM_TOKEN / TELEGRAM_BOT_TOKEN 등 자동 인식 + 상세 에러 로그)
 # =============================================================================
 def send_video_to_telegram(video_path: Path, caption: str) -> None:
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    token = (
+        os.getenv("TELEGRAM_BOT_TOKEN")
+        or os.getenv("TELEGRAM_TOKEN")
+        or os.getenv("TG_BOT_TOKEN")
+        or os.getenv("TG_TOKEN")
+        or os.getenv("BOT_TOKEN")
+        or ""
+    ).strip()
+    chat_id = (
+        os.getenv("TELEGRAM_CHAT_ID")
+        or os.getenv("CHAT_ID")
+        or os.getenv("TG_CHAT_ID")
+        or os.getenv("TELEGRAM_CHANNEL_ID")
+        or ""
+    ).strip()
+
     if not token or not chat_id:
-        print(f"[INFO] TELEGRAM_BOT_TOKEN/CHAT_ID 미설정 → 로컬 저장 완료: {video_path}")
-        return
+        raise RuntimeError(
+            f"Telegram 시크릿 누락! "
+            f"token={'OK' if token else 'MISSING'}, chat_id={'OK' if chat_id else 'MISSING'}"
+        )
+
+    size_mb = video_path.stat().st_size / (1024 * 1024)
+    print(f"[INFO] Telegram 업로드 시작: {video_path.name} ({size_mb:.2f} MB)")
 
     boundary = "----BCSDemoBoundary987654321"
     url = f"https://api.telegram.org/bot{token}/sendVideo"
@@ -2158,7 +2178,14 @@ def send_video_to_telegram(video_path: Path, caption: str) -> None:
         with urllib.request.urlopen(req, timeout=180) as resp:
             print(f"[OK] Telegram 전송 완료 ({resp.status}): {video_path.name}")
     except Exception as e:
-        print(f"[ERR] Telegram 전송 실패 ({video_path.name}): {e}")
+        detail = ""
+        if hasattr(e, "read"):
+            try:
+                detail = e.read().decode("utf-8", errors="ignore")
+            except Exception:
+                pass
+        print(f"[ERR] Telegram 전송 실패 ({video_path.name}): {e} | {detail}")
+        raise
 
 
 # =============================================================================
