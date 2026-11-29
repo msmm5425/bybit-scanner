@@ -85,10 +85,10 @@
       "btc_1h_pct": -0.44,
       "kst_block": "18-21",
       "cause": "비트 연동 급락 및 지지선 이탈",
-      "autopsy_done": false,
-      "autopsy_type": "",
-      "autopsy_post_high_pct": 0.0,
-      "autopsy_post_low_pct": 0.0
+      "autopsy_done": true,
+      "autopsy_type": "NEUTRAL_CHOP",
+      "autopsy_post_high_pct": -2.2,
+      "autopsy_post_low_pct": -0.2
     },
     {
       "id": "UNIUSDT_1795788823",
@@ -115,10 +115,10 @@
       "btc_1h_pct": 0.05,
       "kst_block": "21-24",
       "cause": "비트 연동 급락 및 지지선 이탈",
-      "autopsy_done": false,
-      "autopsy_type": "",
-      "autopsy_post_high_pct": 0.0,
-      "autopsy_post_low_pct": 0.0
+      "autopsy_done": true,
+      "autopsy_type": "NEUTRAL_CHOP",
+      "autopsy_post_high_pct": -3.8,
+      "autopsy_post_low_pct": -1.7
     },
     {
       "id": "BLURUSDT_1795263829",
@@ -1438,6 +1438,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795949384,
+  "updated_at": 1795962599,
   "engine_ver": "v3"
 }
