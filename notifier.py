@@ -2170,7 +2170,7 @@ window.__renderFrame=function(fi){
   ma20Series.setData(C.ma20.slice(0,showIdx+1).filter(Boolean));
 
   const lb=dispC[showIdx], cls=(lb.close>=lb.open)?'tv-val-up':'tv-val-dn';
-  elO.textContent=fmtP(lb.open);elO.className=cls;elH.textContent=fmtReal?fmtP(lb.high):fmtP(lb.high);elH.className=cls;
+  elO.textContent=fmtP(lb.open);elO.className=cls;elH.textContent=fmtP(lb.high);elH.className=cls;
   elL.textContent=fmtP(lb.low);elL.className=cls;elC.textContent=fmtP(lb.close);elC.className=cls;
   elTime.textContent=C.tAll[showIdx];
   elM5.textContent=C.ma5[showIdx]?fmtP(C.ma5[showIdx].value):'-';
