@@ -94,58 +94,6 @@
       "expired_at": 0,
       "last_checked_ts": 1796000232
     },
-    "BARDUSDT": {
-      "created_at": 1795207933,
-      "track_type": "TRACK_D",
-      "is_long_term": true,
-      "score": 96,
-      "entry_price": 0.0888,
-      "swing_high_line": 0.1725,
-      "entry_low": 0.08809,
-      "entry_high": 0.089244,
-      "initial_stop_price": 0.07104,
-      "stop_price": 0.07104,
-      "sl_pct": 20,
-      "tps": [
-        0.12432,
-        0.17316,
-        0.25752
-      ],
-      "tp_pcts": [
-        40.0,
-        95.0,
-        190.0
-      ],
-      "vol_mult": 14.77,
-      "rsi6_15m": 55.3,
-      "oi_m": 2.9,
-      "oi_ratio": 9.8,
-      "turnover_m": 29.9,
-      "change_24h": 8.74,
-      "funding_pct": -0.01678,
-      "btc_1h_pct": 0.0,
-      "reasons": [
-        "스탑헌팅 바닥 확인 후 비과열 V자 재탈환",
-        "장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림",
-        "최근 5일 내 4H 매집봉(거래량 11.1배) 출현",
-        "조정 구간 거래량 70% 이상 건조(세력 이탈 없음)",
-        "매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"
-      ],
-      "max_high_price": 0.0976,
-      "peak_ts_ms": 1795280400000,
-      "max_favorable_pct": 9.91,
-      "hold_minutes": 11768,
-      "tp2_armed_ts_ms": 0,
-      "tp3_armed_ts_ms": 0,
-      "tp3_at": 0,
-      "sl_at": 1795914029,
-      "expired_at": 0,
-      "last_checked_ts": 1795914029,
-      "sl_alerted": true,
-      "closed_alerted": true,
-      "exit_price": 0.0709,
-      "realized_weighted_pct": -20.31
-    },
     "BLESSUSDT": {
       "created_at": 1795159785,
       "track_type": "TRACK_D",
