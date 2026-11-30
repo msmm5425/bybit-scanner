@@ -80,9 +80,9 @@ X_POST_DISCLAIMER = (
     "가상자산은 원금 손실 위험이 있으며, 모든 투자 판단과 책임은 본인에게 있습니다."
 )
 RUMBLE_DISCLAIMER_EN = (
-    "All charts and alerts on this account are merely data logs from an algorithmic scanner "
-    "and do not constitute a recommendation to buy or sell any specific asset, nor do they guarantee returns. "
-    "You are solely responsible for all investment decisions."
+    "Detected prices, SL (invalidation), and reference resistance levels on this account are merely "
+    "scanner outputs based on algorithmic strategy conditions and do not constitute investment advice "
+    "or guarantee returns. Crypto assets carry risk of capital loss; all investment decisions are your sole responsibility."
 )
 
 LOCAL_LW_CHARTS_JS = os.path.join(
@@ -111,11 +111,11 @@ def _safe_retry_after(resp, default_sec=3):
 
 
 def _safe_tp_triplet(tps, tp_pcts, ref_price, tp_labels=None):
-    """TP 3단 리스트 길이 부족 시 IndexError 없이 안전 보정"""
+    """저항선(TP) 3단 리스트 길이 부족 시 IndexError 없이 안전 보정"""
     p = max(to_float(ref_price, 0.0), 1e-8)
     def_tps = [p * 1.08, p * 1.15, p * 1.22]
     def_pcts = [8.0, 15.0, 22.0]
-    def_lbls = ["단기 매물대 저항", "1H 주요 저항구간", "Fib 1.618 확장목표"]
+    def_lbls = ["단기 매물대 저항", "1H 주요 저항구간", "상단 확장 저항선"]
 
     raw_tps = list(tps) if isinstance(tps, (list, tuple)) else []
     raw_pcts = list(tp_pcts) if isinstance(tp_pcts, (list, tuple)) else []
@@ -383,7 +383,7 @@ def build_briefing_message(res, now_str):
         f"• 3차 목표(TP3·50% 익절): {fmt_price(tps[2])} USDT (+{to_float(tp_pcts[2]):.1f}% | {tp_labels[2]} · 방어선 TP2 상향 & 잔여 50% 고점 -{trail_drop}% 트레일링)",
     ])
     if reasons:
-        lines.append("\n🔍 [포착 근거]")
+        lines.append("\n🔍 [포착된 전략사유]")
         for r in reasons:
             lines.append(f"• {r}")
     if is_long:
@@ -649,7 +649,7 @@ def build_x_post_message(res):
 
 
 def build_rumble_signal_post_message(res):
-    """[럼블(Rumble) 포착 업로드용 1탭 복사 양식 — Title + Description(해시태그 통합)]"""
+    """[럼블(Rumble) 포착 업로드용 1탭 복사 양식 — X 중립화 양식과 100% 기준 통일]"""
     base = str(res.get("base_coin") or res.get("base") or str(res.get("symbol", "")).replace("USDT", "")).upper()
     symbol = str(res.get("symbol", "")).upper()
     is_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
@@ -657,25 +657,23 @@ def build_rumble_signal_post_message(res):
     e_low = to_float(res.get("entry_low"), price * 0.9970)
     e_high = to_float(res.get("entry_high"), price * 1.0015)
     sl_p = to_float(res.get("stop_price"))
-    sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
-    tps, tp_pcts, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price)
-    p1, p2, p3 = tp_pcts[0], tp_pcts[1], tp_pcts[2]
+    tps, _, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price)
 
-    long_prefix = "【Long-Term Position】Expected Holding: 1+ Month\n" if is_long else ""
+    long_prefix = "【Long-Term Strategy Detection】\n" if is_long else ""
     title_prefix = "[Long-Term] " if is_long else ""
-    rumble_title = f"{title_prefix}${base} ({symbol}) {BRAND_FULL} Alert | TP3 +{p3:g}% Setup"
-    hashtags_en = f"#{base} #Crypto #Altcoin #CryptoSignals #Trading #Bybit #BCS"
+    rumble_title = f"{title_prefix}${base} ({symbol}) {BRAND_FULL} Detection | Reference Resistance Levels"
+    hashtags_en = f"#{base} #Crypto #Altcoin #CryptoChart #Trading #Bybit #BCS"
     rumble_desc = (
         f"{long_prefix}"
-        f"🔺️Spotted on the {BRAND_FULL} ({BRAND_NAME})😎\n"
-        f"${base} ({symbol})\n"
-        f"Entry Zone: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT\n"
-        f"SL: {fmt_price(sl_p)} (-{sl_pct}%)\n"
-        f"TP1: {fmt_price(tps[0])} (+{p1:g}%)\n"
-        f"TP2: {fmt_price(tps[1])} (+{p2:g}%)\n"
-        f"TP3: {fmt_price(tps[2])} (+{p3:g}%)\n\n"
-        f"How high do you think #{base} will go?\n"
-        "Anyone currently holding this?\n\n"
+        f"🔺️Detected on the Real-Time {BRAND_FULL} ({BRAND_NAME})😎\n"
+        f"${base} ({symbol})\n\n"
+        f"- Detected Price: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT\n"
+        f"- SL: {fmt_price(sl_p)} (Strategy Invalidation)\n"
+        "- Reference Resistance (TP)\n"
+        f"- tp1: {fmt_price(tps[0])}\n"
+        f"- tp2: {fmt_price(tps[1])}\n"
+        f"- tp3: {fmt_price(tps[2])}\n\n"
+        "Which coins are you watching right now?\n\n"
         f"{hashtags_en}\n\n"
         f"{RUMBLE_DISCLAIMER_EN}"
     )
@@ -689,7 +687,7 @@ def build_rumble_signal_post_message(res):
 
 
 def build_rumble_profit_post_message(vp):
-    """[럼블(Rumble) 익절 리플레이 업로드용 1탭 복사 양식 — Title + Description(해시태그 통합)]"""
+    """[럼블(Rumble) 사후 추적 리플레이 업로드용 1탭 복사 양식 — X 중립화 기준 통일]"""
     base = str(vp.get("base_coin") or str(vp.get("symbol", "")).replace("USDT", "")).upper()
     symbol = str(vp.get("symbol", "")).upper()
     is_long = bool(vp.get("is_long_term") or vp.get("track_type") == "TRACK_D")
@@ -699,26 +697,26 @@ def build_rumble_profit_post_message(vp):
     max_fav = to_float(vp.get("max_favorable_pct"), tot_pct)
     hold_en = _fmt_hold_duration(vp.get("hold_minutes", 60), lang="en")
 
-    long_prefix = "【Long-Term Position】\n" if is_long else ""
+    long_prefix = "【Long-Term Strategy Tracking】\n" if is_long else ""
     title_prefix = "[Long-Term] " if is_long else ""
-    rumble_title = f"{title_prefix}${base} ({symbol}) +{tot_pct:.2f}% Profit Replay | {BRAND_FULL}"
-    hashtags_en = f"#{base} #Crypto #CryptoProfit #Altcoin #TradingReplay #Bybit #BCS"
+    rumble_title = f"{title_prefix}${base} ({symbol}) +{tot_pct:.2f}% Chart Tracking Replay | {BRAND_FULL}"
+    hashtags_en = f"#{base} #Crypto #Altcoin #ChartReplay #Trading #Bybit #BCS"
     rumble_desc = (
         f"{long_prefix}"
-        f"🎯 {BRAND_FULL} ({BRAND_NAME}) Profit Replay 😎\n"
+        f"🎯 {BRAND_FULL} ({BRAND_NAME}) Chart Tracking Replay 😎\n"
         f"${base} ({symbol})\n"
-        f"Entry Price: {fmt_price(entry_p)} USDT\n"
-        f"Exit Price: {fmt_price(exit_p)} USDT\n"
-        f"Peak Gain: +{max_fav:.1f}%\n"
-        f"Final Return: +{tot_pct:.2f}% (Held {hold_en})\n\n"
-        f"Did you catch this #{base} move?\n"
-        "Follow and turn on notifications for real-time scanner alerts!\n\n"
+        f"Detected Price: {fmt_price(entry_p)} USDT\n"
+        f"End Price: {fmt_price(exit_p)} USDT\n"
+        f"Peak Move: +{max_fav:.1f}%\n"
+        f"Tracked Move: +{tot_pct:.2f}% (Duration {hold_en})\n\n"
+        "Which coins are you watching right now?\n"
+        "Follow and turn on notifications for real-time scanner updates!\n\n"
         f"{hashtags_en}\n\n"
         f"{RUMBLE_DISCLAIMER_EN}"
     )
 
     return (
-        f"<b>📺 [Rumble 영문 익절 복사 양식 · ${html.escape(base)}]</b>\n"
+        f"<b>📺 [Rumble 영문 리플레이 복사 양식 · ${html.escape(base)}]</b>\n"
         f"🔗 업로드: https://rumble.com/upload.php\n\n"
         f"<b>1) Title (터치 복사)</b>\n<code>{html.escape(rumble_title)}</code>\n\n"
         f"<b>2) Description (해시태그 포함 · 터치 복사)</b>\n<pre>{html.escape(rumble_desc)}</pre>"
@@ -732,7 +730,7 @@ def build_x_intent_reply_markup(x_post_text, button_label="🚀 X(트위터) 앱
 
 
 # =============================================================================
-# 3. 공통 자막 스펙 (B.C.S · 리텐션 예고 훅 · 엔딩 · 채널방문 · 진입근거 마지막)
+# 3. 공통 자막 스펙 (B.C.S · 포착된 전략사유 예고 훅 · 엔딩 · 채널방문 · 전략사유 마지막)
 # =============================================================================
 def _unified_opening_spec(lang="kr_jp", step_str="1 / 5"):
     if lang == "en":
@@ -753,23 +751,23 @@ def _unified_opening_spec(lang="kr_jp", step_str="1 / 5"):
 
 
 def _unified_hook_spec(base, is_profit=False, lang="kr_jp", step_str="2 / 5"):
-    """오프닝 직후 시청 지속시간(리텐션) 극대화 자막"""
+    """오프닝 직후 시청 지속시간(리텐션) 극대화 자막 — '포착된 전략사유' 통일"""
     if lang == "en":
-        l2_en = f"Watch the live ${base} profit replay unfold" if is_profit else f"Watch the live ${base} chart setup unfold"
+        l2_en = f"Watch the live ${base} chart replay unfold" if is_profit else f"Watch the live ${base} chart setup unfold"
         return {
             "step": step_str, "tag": "HOOK",
-            "l1": "Entry rationale is revealed at the end — stay tuned! 👀",
+            "l1": "Detected strategy reason is revealed at the end — stay tuned! 👀",
             "l2": l2_en,
             "sub": "",
-            "tts_text": "The entry rationale is revealed at the end of this video, so make sure to watch until the finish.",
+            "tts_text": "The detected strategy reason is revealed at the end of this video, so make sure to watch until the finish.",
         }
-    l2_kr = f"${base} 실전 익절 리플레이 차트 전개 중!" if is_profit else f"${base} 실시간 차트 흐름을 먼저 확인해 보세요"
+    l2_kr = f"${base} 사후 추적 리플레이 차트 전개 중!" if is_profit else f"${base} 실시간 차트 흐름을 먼저 확인해 보세요"
     return {
         "step": step_str, "tag": "HOOK",
-        "l1": "영상 끝에 진입 근거가 나오니 꼭 확인하세요 👀",
+        "l1": "영상 끝에 포착된 전략사유가 나오니 꼭 확인하세요 👀",
         "l2": l2_kr,
-        "sub": "動画の最後にエントリー根拠が出ますので、必ずご確認ください！",
-        "tts_text": "動画の最後にエントリー根拠が出ますので、ぜひ最後までご確認ください。",
+        "sub": "動画の最後に検出された戦略理由が出ますので、必ずご確認ください！",
+        "tts_text": "動画の最後に検出された戦略理由が出ますので、ぜひ最後までご確認ください。",
     }
 
 
@@ -785,7 +783,7 @@ def _unified_follow_spec(lang="kr_jp", step_str="4 / 5"):
     return {
         "step": step_str, "tag": "FOLLOW",
         "l1": "팔로우 + 알림설정 부탁드립니다! 🔔",
-        "l2": f"X · {WATERMARK_HANDLE} 실시간 상승 코인 알림",
+        "l2": f"X · {WATERMARK_HANDLE} 실시간 코인 스캐너 알림",
         "sub": f"フォロー＋通知設定よろしくお願いします！ · {WATERMARK_HANDLE}",
         "tts_text": "フォローと通知設定、よろしくお願いします！",
     }
@@ -803,9 +801,7 @@ def _rumble_en_channel_cta_spec(step_str="5 / 6"):
 
 def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, lang="kr_jp"):
     """
-    [포착 차트 영상 나레이션 · AI 엔진 2초 오프닝 + 진입근거 맨 마지막 배치]
-    - kr_jp (X용 · 5단계): 1/5 오프닝 → 2/5 끝까지 확인 훅 → 3/5 TP예상 → 4/5 팔로우 → 5/5 진입근거(마지막)
-    - en (럼블 · 6단계): 1/6 오프닝 → 2/6 끝까지 확인 훅 → 3/6 TP예상 → 4/6 팔로우 → 5/6 채널방문 → 6/6 진입근거(마지막)
+    [포착 차트 영상 나레이션 · AI 엔진 2초 오프닝 + 포착된 전략사유 맨 마지막 배치]
     """
     base = str(res.get("base_coin") or res.get("base") or str(res.get("symbol", "")).replace("USDT", "")).upper()
     hook_ko = str(res.get("x_hook_ko") or "").strip()
@@ -827,19 +823,19 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
             _unified_hook_spec(base, is_profit=False, lang="en", step_str="2 / 6"),
             {
                 "step": "3 / 6", "tag": "TARGETS",
-                "l1": f'TP1 "${t1_s}" · TP2 "${t2_s}"',
-                "l2": f'TP3 "${t3_s}" Projected (+{p1:g}% / +{p2:g}% / +{p3:g}%)',
+                "l1": f'1st Res "${t1_s}" · 2nd Res "${t2_s}"',
+                "l2": f'3rd Resistance "${t3_s}" Level',
                 "sub": "",
-                "tts_text": f"Projected targets are TP1 at {t1_num} dollars, TP2 at {t2_num} dollars, and TP3 at {t3_num} dollars.",
+                "tts_text": f"Reference resistance levels are {t1_num} dollars, {t2_num} dollars, and {t3_num} dollars.",
             },
             _unified_follow_spec("en", step_str="4 / 6"),
             _rumble_en_channel_cta_spec(step_str="5 / 6"),
             {
                 "step": "6 / 6", "tag": "REASON",
-                "l1": f'${base} spotted on "{hook_en}"',
-                "l2": "High-potential entry setup zone to watch 🎯",
+                "l1": f'${base} — "{hook_en}"',
+                "l2": "Detected strategy reason on scanner criteria 🎯",
                 "sub": "",
-                "tts_text": f"Here is the entry rationale. {base} is a setup worth watching, based on {hook_en}.",
+                "tts_text": f"Here is the detected strategy reason. {base} was spotted on scanner criteria based on {hook_en}.",
             },
         ]
     else:
@@ -849,18 +845,18 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
             _unified_hook_spec(base, is_profit=False, lang="kr_jp", step_str="2 / 5"),
             {
                 "step": "3 / 5", "tag": "TARGETS",
-                "l1": f'TP1 "${t1_s}" · TP2 "${t2_s}"',
-                "l2": f'TP3 "${t3_s}" 예상 (+{p1:g}% / +{p2:g}% / +{p3:g}%)',
-                "sub": f"目標予想：TP1 ${t1_s} · TP2 ${t2_s} · TP3 ${t3_s}",
-                "tts_text": f"TP1、{t1_num}ドル。TP2、{t2_num}ドル。TP3、{t3_num}ドルを予想しています。",
+                "l1": f'1차 저항 "${t1_s}" · 2차 저항 "${t2_s}"',
+                "l2": f'3차 저항 "${t3_s}" 기준선',
+                "sub": f"参考抵抗帯：1次 ${t1_s} · 2次 ${t2_s} · 3次 ${t3_s}",
+                "tts_text": f"参考抵抗ラインは、1次、{t1_num}ドル。2次、{t2_num}ドル。3次、{t3_num}ドルです。",
             },
             _unified_follow_spec("kr_jp", step_str="4 / 5"),
             {
                 "step": "5 / 5", "tag": "REASON",
                 "l1": f'${base} 종목은 "{hook_ko}"',
-                "l2": "근거로 진입해볼만한 자리입니다 🎯",
-                "sub": f"【エントリー根拠】{base}：{hook_jp}",
-                "tts_text": f"エントリー根拠です。{base}は、{hook_jp}の根拠で、エントリーを狙えるポイントです。",
+                "l2": "포착된 전략사유로 검색기 조건에 감지되었습니다 🎯",
+                "sub": f"【検出された戦略理由】{base}：{hook_jp}",
+                "tts_text": f"検出された戦略理由です。{base}は、{hook_jp}の理由で、スキャナーの戦略条件に検出されました。",
             },
         ]
 
@@ -949,9 +945,7 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
 
 def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, created_at, tmpdir, lang="kr_jp"):
     """
-    [익절 리플레이 영상 나레이션 · AI 엔진 2초 오프닝 + 진입근거 맨 마지막 배치 · TTS 실패 시에도 전 단계 자막 유지]
-    - kr_jp (X용 · 6단계): 1/6 오프닝 → 2/6 끝까지 확인 훅 → 3/6 수익마감 → 4/6 후원 → 5/6 팔로우 → 6/6 포착근거(마지막)
-    - en (럼블 · 7단계): 1/7 오프닝 → 2/7 끝까지 확인 훅 → 3/7 수익마감 → 4/7 TIP후원 → 5/7 팔로우 → 6/7 채널방문 → 7/7 포착근거(마지막)
+    [사후 추적 리플레이 영상 나레이션 · AI 엔진 2초 오프닝 + 포착된 전략사유 맨 마지막 배치]
     """
     base = str(close_info.get("base_coin") or str(close_info.get("symbol", "")).replace("USDT", "")).upper()
     hook_ko = str(close_info.get("x_hook_ko") or "").strip()
@@ -978,26 +972,26 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
             _unified_hook_spec(base, is_profit=True, lang="en", step_str="2 / 7"),
             {
                 "step": "3 / 7", "tag": "PROFIT",
-                "l1": f"Entry ${entry_str} · Final Return +{pct_str}%",
-                "l2": "Position closed in profit ❤️",
+                "l1": f"Detected ${entry_str} · Reference Move +{pct_str}%",
+                "l2": "Scanner tracking completed ❤️",
                 "sub": "",
-                "tts_text": f"Entry price {entry_num} dollars. Closed with a final return of plus {pct_spoken} percent.",
+                "tts_text": f"Detected price {entry_num} dollars. Scanner tracking completed with a plus {pct_spoken} percent move.",
             },
             {
                 "step": "4 / 7", "tag": "SUPPORT",
-                "l1": "If this helped you take profit, a coffee or server tip",
+                "l1": "If our scanner data was helpful to you, a coffee or server tip",
                 "l2": "via TIP (Rumble Wallet) at the bottom right is a huge help ☕",
                 "sub": "",
-                "tts_text": "If this helped you take profit, supporting server costs or a cup of coffee using the TIP button with Rumble Wallet at the bottom right would be a huge help.",
+                "tts_text": "If our scanner data was helpful to you, supporting server costs or a cup of coffee using the TIP button with Rumble Wallet at the bottom right would be a huge help.",
             },
             _unified_follow_spec("en", step_str="5 / 7"),
             _rumble_en_channel_cta_spec(step_str="6 / 7"),
             {
                 "step": "7 / 7", "tag": "REASON",
-                "l1": f'{date_en}, spotted on "{hook_en}"',
-                "l2": f"${base} triggered on the {BRAND_NAME} scanner 🎯",
+                "l1": f'{date_en}, "{hook_en}"',
+                "l2": f"Detected strategy reason for ${base} on {BRAND_NAME} 🎯",
                 "sub": "",
-                "tts_text": f"Here is the entry rationale. On {date_en_spoken}, {base} was spotted on the scanner based on {hook_en}.",
+                "tts_text": f"Here is the detected strategy reason. On {date_en_spoken}, {base} was spotted on the scanner based on {hook_en}.",
             },
         ]
     else:
@@ -1009,25 +1003,25 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
             _unified_hook_spec(base, is_profit=True, lang="kr_jp", step_str="2 / 6"),
             {
                 "step": "3 / 6", "tag": "PROFIT",
-                "l1": f"진입가 {entry_str} 달러 · 최종 수익 +{pct_str}%",
-                "l2": "마감되었습니다 ❤️",
-                "sub": f"エントリー ${entry_str} · 最終収益率 +{pct_str}% で決済されました ❤️",
-                "tts_text": f"エントリー価格、{entry_num}ドル。最終収益率、プラス{pct_spoken}パーセントで決済されました。",
+                "l1": f"감지가격 {entry_str} 달러 · 기준가 대비 +{pct_str}%",
+                "l2": "스캐너 추적 완료되었습니다 ❤️",
+                "sub": f"検出価格 ${entry_str} · 基準価格比 +{pct_str}% を記録しました ❤️",
+                "tts_text": f"検出価格、{entry_num}ドル。基準価格比、プラス{pct_spoken}パーセントを記録しました。",
             },
             {
                 "step": "4 / 6", "tag": "SUPPORT",
-                "l1": "수익실현의 도움이 되셨다면, 프로필 링크(Rumble)에서",
+                "l1": "스캐너 데이터 참고에 도움이 되셨다면, 프로필 링크(Rumble)에서",
                 "l2": "서버비·커피 한 잔 후원해주시면 큰 힘이 됩니다 ☕",
-                "sub": "利益確定のお役に立てましたら、プロフィールのRumbleリンクからご支援いただけると励みになります ☕",
-                "tts_text": "利益確定のお役に立てましたら、プロフィールのランブルリンクから、サーバー代やコーヒー一杯のご支援をいただけると、大きな励みになります。",
+                "sub": "スキャナーデータのご参考になりましたら、プロフィールのRumbleリンクからご支援いただけると励みになります ☕",
+                "tts_text": "スキャナーデータのご参考になりましたら、プロフィールのランブルリンクから、サーバー代やコーヒー一杯のご支援をいただけると、大きな励みになります。",
             },
             _unified_follow_spec("kr_jp", step_str="5 / 6"),
             {
                 "step": "6 / 6", "tag": "REASON",
-                "l1": f'{date_ko}, "{hook_ko}" 근거로',
-                "l2": f"${base} 종목이 검색기에 포착되었습니다 🎯",
-                "sub": f"【エントリー根拠】{date_jp}、「{hook_jp}」で{base}を捕捉",
-                "tts_text": f"エントリー根拠です。{date_jp}、「{hook_jp}」の根拠で、{base}がスキャナーに捕捉されました。",
+                "l1": f'{date_ko}, "{hook_ko}"',
+                "l2": f"포착된 전략사유로 ${base} 종목이 감지되었습니다 🎯",
+                "sub": f"【検出された戦略理由】{date_jp}、「{hook_jp}」で{base}を捕捉",
+                "tts_text": f"検出された戦略理由です。{date_jp}、「{hook_jp}」の理由で、{base}がスキャナーに捕捉されました。",
             },
         ]
 
@@ -1042,7 +1036,6 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
         durs.append(probe_audio_duration_sec(mp3_p, default_sec=3.5))
         paths.append(mp3_p)
 
-    # TTS 실패 시에도 무음 추정 길이로 6~7단계 자막·진입근거 전체 유지
     if not tts_ok or len(durs) != len(raw_specs):
         durs = [2.0, 3.8, 4.8, 5.2, 2.6, 2.8, 4.8] if lang == "en" else [2.0, 3.8, 4.8, 5.2, 2.6, 4.8]
         paths = [""] * len(raw_specs)
@@ -1112,14 +1105,11 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
 
 
 # =============================================================================
-# 4. 실전 <포착알림차트영상> 엔진 (상단 84px · 차트 820px · 대형 황소 274x292 / 우측 자막 344px)
+# 4. 실전 <포착알림차트영상> 엔진
+#    - 반투명 그린/레드 존 · 가로 저항선 가격만 표기 · 손절선 전략무효화
+#    - 우측 Y축 가격 눈금 전수 복원 · 파란 수직 화살표 제거 · 블루박스 3차저항 우측 배치
 # =============================================================================
 def generate_signal_chart_video_bytes(res, lang="kr_jp"):
-    """
-    [B.C.S 실전 포착 알림 차트 영상 엔진 v16]
-    - 상단(84px) 슬림화 + 하단(344px) 확대 + 대형 황소(274x292px) + 8종 표정 자동 연동
-    - TP1/TP2/TP3 목표가 배지 세로 충돌 회피(minGap 36px) 적용
-    """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
     is_en = (str(lang).lower() == "en")
@@ -1199,24 +1189,6 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     entry_idx = len(candles_js) - 1
     replay_start_idx = min(max(0, entry_idx - 2), max(12, int(len(candles_js) * 0.28)))
 
-    high_idx = int(df["high"].astype(float).idxmax())
-    low_idx = int(df["low"].astype(float).idxmin())
-    fib_high, fib_low = to_float(df["high"].iloc[high_idx], candle_max_high), to_float(df["low"].iloc[low_idx], candle_min_low)
-    fib_span = fib_high - fib_low
-    fib_levels_js, fib_start_time, fib_end_time, fib_dir_tag = [], candles_js[0]["time"], ws_tail[-1]["time"], "FIB"
-    if fib_span > price * 0.005 and len(candles_js) >= 10:
-        fib_start_time = candles_js[min(min(high_idx, low_idx), max(0, len(candles_js) // 2))]["time"]
-        is_up_imp = low_idx <= high_idx
-        fib_dir_tag = "FIB (L→H)" if is_up_imp else "FIB (H→L)"
-        for ratio, r_lbl, color, l_w, l_s, prio in [
-            (0.0, "0", "#787b86", 1, 1, 1), (0.236, "0.236", "#9598a1", 1, 3, 2),
-            (0.382, "0.382", "#4dd0e1", 1, 3, 4), (0.5, "0.5", "#ffd54f", 1.2, 3, 5),
-            (0.618, "0.618", "#ff9800", 1.3, 3, 6), (0.786, "0.786", "#ce93d8", 1, 3, 3),
-            (1.0, "1", "#787b86", 1, 1, 1),
-        ]:
-            real_p = (fib_high - fib_span * ratio) if is_up_imp else (fib_low + fib_span * ratio)
-            fib_levels_js.append({"ratio": ratio, "label": r_lbl, "priceStr": fmt_price(real_p), "yVal": _fwd(real_p), "color": color, "lineWidth": l_w, "lineStyle": l_s, "priority": prio})
-
     y_bot_bound = min(_fwd(sl_p), _fwd(candle_min_low)) - core_span * 0.06
     y_top_bound = max(_fwd(tp3_p), _fwd(candle_max_high)) + core_span * 0.14
     tf_name = {"720": "12H", "240": "4H", "60": "1H", "15": "15m"}.get(tf_str, "12H" if is_long else "1H")
@@ -1232,18 +1204,31 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     decimals = 6 if price < 0.01 else (5 if price < 1 else (4 if price < 10 else (3 if price < 1000 else 2)))
     ai_nodes = build_coin_real_agent_nodes(res, is_profit=False, tp3_pct=p3, sl_pct=sl_pct)
 
+    diff_tp3 = max(0.0, tp3_p - price)
+    measure_text = f"{fmt_price(diff_tp3)} (+{p3:g}%)"
+
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
     ui_init_step = "1 / 6" if is_en else "1 / 5"
     ui_phases = {
-        "thumb": "🎯 ENTRY → TP1 · TP2 · TP3 Scenario" if is_en else "🎯 ENTRY → TP1 · TP2 · TP3 예상 시나리오",
+        "thumb": "📊 Detected → 1st · 2nd · 3rd Resistance" if is_en else "📊 감지가격 → 1차 · 2차 · 3차 저항구간",
         "scan": "📈 Bullish Setup Chart Unfolding..." if is_en else "📈 불리쉬 타점 실시간 차트 전개 중...",
-        "entry": "🟢 ENTRY Trigger Locked!" if is_en else "🟢 포착 진입 타점(ENTRY) 도달!",
-        "tp1": f"🎯 Target 1 · TP1 (+{p1:g}%)" if is_en else f"🎯 1차 예상 목표가 TP1 (+{p1:g}%)",
-        "tp2": f"🚀 Target 2 · TP2 (+{p2:g}%)" if is_en else f"🚀 2차 예상 목표가 TP2 (+{p2:g}%)",
-        "tp3": f"🏆 Final Target · TP3 (+{p3:g}%)" if is_en else f"🏆 최종 예상 목표가 TP3 (+{p3:g}%)",
-        "reason": f"🔍 Entry Rationale Revealed! · {WATERMARK_HANDLE}" if is_en else f"🔍 포착 진입 근거 공개! · {WATERMARK_HANDLE}",
+        "entry": "🟢 DETECT Trigger Locked!" if is_en else "🟢 전략 조건 감지 구간 도달!",
+        "tp1": "📊 1st Resistance Level" if is_en else "📊 1차 저항선 구간",
+        "tp2": "📊 2nd Resistance Level" if is_en else "📊 2차 저항선 구간",
+        "tp3": "📊 3rd Resistance Level" if is_en else "📊 3차 저항선 구간",
+        "reason": f"🔍 Detected Strategy Reason! · {WATERMARK_HANDLE}" if is_en else f"🔍 포착된 전략사유 공개! · {WATERMARK_HANDLE}",
         "outro": f"🔔 Follow + Notifications · {WATERMARK_HANDLE}" if is_en else f"🔔 팔로우 + 알림설정 · {WATERMARK_HANDLE}",
     }
+    # 가로 저항선은 가격만 표기, 손절 가로선은 전략무효화(영문: Invalidation)
+    line_titles = {
+        "tp3": fmt_price(tp3_p),
+        "tp2": fmt_price(tp2_p),
+        "tp1": fmt_price(tp1_p),
+        "sl": "Invalidation" if is_en else "전략무효화",
+    }
+    tag_lbl1 = f"1st Res ${fmt_price(tp1_p)}" if is_en else f"1차 저항 ${fmt_price(tp1_p)}"
+    tag_lbl2 = f"2nd Res ${fmt_price(tp2_p)}" if is_en else f"2차 저항 ${fmt_price(tp2_p)}"
+    tag_lbl3 = f"3rd Res ${fmt_price(tp3_p)}" if is_en else f"3차 저항 ${fmt_price(tp3_p)}"
 
     js_errors = []
     try:
@@ -1283,8 +1268,7 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
 
             cfg_obj = {
                 "candles": candles_js, "vols": vol_js, "ma5": ma5_js, "ma9": ma9_js, "ma20": ma20_js,
-                "tAll": time_strs, "wsTail": ws_tail, "fibLevels": fib_levels_js,
-                "fibStart": fib_start_time, "fibEnd": fib_end_time,
+                "tAll": time_strs, "wsTail": ws_tail,
                 "entryIdx": entry_idx, "startIdx": replay_start_idx,
                 "lowPiv": low_piv, "highPiv": high_piv, "upComp": up_comp, "downComp": down_comp, "decimals": decimals,
                 "yBot": y_bot_bound, "yTop": y_top_bound,
@@ -1292,24 +1276,25 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
                 "p1": p1, "p2": p2, "p3": p3, "slPct": sl_pct,
                 "inFps": IN_FPS, "totalFrames": total_frames,
                 "candleStart": candle_start_sec, "arrowStart": arrow_start_sec, "arrowEnd": arrow_end_sec,
-                "segs": sub_meta_js, "uiP": ui_phases, "aiNodes": ai_nodes,
+                "segs": sub_meta_js, "uiP": ui_phases, "lineT": line_titles, "aiNodes": ai_nodes,
             }
 
             intro_html = build_ai_intro_html(
                 f"${base}USDT.P",
                 f"SIGNAL LOCK-ON · {score} PTS",
                 is_profit=False,
-                footer_stat=f"⚡ CAPTURE PRICE ${fmt_price(price)} · SL -{sl_pct}% · TP3 +{p3:g}% · 10 AGENTS VERIFIED",
+                footer_stat=f"⚡ DETECTED ${fmt_price(price)} · INVALIDATION · 1ST~3RD RESISTANCE · 10 AGENTS",
             )
             wave_bars = "".join('<div class="wbar"></div>' for _ in range(14))
             sub_jp_display = "none" if is_en else "block"
+            zone_legend_lbl = "■ RES / INVALIDATION ZONE" if is_en else "■ 저항 · 무효화 구간"
 
             html_tpl = """<!DOCTYPE html><html><head><meta charset="utf-8">__LW_JS__
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
 body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Segoe UI',-apple-system,Roboto,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}
 .tv-wrap{width:960px;height:1280px;background:#0b101d;display:flex;flex-direction:column}
-/* 상단 종목명 헤더 슬림화 (84px) */
+/* 상단 종목명 헤더 (84px) */
 .tv-topbar{height:__TOP_H__px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 18px}
 .tb-row{display:flex;align-items:center;justify-content:space-between}
 .tv-left,.tv-right{display:flex;align-items:center;gap:8px}
@@ -1322,15 +1307,18 @@ body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans
 /* 메인 차트 박스 (820px) */
 #chart-box{position:relative;width:960px;height:__CHART_H__px;overflow:hidden;border:4px solid transparent}
 .tv-ma-legend{position:absolute;top:10px;left:14px;z-index:20;display:flex;flex-wrap:wrap;gap:12px;font-size:12px;font-weight:700;background:rgba(11,16,29,0.88);padding:5px 11px;border-radius:6px;border:1px solid #24304a}
-#fib-overlay{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
-.fib-band{position:absolute;pointer-events:none}
-.fib-lbl{position:absolute;font-size:11px;font-weight:700;line-height:1;padding:2px 6px;border-radius:3px;background:rgba(11,16,29,0.86);border:1px solid rgba(255,255,255,0.10);white-space:nowrap}
+/* 피보나치 대체: 트레이딩뷰 반투명 그린/레드 존 */
+#zone-overlay{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
+.tv-zone-green{position:absolute;background:linear-gradient(180deg,rgba(16,185,129,0.22) 0%,rgba(16,185,129,0.10) 100%);border-top:1.5px solid rgba(52,211,153,0.65);border-bottom:1px solid rgba(52,211,153,0.45)}
+.tv-zone-red{position:absolute;background:linear-gradient(180deg,rgba(239,68,68,0.12) 0%,rgba(239,68,68,0.24) 100%);border-bottom:1.5px solid rgba(248,113,113,0.65)}
 #arrow-overlay{position:absolute;inset:0;pointer-events:none;z-index:26;opacity:0}
 #tp-svg{position:absolute;inset:0;width:960px;height:__CHART_H__px;overflow:visible}
 .tp-tag{position:absolute;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;color:#0b111e;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,0.55);opacity:0;transform:translate(-50%,-100%)}
-.tp-tag-1{background:#4cc9f0;border:1.5px solid #fff}.tp-tag-2{background:#06d6a0;border:1.5px solid #fff}.tp-tag-3{background:#ffd166;border:1.5px solid #fff;font-size:15px}
+.tp-tag-1{background:#4cc9f0;border:1.5px solid #fff}.tp-tag-2{background:#06d6a0;border:1.5px solid #fff}.tp-tag-3{background:#ffd166;border:1.5px solid #fff;font-size:14.5px}
+/* 3차 저항 우측 나란히 배치되는 1순위 로열 블루(#2962ff) 가격폭 측정 박스 */
+.tv-measure-box{position:absolute;background:#2962ff;border:1.5px solid #60a5fa;color:#ffffff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;white-space:nowrap;box-shadow:0 6px 18px rgba(41,98,255,0.48);transform:translate(-50%,-100%);opacity:0}
 .phase-pill{position:absolute;top:46px;left:50%;transform:translateX(-50%);z-index:28;background:rgba(12,18,32,0.90);border:1.8px solid #00e5ff;color:#eef6ff;font-size:15.5px;font-weight:900;padding:6px 18px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,0.50);white-space:nowrap}
-/* 하단 대형 황소 + 우측 자막 영역 확대 (344px · 황소 위 브리핑 배지 삭제) */
+/* 하단 대형 황소 + 우측 자막 (344px) */
 #bottom-panel{height:__BOT_H__px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:10px 18px 10px 10px;display:flex;align-items:center;gap:14px}
 .bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:278px;height:100%;flex-shrink:0}
 .bot-tag{margin-top:-10px;font-size:12.5px;font-weight:900;color:#00e5ff;background:rgba(6,12,24,0.92);border:1.4px solid rgba(0,229,255,0.60);padding:3px 14px;border-radius:999px;letter-spacing:0.6px;position:relative;z-index:2}
@@ -1352,8 +1340,8 @@ __AI_INTRO_CSS__
     <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">-</span></span><span>H <span id="oh-h" class="tv-val-up">-</span></span><span>L <span id="oh-l" class="tv-val-up">-</span></span><span>C <span id="oh-c" class="tv-val-up">-</span></span></div><span id="top-time" style="font-size:12px;font-weight:700;color:#b2b5be">-</span></div>
   </div>
   <div id="chart-box">
-    <div class="tv-ma-legend" id="ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span><span style="color:#ff9800">▤ __FIB_TAG__</span></div>
-    <div id="fib-overlay"></div>
+    <div class="tv-ma-legend" id="ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span><span style="color:#10b981">__ZONE_LBL__</span></div>
+    <div id="zone-overlay"></div>
     <div class="phase-pill" id="phase-pill">__INIT_PHASE__</div>
     <div id="arrow-overlay">
       <svg id="tp-svg" viewBox="0 0 960 __CHART_H__">
@@ -1370,9 +1358,10 @@ __AI_INTRO_CSS__
         <circle id="pt-tp3" cx="0" cy="0" r="7.5" fill="#ffd166" stroke="#fff" stroke-width="2.4" opacity="0"/>
         <polygon id="tp-head" points="0,0 -20,-10 -14,0 -20,10" fill="#ffd166" stroke="#fff" stroke-width="1.2"/>
       </svg>
-      <div id="tag-tp1" class="tp-tag tp-tag-1">TP1 $__T1S__ (+__P1__%)</div>
-      <div id="tag-tp2" class="tp-tag tp-tag-2">TP2 $__T2S__ (+__P2__%)</div>
-      <div id="tag-tp3" class="tp-tag tp-tag-3">🎯 TP3 $__T3S__ (+__P3__%)</div>
+      <div id="tag-tp1" class="tp-tag tp-tag-1">__TAG_LBL1__</div>
+      <div id="tag-tp2" class="tp-tag tp-tag-2">__TAG_LBL2__</div>
+      <div id="tag-tp3" class="tp-tag tp-tag-3">__TAG_LBL3__</div>
+      <div id="measure-box" class="tv-measure-box">__MEASURE_TXT__</div>
     </div>
     __AI_INTRO_HTML__
   </div>
@@ -1393,62 +1382,78 @@ const C = __CFG_JSON__;
 __BULL_3D_JS__
 function invScale(y){return y>C.highPiv?C.highPiv+(y-C.highPiv)/Math.max(C.upComp,1e-6):(y<C.lowPiv?C.lowPiv-(C.lowPiv-y)/Math.max(C.downComp,1e-6):y);}
 function fmtReal(val){const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):p.toFixed(C.decimals);}
+const PF = {type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtReal};
 
 const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
   width:952,height:__CHART_INNER_H__,
   layout:{background:{type:'solid',color:'#0b101d'},textColor:'#d1d4dc',fontSize:12},
   grid:{vertLines:{color:'#162033'},horzLines:{color:'#162033'}},
   watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},
-  rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:true},
+  rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:false,ticksVisible:true,minimumWidth:76},
   timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},
   localization:{locale:'en-US',priceFormatter:fmtReal}
 });
-chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}).setData([{time:C.candles[0].time,value:C.yBot},{time:C.wsTail[C.wsTail.length-1].time,value:C.yTop}]);
-const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtReal}});
-C.fibLevels.forEach(fl=>chart.addLineSeries({color:fl.color,lineWidth:fl.lineWidth,lineStyle:fl.lineStyle,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}).setData([{time:C.fibStart,value:fl.yVal},{time:C.fibEnd,value:fl.yVal}]));
-const ma5Series=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
-const ma9Series=chart.addLineSeries({color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
-const ma20Series=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false});
+// 모든 우측축 공유 시리즈에 동일 PF(minMove) 지정 → 우측 세로 가격대 눈금 정상 복원
+chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,priceFormat:PF}).setData([{time:C.candles[0].time,value:C.yBot},{time:C.wsTail[C.wsTail.length-1].time,value:C.yTop}]);
+const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:PF});
+const ma5Series=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:PF});
+const ma9Series=chart.addLineSeries({color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:PF});
+const ma20Series=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false,priceFormat:PF});
 const volSeries=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'vol_scale',priceLineVisible:false,lastValueVisible:false});
 chart.priceScale('vol_scale').applyOptions({scaleMargins:{top:0.90,bottom:0.0}});
-[{p:C.tp3Y,c:'#ffd166',t:'TP3 (+'+C.p3+'%)'},{p:C.tp2Y,c:'#06d6a0',t:'TP2 (+'+C.p2+'%)'},{p:C.tp1Y,c:'#4cc9f0',t:'TP1 (+'+C.p1+'%)'},{p:C.slY,c:'#ef476f',t:'SL (-'+C.slPct+'%)'}].forEach(x=>candleSeries.createPriceLine({price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}));
+[
+  {p:C.tp3Y,c:'#10b981',t:C.lineT.tp3},
+  {p:C.tp2Y,c:'#06d6a0',t:C.lineT.tp2},
+  {p:C.tp1Y,c:'#4cc9f0',t:C.lineT.tp1},
+  {p:C.slY,c:'#ef476f',t:C.lineT.sl}
+].forEach(x=>candleSeries.createPriceLine({price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}));
 candleSeries.setData(C.candles.concat(C.wsTail));chart.timeScale().fitContent();
 
 const elO=document.getElementById('oh-o'),elH=document.getElementById('oh-h'),elL=document.getElementById('oh-l'),elC=document.getElementById('oh-c'),elTime=document.getElementById('top-time'),elM5=document.getElementById('lg-m5'),elM9=document.getElementById('lg-m9'),elM20=document.getElementById('lg-m20');
 const elProg=document.getElementById('prog-fill'),elPhase=document.getElementById('phase-pill'),elArrowOv=document.getElementById('arrow-overlay'),cbox=document.getElementById('chart-box');
 const elP1=document.getElementById('tp-path-1'),elP2=document.getElementById('tp-path-2'),elP3=document.getElementById('tp-path-3');
 const elPtE=document.getElementById('pt-entry'),elPt1=document.getElementById('pt-tp1'),elPt2=document.getElementById('pt-tp2'),elPt3=document.getElementById('pt-tp3'),elHead=document.getElementById('tp-head');
-const elTag1=document.getElementById('tag-tp1'),elTag2=document.getElementById('tag-tp2'),elTag3=document.getElementById('tag-tp3');
+const elTag1=document.getElementById('tag-tp1'),elTag2=document.getElementById('tag-tp2'),elTag3=document.getElementById('tag-tp3'),elMBox=document.getElementById('measure-box');
 const elSubStep=document.getElementById('sub-step'),elSubL1=document.getElementById('sub-l1'),elSubL2=document.getElementById('sub-l2'),elSubJp=document.getElementById('sub-jp'),elSubBox=document.getElementById('sub-box');
 let len1=1,len2=1,len3=1,geoReady=false;
 
-function buildFibAndArrowGeometry(){
+function buildZoneAndArrowGeometry(){
   const psW=(chart.priceScale('right')&&chart.priceScale('right').width)?chart.priceScale('right').width():86;
   const plotRight=Math.max(360,952-(psW||86)-6);
+  let x0=chart.timeScale().timeToCoordinate(C.candles[C.entryIdx].time); if(x0===null||!isFinite(x0))x0=plotRight*0.72;
+  let y0=candleSeries.priceToCoordinate(C.entryY),y1=candleSeries.priceToCoordinate(C.tp1Y),y2=candleSeries.priceToCoordinate(C.tp2Y),y3=candleSeries.priceToCoordinate(C.tp3Y),ySl=candleSeries.priceToCoordinate(C.slY);
+  if(y0===null||!isFinite(y0))y0=490;if(y1===null||!isFinite(y1))y1=y0-95;if(y2===null||!isFinite(y2))y2=y0-190;if(y3===null||!isFinite(y3))y3=y0-285;if(ySl===null||!isFinite(ySl))ySl=y0+75;
+
+  // 피보나치 대체 반투명 그린 존(상단) + 반투명 레드 존(하단)
   try{
-    const ov=document.getElementById('fib-overlay'),maBox=document.getElementById('ma-legend');
-    const maRight=maBox?(maBox.offsetLeft+maBox.offsetWidth+10):410,maBottom=maBox?(maBox.offsetTop+maBox.offsetHeight+6):46;
-    if(ov&&C.fibLevels.length>0){
-      ov.innerHTML='';
-      const rawX=chart.timeScale().timeToCoordinate(C.fibStart);
-      const xStart=(rawX!==null&&isFinite(rawX))?Math.max(8,Math.min(plotRight-220,rawX)):12;
-      const byR={}; C.fibLevels.forEach(fl=>{const y=candleSeries.priceToCoordinate(fl.yVal);if(y!==null&&isFinite(y))byR[fl.label]=y;});
-      const drawB=(r1,r2,bg)=>{if(byR[r1]!==undefined&&byR[r2]!==undefined){const hY=Math.abs(byR[r2]-byR[r1]);if(hY>=2){const b=document.createElement('div');b.className='fib-band';b.style.left=xStart+'px';b.style.width=Math.max(20,plotRight-xStart)+'px';b.style.top=Math.min(byR[r1],byR[r2])+'px';b.style.height=hY+'px';b.style.background=bg;ov.appendChild(b);}}};
-      drawB('0.5','0.618','rgba(255,152,0,0.09)'); drawB('0.382','0.5','rgba(77,208,225,0.045)');
-      const placedY=[];
-      [...C.fibLevels].sort((a,b)=>b.priority-a.priority).forEach(fl=>{
-        const y=byR[fl.label]; if(y===undefined||y<12||y>770||placedY.some(py=>Math.abs(py-y)<15))return;
-        placedY.push(y); const tag=document.createElement('div'); tag.className='fib-lbl';
-        let lX=xStart+6; if(y<maBottom&&lX<maRight)lX=Math.min(plotRight-140,maRight);
-        tag.style.left=lX+'px';tag.style.top=Math.max(8,y-8)+'px';tag.style.color=fl.color;tag.textContent=fl.label+' ('+fl.priceStr+')'; ov.appendChild(tag);
-      });
+    const zOv=document.getElementById('zone-overlay');
+    if(zOv){
+      zOv.innerHTML='';
+      const zStart=Math.max(12, x0 - 110);
+      const zEnd=Math.max(zStart+60, plotRight - 6);
+      const zW=zEnd - zStart;
+      if(y0 > y3 + 4){
+        const gDiv=document.createElement('div');
+        gDiv.className='tv-zone-green';
+        gDiv.style.left=zStart.toFixed(1)+'px';
+        gDiv.style.width=zW.toFixed(1)+'px';
+        gDiv.style.top=y3.toFixed(1)+'px';
+        gDiv.style.height=(y0 - y3).toFixed(1)+'px';
+        zOv.appendChild(gDiv);
+      }
+      if(ySl > y0 + 4){
+        const rDiv=document.createElement('div');
+        rDiv.className='tv-zone-red';
+        rDiv.style.left=zStart.toFixed(1)+'px';
+        rDiv.style.width=zW.toFixed(1)+'px';
+        rDiv.style.top=y0.toFixed(1)+'px';
+        rDiv.style.height=(ySl - y0).toFixed(1)+'px';
+        zOv.appendChild(rDiv);
+      }
     }
   }catch(e){}
 
-  let x0=chart.timeScale().timeToCoordinate(C.candles[C.entryIdx].time); if(x0===null||!isFinite(x0))x0=plotRight*0.72;
-  const aw=Math.max(90,plotRight-x0-12),x1=x0+aw*0.32,x2=x0+aw*0.64,x3=x0+aw*0.94;
-  let y0=candleSeries.priceToCoordinate(C.entryY),y1=candleSeries.priceToCoordinate(C.tp1Y),y2=candleSeries.priceToCoordinate(C.tp2Y),y3=candleSeries.priceToCoordinate(C.tp3Y);
-  if(y0===null||!isFinite(y0))y0=490;if(y1===null||!isFinite(y1))y1=y0-95;if(y2===null||!isFinite(y2))y2=y0-190;if(y3===null||!isFinite(y3))y3=y0-285;
+  const aw=Math.max(90,plotRight-x0-12),x1=x0+aw*0.28,x2=x0+aw*0.54,x3=x0+aw*0.78;
   const mkQ=(ax,ay,bx,by)=>'M '+ax.toFixed(1)+' '+ay.toFixed(1)+' Q '+(ax+(bx-ax)*0.58).toFixed(1)+' '+(ay-(ay-by)*0.28).toFixed(1)+' '+bx.toFixed(1)+' '+by.toFixed(1);
   elP1.setAttribute('d',mkQ(x0,y0,x1,y1));elP2.setAttribute('d',mkQ(x0,y0,x2,y2));elP3.setAttribute('d',mkQ(x0,y0,x3,y3));
   len1=Math.max(1,elP1.getTotalLength());len2=Math.max(1,elP2.getTotalLength());len3=Math.max(1,elP3.getTotalLength());
@@ -1456,26 +1461,44 @@ function buildFibAndArrowGeometry(){
   elPtE.setAttribute('cx',x0.toFixed(1));elPtE.setAttribute('cy',y0.toFixed(1));elPt1.setAttribute('cx',x1.toFixed(1));elPt1.setAttribute('cy',y1.toFixed(1));
   elPt2.setAttribute('cx',x2.toFixed(1));elPt2.setAttribute('cy',y2.toFixed(1));elPt3.setAttribute('cx',x3.toFixed(1));elPt3.setAttribute('cy',y3.toFixed(1));
 
-  // TP3 -> TP2 -> TP1 역순 세로 최소 간격(36px) 충돌 회피 배치
+  // 저항선 배지 세로 최소 간격(36px) 충돌 회피 + 블루박스를 3차 저항 바로 우측에 수평 배치
   const minGap = 36;
   const yTag3 = Math.max(88, Math.min(730, y3 - 14));
   const yTag2 = Math.max(yTag3 + minGap, Math.min(766, y2 - 14));
   const yTag1 = Math.max(yTag2 + minGap, Math.min(802, y1 - 14));
+
+  const tag3W = elTag3.offsetWidth || 156;
+  const mBoxW = elMBox.offsetWidth || 152;
+  const pairGap = 8;
+  const totalPairW = tag3W + pairGap + mBoxW;
+  let pairLeft = Math.max(16, Math.min(plotRight - totalPairW - 8, x3 - tag3W * 0.55));
+  const tag3Cx = pairLeft + tag3W * 0.5;
+  const mBoxCx = pairLeft + tag3W + pairGap + mBoxW * 0.5;
+
+  elTag3.style.left = tag3Cx.toFixed(1) + 'px';
+  elTag3.style.top = yTag3.toFixed(1) + 'px';
+  elMBox.style.left = mBoxCx.toFixed(1) + 'px';
+  elMBox.style.top = yTag3.toFixed(1) + 'px';
+
   const pT = (el, tx, topY) => {
-    el.style.left = Math.max(95, Math.min(plotRight - 95, tx)).toFixed(1) + 'px';
+    const w = el.offsetWidth || 148;
+    el.style.left = Math.max(w * 0.5 + 10, Math.min(plotRight - w * 0.5 - 10, tx)).toFixed(1) + 'px';
     el.style.top = topY.toFixed(1) + 'px';
   };
-  pT(elTag3, x3, yTag3);
   pT(elTag2, x2, yTag2);
   pT(elTag1, x1, yTag1);
   geoReady = true;
 }
 
 function setTpArrowStage(stage,frac){
-  if(!geoReady)buildFibAndArrowGeometry();
+  if(!geoReady)buildZoneAndArrowGeometry();
   const ease=1-Math.pow(1-Math.max(0.02,Math.min(1.0,frac)),2.2);
   [elP1,elP2,elP3,elPt1,elPt2,elPt3,elTag1,elTag2,elTag3].forEach(x=>x.style.opacity='0');
-  if(stage<=0){elArrowOv.style.opacity='0';return;}
+  if(stage<=0){
+    elArrowOv.style.opacity='0';
+    elMBox.style.opacity='0';
+    return;
+  }
   elArrowOv.style.opacity='1';
   let ap=elP1,al=len1;
   if(stage===1){elP1.style.opacity='1';if(ease>=0.88){elPt1.style.opacity='1';elTag1.style.opacity='1';}}
@@ -1484,6 +1507,7 @@ function setTpArrowStage(stage,frac){
   const curL=al*ease; ap.style.strokeDashoffset=(al-curL).toFixed(1);
   const pt=ap.getPointAtLength(curL),pp=ap.getPointAtLength(Math.max(0,curL-3.5));
   elHead.setAttribute('transform','translate('+pt.x.toFixed(1)+','+pt.y.toFixed(1)+') rotate('+(Math.atan2(pt.y-pp.y,pt.x-pp.x)*180/Math.PI).toFixed(1)+')');
+  elMBox.style.opacity = (stage === 3 && ease >= 0.88) ? '1' : '0';
 }
 
 __AI_INTRO_JS__
@@ -1507,7 +1531,7 @@ window.__renderFrame=function(fi){
     elSubL1.style.fontSize='21px'; elSubL2.style.fontSize='20px'; elSubL2.style.color='#00ff9d';
     elSubBox.style.borderColor='rgba(0,255,157,0.72)';
   } else if(seg.tag === 'HOOK'){
-    elSubL1.style.fontSize='22px'; elSubL2.style.fontSize='20px'; elSubL2.style.color='#38bdf8';
+    elSubL1.style.fontSize='21.5px'; elSubL2.style.fontSize='20px'; elSubL2.style.color='#38bdf8';
     elSubBox.style.borderColor='rgba(56,189,248,0.68)';
   } else {
     elSubL1.style.fontSize='23px'; elSubL2.style.fontSize='21px';
@@ -1566,7 +1590,7 @@ window.__renderFrame=function(fi){
   elM5.textContent=C.ma5[showIdx]?fmtReal(C.ma5[showIdx].value):'-';
   elM9.textContent=C.ma9[showIdx]?fmtReal(C.ma9[showIdx].value):'-';
   elM20.textContent=C.ma20[showIdx]?fmtReal(C.ma20[showIdx].value):'-';
-  candleSeries.setMarkers(showIdx>=C.entryIdx?[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}]:[]);
+  candleSeries.setMarkers(showIdx>=C.entryIdx?[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'DETECT',size:2}]:[]);
 
   let bMode='scan', bTag='SCANNING', bCol='transparent', tagCol='#00e5ff';
   if(isThumb){
@@ -1584,15 +1608,15 @@ window.__renderFrame=function(fi){
     else { bMode='scan'; bTag='SCANNING'; tagCol='#00e5ff'; }
   } else if(isArrow){
     const p=(t-C.arrowStart)/Math.max(0.1,C.arrowEnd-C.arrowStart);
-    if(p<0.333){ setTpArrowStage(1,p/0.333); bMode='happy'; bTag='TP1 ^_^'; bCol='#4cc9f0'; tagCol='#22d3ee'; }
-    else if(p<0.666){ setTpArrowStage(2,(p-0.333)/0.333); bMode='bullish'; bTag='TP2 BULLISH!'; bCol='#06d6a0'; tagCol='#00ff9d'; }
-    else { setTpArrowStage(3,(p-0.666)/0.334); bMode='dollar'; bTag='TP3 $$$'; bCol='#ffd166'; tagCol='#00f59b'; }
+    if(p<0.333){ setTpArrowStage(1,p/0.333); bMode='happy'; bTag='RES 1 ^_^'; bCol='#4cc9f0'; tagCol='#22d3ee'; }
+    else if(p<0.666){ setTpArrowStage(2,(p-0.333)/0.333); bMode='bullish'; bTag='RES 2 BULLISH!'; bCol='#06d6a0'; tagCol='#00ff9d'; }
+    else { setTpArrowStage(3,(p-0.666)/0.334); bMode='dollar'; bTag='RES 3 ★'; bCol='#ffd166'; tagCol='#00f59b'; }
   } else {
     setTpArrowStage(3, 1.0);
-    if(seg.tag==='REASON'){ bMode='star'; bTag='SIGNAL KEY ★'; tagCol='#ffd166'; }
+    if(seg.tag==='REASON'){ bMode='star'; bTag='STRATEGY ★'; tagCol='#ffd166'; }
     else if(seg.tag==='FOLLOW'){ bMode='heart'; bTag='THANK YOU ♥'; tagCol='#ff5c93'; }
     else if(seg.tag==='CHANNEL'){ bMode='wink'; bTag='VISIT US ;)'; tagCol='#38bdf8'; }
-    else { bMode='dollar'; bTag='TP3 $$$'; tagCol='#00f59b'; }
+    else { bMode='dollar'; bTag='RES 3 ★'; tagCol='#00f59b'; }
   }
   cbox.style.borderColor=bCol;
 
@@ -1608,7 +1632,7 @@ window.__renderFrame=function(fi){
 };
 
 requestAnimationFrame(()=>requestAnimationFrame(()=>{
-  buildFibAndArrowGeometry();
+  buildZoneAndArrowGeometry();
   window.__renderFrame(0);
   window.__SIG_VID_READY=true;
 }));
@@ -1632,10 +1656,12 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
                 .replace("__TFLBL__", html.escape(tf_label))
                 .replace("__TRK_BADGE__", html.escape(f"{track_badge} · {score} pts"))
                 .replace("__HANDLE__", html.escape(WATERMARK_HANDLE))
-                .replace("__FIB_TAG__", html.escape(fib_dir_tag))
+                .replace("__ZONE_LBL__", html.escape(zone_legend_lbl))
                 .replace("__INIT_PHASE__", html.escape(ui_phases["thumb"]))
-                .replace("__T1S__", fmt_price(tp1_p)).replace("__T2S__", fmt_price(tp2_p)).replace("__T3S__", fmt_price(tp3_p))
-                .replace("__P1__", f"{p1:g}").replace("__P2__", f"{p2:g}").replace("__P3__", f"{p3:g}")
+                .replace("__TAG_LBL1__", html.escape(tag_lbl1))
+                .replace("__TAG_LBL2__", html.escape(tag_lbl2))
+                .replace("__TAG_LBL3__", html.escape(tag_lbl3))
+                .replace("__MEASURE_TXT__", html.escape(measure_text))
                 .replace("__INIT_STEP__", html.escape(ui_init_step))
                 .replace("__WAVE_BARS__", wave_bars)
                 .replace("__UI_FOOTER__", html.escape(ui_footer))
@@ -1680,14 +1706,11 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
 
 
 # =============================================================================
-# 5. 실전 <익절 리플레이 영상> 엔진 (장기 100일 커버 · TTS 실패 시 6~7단계 자막 유지)
+# 5. 실전 <사후 추적 리플레이 영상> 엔진
+#    - 반투명 그린/레드 존 · 가로 저항선 가격만 표기 · 손절선 전략무효화
+#    - 우측 Y축 가격 눈금 전수 복원 · 파란 수직 화살표 제거 · 자막 전략사유 통일
 # =============================================================================
 def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="kr_jp"):
-    """
-    [B.C.S 실전 익절 리플레이 영상 엔진 v16]
-    - 1H 구간(260h까지) 및 4H 600봉(100일 커버) 확대로 장기 포지션 진입 봉 절단 방지
-    - TTS 전체 실패 시에도 6~7단계 자막 및 진입근거 전체 유지
-    """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
     is_en = (str(lang).lower() == "en")
@@ -1830,9 +1853,16 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
     ui_init_step = "1 / 7" if is_en else "1 / 6"
     ui_stages = {
-        "tp3": "🚀 TP3 50% Secured · Trailing Active" if is_en else "🚀 TP3 50% 익절 · 트레일링 가동",
-        "tp2": "🛡️ TP2 Confirmed · Stop Moved to TP1" if is_en else "🛡️ TP2 안착 · TP1 방어선 고정",
-        "tp1": "✅ TP1 Hit · Holding 100%" if is_en else "✅ TP1 돌파 · 100% 홀딩",
+        "tp3": "🚀 3rd Resistance Reached · Trailing" if is_en else "🚀 3차 저항선 돌파 · 추세 추적",
+        "tp2": "📊 2nd Resistance Confirmed" if is_en else "📊 2차 저항선 돌파 · 안착",
+        "tp1": "✅ 1st Resistance Reached" if is_en else "✅ 1차 저항선 도달",
+    }
+    # 가로 저항선은 가격만 표기, 손절 가로선은 전략무효화(영문: Invalidation)
+    line_titles = {
+        "tp3": fmt_price(tp3_p),
+        "tp2": fmt_price(tp2_p),
+        "tp1": fmt_price(tp1_p),
+        "sl": "Invalidation" if is_en else "전략무효화",
     }
     ai_nodes = build_coin_real_agent_nodes(close_info, is_profit=True, tp3_pct=max_fav_val, sl_pct=sl_pct, real_pct=total_realized_pct)
 
@@ -1891,14 +1921,14 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
                 "yMin": y_min_anchor, "yMax": y_max_anchor, "decimals": decimals,
                 "inFps": IN_FPS, "totalFrames": total_frames,
                 "playStart": play_start_sec, "playEnd": play_end_sec,
-                "segs": sub_meta_js, "uiS": ui_stages, "aiNodes": ai_nodes,
+                "segs": sub_meta_js, "uiS": ui_stages, "lineT": line_titles, "aiNodes": ai_nodes,
             }
 
             intro_html = build_ai_intro_html(
                 f"${base}USDT.P",
-                f"PROFIT CLOSED · +{total_realized_pct:.2f}%",
+                f"TRACKING CLOSED · +{total_realized_pct:.2f}%",
                 is_profit=True,
-                footer_stat=f"⚡ ENTRY ${fmt_price(entry_p)} → PEAK +{max_fav_val:.1f}% → FINAL +{total_realized_pct:.2f}% · TELEMETRY",
+                footer_stat=f"⚡ DETECTED ${fmt_price(entry_p)} → PEAK +{max_fav_val:.1f}% → END +{total_realized_pct:.2f}% · TELEMETRY",
             )
             wave_bars = "".join('<div class="wbar"></div>' for _ in range(14))
             sub_jp_display = "none" if is_en else "block"
@@ -1908,7 +1938,7 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
 *{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
 body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Segoe UI',-apple-system,Roboto,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}
 .tv-wrap{width:960px;height:1280px;background:#0b101d;display:flex;flex-direction:column}
-/* 상단 종목명 헤더 슬림화 (84px) */
+/* 상단 종목명 헤더 (84px) */
 .tv-topbar{height:__TOP_H__px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 18px}
 .tb-row{display:flex;align-items:center;justify-content:space-between}
 .tv-left,.tv-right{display:flex;align-items:center;gap:8px}
@@ -1919,6 +1949,10 @@ body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans
 /* 메인 차트 박스 (820px) */
 #chart-box{position:relative;width:960px;height:__CHART_H__px;overflow:hidden;border:4px solid transparent}
 .tv-ma-legend{position:absolute;top:10px;left:14px;z-index:20;display:flex;gap:12px;font-size:12px;font-weight:700;background:rgba(11,16,29,0.88);padding:5px 11px;border-radius:6px;border:1px solid #24304a}
+/* 반투명 그린/레드 존 */
+#zone-overlay{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
+.tv-zone-green{position:absolute;background:linear-gradient(180deg,rgba(16,185,129,0.22) 0%,rgba(16,185,129,0.10) 100%);border-top:1.5px solid rgba(52,211,153,0.65);border-bottom:1px solid rgba(52,211,153,0.45)}
+.tv-zone-red{position:absolute;background:linear-gradient(180deg,rgba(239,68,68,0.12) 0%,rgba(239,68,68,0.24) 100%);border-bottom:1.5px solid rgba(248,113,113,0.65)}
 .live-hud{position:absolute;top:40px;left:50%;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
 .pnl-pill{background:rgba(10,16,28,0.92);border:2.5px solid #26a69a;border-radius:14px;padding:9px 28px;display:flex;flex-direction:column;align-items:center;min-width:232px;box-shadow:0 10px 28px rgba(0,0,0,0.55)}
 .pnl-label{font-size:13px;font-weight:900;color:#94a3b8;letter-spacing:2px}.pnl-val{font-size:44px;font-weight:900;color:#00e676;line-height:1.1;margin-top:2px}
@@ -1931,7 +1965,7 @@ body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans
 .tv-callout-entry{padding:10px 16px}.tv-callout-entry .co-main{font-size:20px;font-weight:900}.tv-callout-entry .co-sub{font-size:15px;font-weight:700;color:#e0ecff;margin-top:3px}
 .co-caret-down{position:absolute;bottom:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:9px solid #1f52df}
 .co-caret-up{position:absolute;top:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:9px solid #2962ff}
-/* 하단 대형 황소 + 우측 자막 영역 확대 (344px · 황소 위 브리핑 배지 삭제) */
+/* 하단 대형 황소 + 우측 자막 (344px) */
 #bottom-panel{height:__BOT_H__px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:10px 18px 10px 10px;display:flex;align-items:center;gap:14px}
 .bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:278px;height:100%;flex-shrink:0}
 .bot-tag{margin-top:-10px;font-size:12.5px;font-weight:900;color:#00e5ff;background:rgba(6,12,24,0.92);border:1.4px solid rgba(0,229,255,0.60);padding:3px 14px;border-radius:999px;letter-spacing:0.6px;position:relative;z-index:2}
@@ -1954,7 +1988,8 @@ __AI_INTRO_CSS__
   </div>
   <div id="chart-box">
     <div class="tv-ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span></div>
-    <div class="live-hud" id="live-hud"><div class="pnl-pill" id="pnl-box"><span class="pnl-label">PROFIT</span><span class="pnl-val" id="pnl-val">+0.0%</span></div><div id="stage-pill" class="stage-pill"></div></div>
+    <div id="zone-overlay"></div>
+    <div class="live-hud" id="live-hud"><div class="pnl-pill" id="pnl-box"><span class="pnl-label">CHANGE</span><span class="pnl-val" id="pnl-val">+0.0%</span></div><div id="stage-pill" class="stage-pill"></div></div>
     <canvas id="fx-canvas" width="960" height="__CHART_H__"></canvas>
     <div id="result-overlay">
       <svg id="arc-svg" viewBox="0 0 960 __CHART_H__">
@@ -1965,8 +2000,8 @@ __AI_INTRO_CSS__
         <circle id="dot-exit" cx="0" cy="0" r="6.5" fill="#2962ff" stroke="#fff" stroke-width="2.2"/>
         <polygon id="arc-head" points="0,0 -15,-7 -11,0 -15,7" fill="#3b82f6" stroke="#fff" stroke-width="0.8"/>
       </svg>
-      <div id="callout-exit" class="tv-callout tv-callout-exit"><div class="co-main">__EXIT_HEAD__</div><div class="co-sub"><span>EXIT $__EXIT_P__</span><span>🕒 __EXIT_DT__</span></div><div id="caret-exit" class="co-caret-down"></div></div>
-      <div id="callout-entry" class="tv-callout tv-callout-entry"><div id="caret-entry" class="co-caret-up"></div><div class="co-main">ENTRY $__ENTRY_P__</div><div class="co-sub">🕒 __ENTRY_DT__</div></div>
+      <div id="callout-exit" class="tv-callout tv-callout-exit"><div class="co-main">__EXIT_HEAD__</div><div class="co-sub"><span>END $__EXIT_P__</span><span>🕒 __EXIT_DT__</span></div><div id="caret-exit" class="co-caret-down"></div></div>
+      <div id="callout-entry" class="tv-callout tv-callout-entry"><div id="caret-entry" class="co-caret-up"></div><div class="co-main">DETECT $__ENTRY_P__</div><div class="co-sub">🕒 __ENTRY_DT__</div></div>
     </div>
     __AI_INTRO_HTML__
   </div>
@@ -1986,6 +2021,8 @@ __AI_INTRO_CSS__
 const C = __CFG_JSON__;
 __BULL_3D_JS__
 function fmtP(v){if(!v||v<=0)return'0.0000';return v>=1000?v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):v.toFixed(C.decimals);}
+function fmtReal(v){return fmtP(v);}
+const PF = {type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtP};
 const HEART_SVG='<svg style="display:inline-block;width:0.95em;height:0.95em;vertical-align:-0.12em;margin-left:4px" viewBox="0 0 24 24" fill="#ff3b5c"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
 const COFFEE_SVG='<svg style="display:inline-block;width:1.0em;height:1.0em;vertical-align:-0.14em;margin-left:5px" viewBox="0 0 24 24" fill="none"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z" fill="#d97706" stroke="#fde68a" stroke-width="1.6"/><path d="M16 10h2.2a2.3 2.3 0 0 1 0 4.6H16" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/><path d="M8 6.2c0-1 .8-1.4.8-2.2M11.5 6.2c0-1 .8-1.4.8-2.2" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/><path d="M3 21h14" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/></svg>';
 function setTextWithIcons(el,txt){
@@ -2000,18 +2037,24 @@ const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
   layout:{background:{type:'solid',color:'#0b101d'},textColor:'#d1d4dc',fontSize:12},
   grid:{vertLines:{color:'#162033'},horzLines:{color:'#162033'}},
   watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},
-  rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:true},
+  rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:false,ticksVisible:true,minimumWidth:76},
   timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},
   localization:{locale:'en-US',priceFormatter:fmtP}
 });
-chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}).setData([{time:C.candles[0].time,value:C.yMin},{time:C.wsTail[C.wsTail.length-1].time,value:C.yMax}]);
-const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtP}});
-const ma5Series=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
-const ma9Series=chart.addLineSeries({color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false});
-const ma20Series=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false});
+// 모든 우측축 공유 시리즈에 동일 PF(minMove) 지정 → 우측 세로 가격대 눈금 정상 복원
+chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,priceFormat:PF}).setData([{time:C.candles[0].time,value:C.yMin},{time:C.wsTail[C.wsTail.length-1].time,value:C.yMax}]);
+const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:PF});
+const ma5Series=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:PF});
+const ma9Series=chart.addLineSeries({color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:PF});
+const ma20Series=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false,priceFormat:PF});
 const volSeries=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'vol_scale',priceLineVisible:false,lastValueVisible:false});
 chart.priceScale('vol_scale').applyOptions({scaleMargins:{top:0.90,bottom:0.0}});
-[{p:C.tp3P,c:'#ffd166',t:'TP3 (+'+C.p3+'%)'},{p:C.tp2P,c:'#06d6a0',t:'TP2 (+'+C.p2+'%)'},{p:C.tp1P,c:'#4cc9f0',t:'TP1 (+'+C.p1+'%)'},{p:C.slP,c:'#ef476f',t:'SL (-'+C.slPct+'%)'}].forEach(x=>candleSeries.createPriceLine({price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}));
+[
+  {p:C.tp3P,c:'#10b981',t:C.lineT.tp3},
+  {p:C.tp2P,c:'#06d6a0',t:C.lineT.tp2},
+  {p:C.tp1P,c:'#4cc9f0',t:C.lineT.tp1},
+  {p:C.slP,c:'#ef476f',t:C.lineT.sl}
+].forEach(x=>candleSeries.createPriceLine({price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}));
 candleSeries.setData(C.candles.concat(C.wsTail));chart.timeScale().fitContent();
 
 const elO=document.getElementById('oh-o'),elH=document.getElementById('oh-h'),elL=document.getElementById('oh-l'),elC=document.getElementById('oh-c'),elTime=document.getElementById('top-time'),elM5=document.getElementById('lg-m5'),elM9=document.getElementById('lg-m9'),elM20=document.getElementById('lg-m20');
@@ -2034,10 +2077,41 @@ function setupResultOverlayGeometry(){
   let x1=chart.timeScale().timeToCoordinate(C.candles[C.entryIdx].time),x2=chart.timeScale().timeToCoordinate(C.candles[C.exitIdx].time);
   if(x1===null||!isFinite(x1))x1=32+(C.entryIdx/Math.max(1,totalSlots))*(plotRight-64);
   if(x2===null||!isFinite(x2))x2=32+(C.exitIdx/Math.max(1,totalSlots))*(plotRight-64);
-  let y1=candleSeries.priceToCoordinate(C.entryP),y1Low=candleSeries.priceToCoordinate(C.candles[C.entryIdx].low),y2=candleSeries.priceToCoordinate(C.exitP),y2High=candleSeries.priceToCoordinate(C.candles[C.exitIdx].high);
-  if(y1===null||!isFinite(y1))y1=550;if(y1Low===null||!isFinite(y1Low))y1Low=y1;if(y2===null||!isFinite(y2))y2=255;if(y2High===null||!isFinite(y2High))y2High=y2;
+  let y1=candleSeries.priceToCoordinate(C.entryP),y1Low=candleSeries.priceToCoordinate(C.candles[C.entryIdx].low),y2=candleSeries.priceToCoordinate(C.exitP),y2High=candleSeries.priceToCoordinate(C.candles[C.exitIdx].high),ySl=candleSeries.priceToCoordinate(C.slP);
+  if(y1===null||!isFinite(y1))y1=550;if(y1Low===null||!isFinite(y1Low))y1Low=y1;if(y2===null||!isFinite(y2))y2=255;if(y2High===null||!isFinite(y2High))y2High=y2;if(ySl===null||!isFinite(ySl))ySl=y1+75;
   y1=Math.max(110,Math.min(685,y1));y1Low=Math.max(y1,Math.min(695,y1Low));y2=Math.max(115,Math.min(625,y2));y2High=Math.max(90,Math.min(y2,y2High));
   let peakY=y2High;for(let i=C.entryIdx;i<=C.exitIdx;i++){const hy=candleSeries.priceToCoordinate(C.candles[i].high);if(hy!==null&&isFinite(hy)&&hy<peakY)peakY=hy;}
+
+  // 반투명 그린 존(감지가격~최고/종료) + 반투명 레드 존(감지가격~전략무효화)
+  try{
+    const zOv=document.getElementById('zone-overlay');
+    if(zOv){
+      zOv.innerHTML='';
+      const zStart=Math.max(12, x1);
+      const zEnd=Math.max(zStart+60, plotRight - 6);
+      const zW=zEnd - zStart;
+      const topGreen=Math.min(y2, peakY);
+      if(y1 > topGreen + 4){
+        const gDiv=document.createElement('div');
+        gDiv.className='tv-zone-green';
+        gDiv.style.left=zStart.toFixed(1)+'px';
+        gDiv.style.width=zW.toFixed(1)+'px';
+        gDiv.style.top=topGreen.toFixed(1)+'px';
+        gDiv.style.height=(y1 - topGreen).toFixed(1)+'px';
+        zOv.appendChild(gDiv);
+      }
+      if(ySl > y1 + 4){
+        const rDiv=document.createElement('div');
+        rDiv.className='tv-zone-red';
+        rDiv.style.left=zStart.toFixed(1)+'px';
+        rDiv.style.width=zW.toFixed(1)+'px';
+        rDiv.style.top=y1.toFixed(1)+'px';
+        rDiv.style.height=(ySl - y1).toFixed(1)+'px';
+        zOv.appendChild(rDiv);
+      }
+    }
+  }catch(e){}
+
   const dx=x2-x1,dy=y1-y2;
   const cx=(dx>=40)?Math.min(plotRight-14,x1+dx*0.90+14):Math.min(plotRight-14,Math.max(x1,x2)+64);
   const cy=(dx>=40)?Math.min(725,y1-dy*0.04+14):Math.min(725,y1-dy*0.25+16);
@@ -2117,7 +2191,7 @@ window.__renderFrame=function(fi){
   const isPlay = (t >= C.playStart && t <= C.playEnd);
   const isLoop = (t > totalSec - 0.65);
 
-  let seg = C.segs.length ? C.segs[C.segs.length-1] : {step:'',tag:'PROFIT',l1:'ENTRY $'+fmtP(C.entryP),l2:'+'+C.realPct.toFixed(2)+'%',sub:''};
+  let seg = C.segs.length ? C.segs[C.segs.length-1] : {step:'',tag:'PROFIT',l1:'DETECT $'+fmtP(C.entryP),l2:'+'+C.realPct.toFixed(2)+'%',sub:''};
   for(const s of C.segs){ if(t >= s.s0 && t < s.s1){ seg = s; break; } }
   elSubStep.textContent = seg.step || '';
   setTextWithIcons(elSubL1, seg.l1);
@@ -2130,7 +2204,7 @@ window.__renderFrame=function(fi){
     elSubL1.style.fontSize='20.5px'; elSubL2.style.fontSize='20px'; elSubJp.style.fontSize='14.5px';
     elSubL2.style.color='#00ff9d'; elSubBox.style.borderColor='rgba(0,255,157,0.72)';
   } else if(seg.tag === 'HOOK'){
-    elSubL1.style.fontSize='22px'; elSubL2.style.fontSize='20px'; elSubJp.style.fontSize='14.8px';
+    elSubL1.style.fontSize='21.5px'; elSubL2.style.fontSize='20px'; elSubJp.style.fontSize='14.8px';
     elSubL2.style.color='#38bdf8'; elSubBox.style.borderColor='rgba(56,189,248,0.68)';
   } else {
     elSubL1.style.fontSize='23px'; elSubL2.style.fontSize='21px'; elSubJp.style.fontSize='15px';
@@ -2175,8 +2249,8 @@ window.__renderFrame=function(fi){
   elM9.textContent=C.ma9[showIdx]?fmtP(C.ma9[showIdx].value):'-';
   elM20.textContent=C.ma20[showIdx]?fmtP(C.ma20[showIdx].value):'-';
 
-  const mk=[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}];
-  if(isThumb || t > C.playEnd) mk.push({time:C.candles[C.exitIdx].time,position:'aboveBar',color:'#ffd166',shape:'arrowDown',text:'EXIT',size:2});
+  const mk=[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'DETECT',size:2}];
+  if(isThumb || t > C.playEnd) mk.push({time:C.candles[C.exitIdx].time,position:'aboveBar',color:'#ffd166',shape:'arrowDown',text:'END',size:2});
   candleSeries.setMarkers(mk);
 
   let h1=false, h2=false, h3=false;
@@ -2214,16 +2288,16 @@ window.__renderFrame=function(fi){
   }
 
   let bMode='scan', bTag='SCANNING', tagCol='#00e5ff';
-  if(isThumb){ bMode='dollar'; bTag='PROFIT $$$'; tagCol='#00f59b'; }
+  if(isThumb){ bMode='dollar'; bTag='RES 3 ★'; tagCol='#00f59b'; }
   else if(isLoop){ bMode='scan'; bTag='READY'; tagCol='#00e5ff'; }
   else if(seg.tag==='INTRO'){ bMode='wink'; bTag='HELLO! ;)'; tagCol='#38bdf8'; }
-  else if(seg.tag==='REASON'){ bMode='star'; bTag='SIGNAL KEY ★'; tagCol='#ffd166'; }
+  else if(seg.tag==='REASON'){ bMode='star'; bTag='STRATEGY ★'; tagCol='#ffd166'; }
   else if(seg.tag==='SUPPORT' || seg.tag==='FOLLOW'){ bMode='heart'; bTag='THANK YOU ♥'; tagCol='#ff5c93'; }
   else if(seg.tag==='CHANNEL'){ bMode='wink'; bTag='VISIT US ;)'; tagCol='#38bdf8'; }
-  else if(h3 || seg.tag==='PROFIT'){ bMode='dollar'; bTag='PROFIT $$$'; tagCol='#00f59b'; }
-  else if(h2){ bMode='bullish'; bTag='TP2 SHIELD'; tagCol='#00ff9d'; }
-  else if(h1){ bMode='happy'; bTag='TP1 ^_^'; tagCol='#22d3ee'; }
-  else if(isPlay && showIdx <= C.entryIdx + 2){ bMode='spotted'; bTag='ENTRY !'; tagCol='#67e8f9'; }
+  else if(h3 || seg.tag==='PROFIT'){ bMode='dollar'; bTag='RES 3 ★'; tagCol='#00f59b'; }
+  else if(h2){ bMode='bullish'; bTag='RES 2 !'; tagCol='#00ff9d'; }
+  else if(h1){ bMode='happy'; bTag='RES 1 ^_^'; tagCol='#22d3ee'; }
+  else if(isPlay && showIdx <= C.entryIdx + 2){ bMode='spotted'; bTag='DETECT !'; tagCol='#67e8f9'; }
 
   drawFX(t, showIdx, h1, h2, h3);
   renderAIIntroOverlay(t);
@@ -2328,7 +2402,7 @@ def generate_profit_replay_video_bytes(close_info, lang="kr_jp"):
 
 
 # =============================================================================
-# 6. 정적 초고화질 PNG 폴백 렌더러 (1920x2560 · @BCS_scanner · 슬림 상단 84px 반영)
+# 6. 정적 초고화질 PNG 폴백 렌더러 (1920x2560 · @BCS_scanner · Y축 눈금 복원)
 # =============================================================================
 def _render_tradingview_lightweight_chart(df, res, chart_tf="60"):
     if not _ensure_playwright():
@@ -2418,10 +2492,10 @@ body{{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-sy
   <div id="bottom-panel">
     <div class="cc-cta">{html.escape(WATERMARK_HANDLE)} ({html.escape(BRAND_NAME)}) 팔로우+알림설정 해주세요 ♥</div>
     <div class="cc-grid">
-      <div class="cc-box"><span class="cc-k">포착 현재가</span><span class="cc-v">${fmt_price(price)}</span></div>
-      <div class="cc-box"><span class="cc-k">손절가 (SL)</span><span class="cc-v" style="color:#ef476f">${fmt_price(sl_p)}</span></div>
-      <div class="cc-box"><span class="cc-k">1차 · 2차 목표</span><span class="cc-v" style="color:#4cc9f0">+{p1:g}% / +{p2:g}%</span></div>
-      <div class="cc-box"><span class="cc-k">최종 목표 (TP3)</span><span class="cc-v" style="color:#ffd166">${fmt_price(tp3_p)}</span></div>
+      <div class="cc-box"><span class="cc-k">감지 현재가</span><span class="cc-v">${fmt_price(price)}</span></div>
+      <div class="cc-box"><span class="cc-k">전략무효화</span><span class="cc-v" style="color:#ef476f">${fmt_price(sl_p)}</span></div>
+      <div class="cc-box"><span class="cc-k">1차 · 2차 저항</span><span class="cc-v" style="color:#4cc9f0">${fmt_price(tp1_p)} / ${fmt_price(tp2_p)}</span></div>
+      <div class="cc-box"><span class="cc-k">3차 저항선</span><span class="cc-v" style="color:#ffd166">${fmt_price(tp3_p)}</span></div>
     </div>
   </div>
   <div class="tv-footer"><span>{html.escape(VIDEO_FOOTER_NFA_KR)}</span><span>{html.escape(WATERMARK_HANDLE)}</span></div>
@@ -2429,16 +2503,17 @@ body{{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-sy
 const lowPiv={low_piv},highPiv={high_piv},upComp={up_comp},downComp={down_comp},decimals={decimals};
 function invScale(y){{if(y>highPiv)return highPiv+(y-highPiv)/Math.max(upComp,1e-6);if(y<lowPiv)return lowPiv-(lowPiv-y)/Math.max(downComp,1e-6);return y;}}
 function fmtReal(val){{const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{{minimumFractionDigits:2,maximumFractionDigits:2}}):p.toFixed(decimals);}}
-const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:{CHART_BOX_H},layout:{{background:{{type:'solid',color:'#0b101d'}},textColor:'#d1d4dc'}},grid:{{vertLines:{{color:'#162033'}},horzLines:{{color:'#162033'}}}},watermark:{{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#24304a'}},timeScale:{{borderColor:'#24304a',timeVisible:true}},localization:{{locale:'en-US',priceFormatter:fmtReal}}}});
-const cs=chart.addCandlestickSeries({{upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{{type:'custom',minMove:{min_move},formatter:fmtReal}}}});
+const PF={{type:'custom',minMove:{min_move},formatter:fmtReal}};
+const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:{CHART_BOX_H},layout:{{background:{{type:'solid',color:'#0b101d'}},textColor:'#d1d4dc'}},grid:{{vertLines:{{color:'#162033'}},horzLines:{{color:'#162033'}}}},watermark:{{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#24304a',entireTextOnly:false,ticksVisible:true,minimumWidth:76}},timeScale:{{borderColor:'#24304a',timeVisible:true}},localization:{{locale:'en-US',priceFormatter:fmtReal}}}});
+const cs=chart.addCandlestickSeries({{upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:PF}});
 const cData={json.dumps(candles_js)};
 cs.setData([...cData,...{json.dumps(whitespace_js)}]);
-cs.setMarkers([{{time:cData[cData.length-1].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}}]);
-chart.addLineSeries({{color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma5_js)});
-chart.addLineSeries({{color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma9_js)});
-chart.addLineSeries({{color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false}}).setData({json.dumps(ma20_js)});
-[{{p:{_fwd(tp3_p)},c:'#ffd166',t:'TP3 (+{p3:g}%)'}},{{p:{_fwd(tp2_p)},c:'#06d6a0',t:'TP2 (+{p2:g}%)'}},{{p:{_fwd(tp1_p)},c:'#4cc9f0',t:'TP1 (+{p1:g}%)'}},{{p:{_fwd(sl_p)},c:'#ef476f',t:'SL (-{sl_pct}%)'}}].forEach(x=>cs.createPriceLine({{price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}}));
-chart.addLineSeries({{color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false}}).setData([{{time:cData[0].time,value:{y_bot_bound}}},{{time:cData[cData.length-1].time,value:{y_top_bound}}}]);
+cs.setMarkers([{{time:cData[cData.length-1].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'DETECT',size:2}}]);
+chart.addLineSeries({{color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:PF}}).setData({json.dumps(ma5_js)});
+chart.addLineSeries({{color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:PF}}).setData({json.dumps(ma9_js)});
+chart.addLineSeries({{color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false,priceFormat:PF}}).setData({json.dumps(ma20_js)});
+[{{p:{_fwd(tp3_p)},c:'#10b981',t:'{fmt_price(tp3_p)}'}},{{p:{_fwd(tp2_p)},c:'#06d6a0',t:'{fmt_price(tp2_p)}'}},{{p:{_fwd(tp1_p)},c:'#4cc9f0',t:'{fmt_price(tp1_p)}'}},{{p:{_fwd(sl_p)},c:'#ef476f',t:'전략무효화'}}].forEach(x=>cs.createPriceLine({{price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}}));
+chart.addLineSeries({{color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,priceFormat:PF}}).setData([{{time:cData[0].time,value:{y_bot_bound}}},{{time:cData[cData.length-1].time,value:{y_top_bound}}}]);
 chart.timeScale().fitContent();
 requestAnimationFrame(()=>{{window.__CHART_DONE=true;}});
 </script></body></html>"""
