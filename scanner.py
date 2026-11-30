@@ -635,6 +635,10 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         "sl_at": int(to_float(t_item.get("sl_at"), 0)),
         "expired_at": int(to_float(t_item.get("expired_at"), 0)),
         "last_checked_ts": int(to_float(t_item.get("last_checked_ts"), 0)),
+        **{fg: bool(t_item.get(fg, False)) for fg in ALL_LOCK_FLAGS},
+    }
+
+
 def _build_pm_win_payload(symbol, t_item, now_ts, max_fav):
     return {
         "symbol": symbol,
@@ -678,6 +682,25 @@ def _filter_valid_price_df(df_in, entry_ref_val):
         return df_in[mask].copy()
     except Exception:
         return df_in
+
+
+def _fetch_post_candles_no_gap(symbol, interval, created_ms, last_checked_ts, now_ms, fast_limit_sec, max_bars):
+    """보유 시간이 150봉 창구를 넘어도 fetch_klines_window 페이지네이션으로 누락 없이 추적"""
+    age_sec = max(0.0, (now_ms - created_ms) / 1000.0)
+    since_last_sec = max(0.0, (now_ms / 1000.0) - last_checked_ts) if last_checked_ts > 0 else age_sec
+    if age_sec <= fast_limit_sec:
+        return fetch_klines(symbol, interval, limit=150)
+
+    if last_checked_ts > 0 and since_last_sec <= fast_limit_sec:
+        return fetch_klines(symbol, interval, limit=150)
+
+    start_ms = created_ms if last_checked_ts <= 0 else max(created_ms, (last_checked_ts - 7200) * 1000)
+    df_win = fetch_klines_window(symbol, interval=interval, start_ms=start_ms, end_ms=now_ms, max_bars=max_bars)
+    if df_win is not None and not df_win.empty:
+        return df_win
+    return fetch_klines(symbol, interval, limit=150)
+
+
 def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=None):
     """
     [전량 홀딩·고정 손절 철학 + 15m/1H 가격 교차검증 + 시계열 SL/TP 선후 판정 + 스레드 안전 사후기록]
@@ -1099,20 +1122,6 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         "messages": msgs, "sl_record": None, "video_payload": None,
         "pm_win_payload": None, "pm_sl_payload": None,
     }
-        if postmortem is not None and hasattr(postmortem, "record_sl_postmortem"):
-            try:
-                postmortem.record_sl_postmortem(sl_payload)
-            except Exception:
-                pass
-        sl_basis_txt = "1H 종가 이탈" if is_long else "이탈 확인가"
-        msgs.append(
-            f"⚠️ {horizon_tag}[손절 기준가 이탈] ${base} ({symbol})\n"
-            f"• {sl_basis_txt}: {fmt_price(trig)} USDT (손절선 {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
-            f"• 진입 후 최고 상승폭: +{max_fav:.1f}% (보유 {hold_min}분)"
-        )
-        return {"messages": msgs, "sl_record": (f"{symbol}_{created_at}", sl_payload), "video_payload": None}
-
-    return {"messages": msgs, "sl_record": None, "video_payload": None}
 
 
 def _send_video_compat(video_bytes, caption_text, filename, width=1080, height=1440, duration=30, reply_markup=None):
