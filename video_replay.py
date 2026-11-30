@@ -236,9 +236,7 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
 
 # =============================================================================
 # 2. 실전 <사후 추적 리플레이 영상> 렌더러
-#    - 가로 저항선 가격만 표기 · 손절 가로선 '전략무효화'/'Invalidation'
-#    - 우측 세로 가격축 눈금 완전 복구 (candleSeries 선행 + 전 시리즈 동일 priceFormat)
-#    - 파란 수직 화살표 제거 · 로열 블루(#2962ff) 박스 3차 저항 우측 배치
+#    - 3차 저항선 노란색(#ffd166) 통일 · 가로 저항선 가격만 표기 · 손절선 '전략무효화'
 # =============================================================================
 def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="kr_jp"):
     global LAST_REPLAY_VIDEO_ERROR
@@ -480,9 +478,9 @@ body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans
 /* 메인 차트 박스 (820px) */
 #chart-box{position:relative;width:960px;height:__CHART_H__px;overflow:hidden;border:4px solid transparent}
 .tv-ma-legend{position:absolute;top:10px;left:14px;z-index:20;display:flex;flex-wrap:wrap;gap:12px;font-size:12px;font-weight:700;background:rgba(11,16,29,0.88);padding:5px 11px;border-radius:6px;border:1px solid #24304a}
-/* 반투명 그린/레드 존 */
+/* 반투명 그린/레드 존 (상단 노란 3차 저항선 시인성 확보 위해 border-top 제거) */
 #zone-overlay{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
-.tv-zone-green{position:absolute;background:linear-gradient(180deg,rgba(16,185,129,0.22) 0%,rgba(16,185,129,0.10) 100%);border-top:1.5px solid rgba(52,211,153,0.65);border-bottom:1px solid rgba(52,211,153,0.45)}
+.tv-zone-green{position:absolute;background:linear-gradient(180deg,rgba(16,185,129,0.22) 0%,rgba(16,185,129,0.10) 100%);border-bottom:1px solid rgba(52,211,153,0.45)}
 .tv-zone-red{position:absolute;background:linear-gradient(180deg,rgba(239,68,68,0.12) 0%,rgba(239,68,68,0.24) 100%);border-bottom:1.5px solid rgba(248,113,113,0.65)}
 .live-hud{position:absolute;top:40px;left:50%;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
 .pnl-pill{background:rgba(10,16,28,0.92);border:2.5px solid #26a69a;border-radius:14px;padding:9px 28px;display:flex;flex-direction:column;align-items:center;min-width:232px;box-shadow:0 10px 28px rgba(0,0,0,0.55)}
@@ -575,7 +573,6 @@ const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
   timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},
   localization:{locale:'en-US',priceFormatter:fmtP}
 });
-// 캔들 시리즈 선행 생성 + 전 시리즈 동일 priceFormat(minMove) 적용 → 우측 세로 가격축 눈금 정상 출력
 const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:pf});
 chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,priceFormat:pf}).setData([{time:C.candles[0].time,value:C.yMin},{time:C.wsTail[C.wsTail.length-1].time,value:C.yMax}]);
 const ma5Series=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:pf});
@@ -584,7 +581,7 @@ const ma20Series=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVis
 const volSeries=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'vol_scale',priceLineVisible:false,lastValueVisible:false});
 chart.priceScale('vol_scale').applyOptions({scaleMargins:{top:0.90,bottom:0.0}});
 [
-  {p:C.tp3P,c:'#10b981',t:C.lineT.tp3},
+  {p:C.tp3P,c:'#ffd166',t:C.lineT.tp3},
   {p:C.tp2P,c:'#06d6a0',t:C.lineT.tp2},
   {p:C.tp1P,c:'#4cc9f0',t:C.lineT.tp1},
   {p:C.slP,c:'#ef476f',t:C.lineT.sl}
