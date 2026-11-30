@@ -1,6 +1,37 @@
 {
   "records": [
     {
+      "id": "ARIAUSDT_1795780657",
+      "engine_ver": "v3",
+      "symbol": "ARIAUSDT",
+      "track_type": "TRACK_E",
+      "score": 95,
+      "entry_price": 0.32684,
+      "stop_price": 0.30723,
+      "sl_trigger_price": 0.30449,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.99,
+      "created_at": 1795780657,
+      "sl_at": 1796075715,
+      "hold_minutes": 4917,
+      "max_high_price": 0.38139,
+      "max_favorable_pct": 16.69,
+      "vol_mult": 3.94,
+      "rsi6_15m": 40.8,
+      "oi_m": 5.9,
+      "oi_ratio": 65.7,
+      "funding_pct": 0.005,
+      "change_24h": -6.27,
+      "btc_1h_pct": -0.06,
+      "kst_block": "18-21",
+      "cause": "+16.7% 반등 후 차익 매물 출회",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0,
+      "autopsy_rebound_from_entry_pct": 0.0
+    },
+    {
       "id": "BERAUSDT_1796045910",
       "engine_ver": "v3",
       "symbol": "BERAUSDT",
@@ -1744,6 +1775,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796074391,
+  "updated_at": 1796075732,
   "engine_ver": "v3"
 }
