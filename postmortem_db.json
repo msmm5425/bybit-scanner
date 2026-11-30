@@ -55,10 +55,10 @@
       "btc_1h_pct": 0.01,
       "kst_block": "15-18",
       "cause": "단기 고점 RSI 과열 추격",
-      "autopsy_done": false,
-      "autopsy_type": "",
-      "autopsy_post_high_pct": 0.0,
-      "autopsy_post_low_pct": 0.0
+      "autopsy_done": true,
+      "autopsy_type": "NEUTRAL_CHOP",
+      "autopsy_post_high_pct": 0.1,
+      "autopsy_post_low_pct": -0.4
     },
     {
       "id": "QUSDT_1795493553",
@@ -1515,6 +1515,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795998933,
+  "updated_at": 1796006002,
   "engine_ver": "v3"
 }
