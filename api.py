@@ -86,6 +86,9 @@ STABLE_FIAT_REGEX = re.compile(
     r")$"
 )
 
+# 100~1000000 배수 접두사만 정확히 제거 (|10 제거로 10으로 시작하는 일반 티커 앞 2글자 보호)
+_MULTIPLIER_PREFIX_RE = re.compile(r"^(1000000|100000|10000|1000|100)(?=[A-Z])")
+
 STOCK_SUBSTRING_KEYWORDS = (
     "SAMSUNG", "HYNIX", "SKHY", "HYUNDAI", "POSCO", "NAVER", "KAKAO", "KOSPI", "NASDAQ",
     "TSLA", "NVDA", "AAPL", "MSFT", "AMZN", "GOOG", "META", "NFLX", "MSTR", "COIN",
@@ -280,7 +283,7 @@ def is_stablecoin_or_fiat_symbol(sym_or_base):
     if not s:
         return True
     base = s[:-4] if s.endswith("USDT") else s
-    base_clean = re.sub(r"^(1000000|100000|10000|1000|100|10)", "", base)
+    base_clean = _MULTIPLIER_PREFIX_RE.sub("", base)
     if not base_clean:
         return True
     if base in STABLECOIN_FIAT_EXACT_BLACKLIST or base_clean in STABLECOIN_FIAT_EXACT_BLACKLIST:
@@ -299,7 +302,7 @@ def is_stock_or_tradfi_symbol(sym_or_base):
     if not s:
         return True
     base = s[:-4] if s.endswith("USDT") else s
-    base_clean = re.sub(r"^(1000000|100000|10000|1000|100|10)", "", base)
+    base_clean = _MULTIPLIER_PREFIX_RE.sub("", base)
 
     with _CACHE_LOCK:
         if (
@@ -438,7 +441,7 @@ def get_market_cap_m(symbol_or_base, allow_on_demand=True, turnover_m=0.0):
     """스레드 안전 시가총액 조회 ($M) — 1글자·중복 충돌 티커 중립(0.0) 처리"""
     s = str(symbol_or_base or "").upper().strip()
     base = s[:-4] if s.endswith("USDT") else s
-    base_clean = re.sub(r"^(1000000|100000|10000|1000|100|10)", "", base)
+    base_clean = _MULTIPLIER_PREFIX_RE.sub("", base)
 
     if not base_clean or len(base_clean) <= 1 or base_clean in AMBIGUOUS_MC_TICKERS or base in AMBIGUOUS_MC_TICKERS:
         return 0.0
@@ -503,7 +506,7 @@ def fetch_smart_money_ls_ratio(symbol):
 
     result = {"source": "NONE", "top_ls": 0.0, "retail_ls": 0.0, "divergence": 0.0}
     base = sym[:-4]
-    base_clean = re.sub(r"^(1000000|100000|10000|1000|100|10)", "", base)
+    base_clean = _MULTIPLIER_PREFIX_RE.sub("", base)
 
     if (not _is_binance_fapi_blocked()) or BYBIT_PROXY_URL:
         bn_syms = [sym]
@@ -724,7 +727,7 @@ def _normalize_kline_df(rows, expected_interval_min=None, allow_historical=False
 
 
 def get_valid_bybit_linear_symbols():
-    """상장 유효성 검증(valid_syms) + OS 공용 임시 폴더 24시간 영속 백업 캐시 지원"""
+    """상장 유효성 검증(valid_syms) + OS 공용 임시 폴더 24시간 영속 백업 캐시 지원 (403/451 2회 이상 시에만 직통 차단)"""
     _ensure_dynamic_tradfi_blocklist()
     now = time.time()
     with _CACHE_LOCK:
@@ -751,6 +754,7 @@ def get_valid_bybit_linear_symbols():
                     valid_bases.add(base)
 
     if not _is_bybit_direct_blocked():
+        blocked_hits = 0
         for host in BYBIT_HOST_NAMES:
             try:
                 cursor = ""
@@ -762,6 +766,8 @@ def get_valid_bybit_linear_symbols():
                     url = clean_url(f"{SCHEME}{host}/v5/market/instruments-info")
                     resp = requests.get(url, params=params, headers=BROWSER_HEADERS, timeout=2.5)
                     if resp.status_code != 200:
+                        if resp.status_code in (403, 451):
+                            blocked_hits += 1
                         break
                     res_obj = resp.json().get("result", {})
                     items = res_obj.get("list", [])
@@ -779,7 +785,8 @@ def get_valid_bybit_linear_symbols():
                     return valid_syms, valid_bases
             except Exception:
                 continue
-        _set_bybit_direct_blocked(True)
+        if blocked_hits >= 2:
+            _set_bybit_direct_blocked(True)
 
     cursor = ""
     for _ in range(3):
