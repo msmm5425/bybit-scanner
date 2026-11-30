@@ -136,6 +136,8 @@ def merge_postmortem_dbs(local_db, remote_db):
                     merged_r["autopsy_type"] = prev.get("autopsy_type", "")
                     merged_r["autopsy_post_high_pct"] = prev.get("autopsy_post_high_pct", 0.0)
                     merged_r["autopsy_post_low_pct"] = prev.get("autopsy_post_low_pct", 0.0)
+                    if "autopsy_rebound_from_entry_pct" in prev:
+                        merged_r["autopsy_rebound_from_entry_pct"] = prev.get("autopsy_rebound_from_entry_pct", 0.0)
                 merged_r["actual_sl_pct"] = _calc_actual_sl_pct(merged_r)
                 rec_map[rid] = merged_r
 
@@ -240,6 +242,7 @@ def record_sl_postmortem(sl_payload):
         "autopsy_type": "",
         "autopsy_post_high_pct": 0.0,
         "autopsy_post_low_pct": 0.0,
+        "autopsy_rebound_from_entry_pct": 0.0,
     })
 
     with _DB_LOCK:
@@ -306,10 +309,11 @@ def record_win_postmortem(win_payload):
 
 def run_post_sl_autopsy(fetch_klines_fn, max_checks=6):
     """
-    [손절 사후 부검 v3.1]
+    [손절 사후 부검 v3.2]
     - 15m 봉 시작 타임스탬프 정렬 보정(sl_at 포함 봉 ~ +24h 창 고정) + 가격 이상치 필터
-    - 24h~72h 백로그 미부검 건은 1H 캔들로 자동 소급 완료하여 영구 pending 고아 레코드 방지
-    - 6시간 성급한 NEUTRAL_CHOP 종결 제거 → 18시간 관찰 + 12h 완만 지속 하락(-3.0% 이하 & 반등 <+2.5%) 구조붕괴 탐지
+    - 24h~72h 백로그 미부검 건은 1H 캔들로 자동 소급 완료
+    - 손절 2시간 직후 일시 -5% 터치로 성급히 동결되지 않도록 6시간 가드(또는 -10% 급붕괴) 적용
+    - autopsy_post_high_pct를 손절가 대비 반등폭(rebound_from_sl)으로 기준 통일
     """
     if not callable(fetch_klines_fn):
         return 0
@@ -339,7 +343,6 @@ def run_post_sl_autopsy(fetch_klines_fn, max_checks=6):
 
         elapsed_after_sl = now_ts - sl_at
         try:
-            # 24시간 초과 백로그는 1H 캔들(96봉=4일)로 소급, 24시간 이내는 15m 캔들(104봉=26h)로 정밀 부검
             if elapsed_after_sl > 86400:
                 df_k = fetch_klines_fn(sym, interval="60", limit=96)
                 pad_ms = 3600 * 1000
@@ -361,13 +364,11 @@ def run_post_sl_autopsy(fetch_klines_fn, max_checks=6):
             if len(post_df) < min_bars:
                 continue
 
-            # 가격 단위 불일치 이상치 제거
             ratio_c = post_df["close"].astype(float) / entry_p
             post_df = post_df[(ratio_c >= 0.20) & (ratio_c <= 15.0)]
             if len(post_df) < min_bars:
                 continue
 
-            # SL 직후 봉만 별도 추출하되, 최초 봉이 비어있지 않도록 sl_ms 이상 우선 사용
             strict_post = post_df[post_df["timestamp"].astype("int64") >= sl_ms]
             eval_df = strict_post if len(strict_post) >= min_bars else post_df
 
@@ -385,7 +386,7 @@ def run_post_sl_autopsy(fetch_klines_fn, max_checks=6):
             if rebound_from_entry >= early_entry_req or rebound_from_sl >= early_sl_req:
                 autopsy_type = "EARLY_ENTRY"
                 done = True
-            elif drop_from_sl <= -5.0:
+            elif drop_from_sl <= -10.0 or (elapsed_after_sl >= 21600 and drop_from_sl <= -5.0):
                 autopsy_type = "TOXIC_BREAKOUT"
                 done = True
             elif elapsed_after_sl >= 43200 and drop_from_sl <= -3.0 and rebound_from_sl < 2.5:
@@ -399,8 +400,9 @@ def run_post_sl_autopsy(fetch_klines_fn, max_checks=6):
                 updates[rec["id"]] = {
                     "autopsy_done": True,
                     "autopsy_type": autopsy_type,
-                    "autopsy_post_high_pct": rebound_from_entry,
+                    "autopsy_post_high_pct": rebound_from_sl,
                     "autopsy_post_low_pct": drop_from_sl,
+                    "autopsy_rebound_from_entry_pct": rebound_from_entry,
                 }
         except Exception:
             continue
