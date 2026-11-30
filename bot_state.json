@@ -3952,34 +3952,6 @@
     "SSVUSDT": 1796055099
   },
   "sl_history": {
-    "GRASSUSDT_1795784319": {
-      "symbol": "GRASSUSDT",
-      "track_type": "TRACK_A",
-      "score": 90,
-      "entry_price": 0.39207,
-      "stop_price": 0.368546,
-      "sl_trigger_price": 0.36576,
-      "sl_pct": 6,
-      "actual_sl_pct": -6.86,
-      "created_at": 1795784319,
-      "sl_at": 1795801375,
-      "hold_minutes": 284,
-      "max_high_price": 0.39207,
-      "max_favorable_pct": 0.0,
-      "vol_mult": 3.02,
-      "rsi6_15m": 57.0,
-      "oi_m": 8.2,
-      "oi_ratio": 242.2,
-      "funding_pct": 0.005,
-      "change_24h": 3.03,
-      "btc_1h_pct": -0.1,
-      "reasons": [
-        "TTM Squeeze(BB<KC) 상단 돌파(응축폭 1.8%) + 건전 양봉 3.0배",
-        "15m 매수 델타(CVD)·OBV 흡수 + PPO(+0.17%) 상방",
-        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
-        "OI 집중도 최상(242%)"
-      ]
-    },
     "VVVUSDT_1795787304": {
       "symbol": "VVVUSDT",
       "track_type": "TRACK_A",
