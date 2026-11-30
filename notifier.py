@@ -906,7 +906,6 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
         ends.append(ei)
         cursor = ei
 
-    # 마지막 진입근거 음성이 절대 중도 절단되지 않도록 안전 확보
     final_total_sec = max(22.0, cursor + 0.85)
     if final_total_sec > MAX_VIDEO_SEC:
         gap = 0.25
@@ -952,7 +951,7 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
 
 def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, created_at, tmpdir, lang="kr_jp"):
     """
-    [익절 리플레이 영상 나레이션 · AI 엔진 2초 오프닝 + 진입근거 맨 마지막 배치 (중도 절단 방지)]
+    [익절 리플레이 영상 나레이션 · AI 엔진 2초 오프닝 + 진입근거 맨 마지막 배치 · TTS 실패 시에도 전 단계 자막 유지]
     - kr_jp (X용 · 6단계): 1/6 오프닝 → 2/6 끝까지 확인 훅 → 3/6 수익마감 → 4/6 후원 → 5/6 팔로우 → 6/6 포착근거(마지막)
     - en (럼블 · 7단계): 1/7 오프닝 → 2/7 끝까지 확인 훅 → 3/7 수익마감 → 4/7 TIP후원 → 5/7 팔로우 → 6/7 채널방문 → 7/7 포착근거(마지막)
     """
@@ -1045,8 +1044,10 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
         durs.append(probe_audio_duration_sec(mp3_p, default_sec=3.5))
         paths.append(mp3_p)
 
+    # TTS 실패 시에도 무음 추정 길이로 6~7단계 자막·진입근거 전체 유지
     if not tts_ok or len(durs) != len(raw_specs):
-        return None, 32.0, False, tts_err
+        durs = [2.0, 3.8, 4.8, 5.2, 2.6, 2.8, 4.8] if lang == "en" else [2.0, 3.8, 4.8, 5.2, 2.6, 4.8]
+        paths = [""] * len(raw_specs)
 
     play_start_sec = 3.0
     s0 = 0.35
@@ -1073,7 +1074,6 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
         ends.append(ei)
         cursor = ei
 
-    # 전체 길이가 MAX_VIDEO_SEC을 넘으면 앞 구간 유휴 간격을 자동 압축하되, 마지막 진입근거 음성은 절대 자르지 않음
     final_total_sec = max(30.0, cursor + 0.90)
     if final_total_sec > MAX_VIDEO_SEC:
         gap = 0.28
@@ -1110,7 +1110,7 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
         "play_end_sec": round(play_end_sec, 3),
         "reason_start_sec": round(starts[-1], 3),
         "total_sec": round(final_total_sec, 3),
-    }, final_total_sec, True, ""
+    }, final_total_sec, tts_ok, tts_err
 
 
 # =============================================================================
@@ -1118,10 +1118,9 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
 # =============================================================================
 def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     """
-    [B.C.S 실전 포착 알림 차트 영상 엔진 v15]
-    - 상단(84px) 슬림화 + 하단(344px) 확대 + 황소 위 브리핑 배지 삭제 + 자막 우측 이동 & 대형 황소(274x292px)
-    - 0~1s 완성 썸네일 → 1~3s AI 신경망 엔진(2초) → 3~4s 블러 페이드 & 차트 즉시 전개
-    - 확정 스노우화이트 3D 황소봇(코뚜레 ON) 8종 표정 구간별 자동 연동
+    [B.C.S 실전 포착 알림 차트 영상 엔진 v16]
+    - 상단(84px) 슬림화 + 하단(344px) 확대 + 대형 황소(274x292px) + 8종 표정 자동 연동
+    - TP1/TP2/TP3 목표가 배지 세로 충돌 회피(minGap 36px) 적용
     """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
@@ -1458,8 +1457,20 @@ function buildFibAndArrowGeometry(){
   elP1.style.strokeDasharray=len1.toFixed(1);elP2.style.strokeDasharray=len2.toFixed(1);elP3.style.strokeDasharray=len3.toFixed(1);
   elPtE.setAttribute('cx',x0.toFixed(1));elPtE.setAttribute('cy',y0.toFixed(1));elPt1.setAttribute('cx',x1.toFixed(1));elPt1.setAttribute('cy',y1.toFixed(1));
   elPt2.setAttribute('cx',x2.toFixed(1));elPt2.setAttribute('cy',y2.toFixed(1));elPt3.setAttribute('cx',x3.toFixed(1));elPt3.setAttribute('cy',y3.toFixed(1));
-  const pT=(el,tx,ty)=>{el.style.left=Math.max(95,Math.min(plotRight-95,tx)).toFixed(1)+'px';el.style.top=Math.max(92,ty-14).toFixed(1)+'px';};
-  pT(elTag1,x1,y1);pT(elTag2,x2,y2);pT(elTag3,x3,y3); geoReady=true;
+
+  // TP3 -> TP2 -> TP1 역순 세로 최소 간격(36px) 충돌 회피 배치
+  const minGap = 36;
+  const yTag3 = Math.max(88, Math.min(730, y3 - 14));
+  const yTag2 = Math.max(yTag3 + minGap, Math.min(766, y2 - 14));
+  const yTag1 = Math.max(yTag2 + minGap, Math.min(802, y1 - 14));
+  const pT = (el, tx, topY) => {
+    el.style.left = Math.max(95, Math.min(plotRight - 95, tx)).toFixed(1) + 'px';
+    el.style.top = topY.toFixed(1) + 'px';
+  };
+  pT(elTag3, x3, yTag3);
+  pT(elTag2, x2, yTag2);
+  pT(elTag1, x1, yTag1);
+  geoReady = true;
 }
 
 function setTpArrowStage(stage,frac){
@@ -1559,7 +1570,6 @@ window.__renderFrame=function(fi){
   elM20.textContent=C.ma20[showIdx]?fmtReal(C.ma20[showIdx].value):'-';
   candleSeries.setMarkers(showIdx>=C.entryIdx?[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}]:[]);
 
-  // 확정 8종 표정 자동 매핑 (wink · scan · spotted · happy · bullish · dollar · heart · star)
   let bMode='scan', bTag='SCANNING', bCol='transparent', tagCol='#00e5ff';
   if(isThumb){
     setTpArrowStage(3, 1.0);
@@ -1672,14 +1682,13 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
 
 
 # =============================================================================
-# 5. 실전 <익절 리플레이 영상> 엔진 (상단 84px · 차트 820px · 대형 황소 274x292 / 우측 자막 344px)
+# 5. 실전 <익절 리플레이 영상> 엔진 (장기 100일 커버 · TTS 실패 시 6~7단계 자막 유지)
 # =============================================================================
 def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="kr_jp"):
     """
-    [B.C.S 실전 익절 리플레이 영상 엔진 v15]
-    - 상단(84px) 슬림화 + 하단(344px) 확대 + 황소 위 브리핑 배지 삭제 + 자막 우측 이동 & 대형 황소(274x292px)
-    - 0~1s 완성 아치 썸네일 → 1~3s AI 신경망 엔진(2초) → 3~4s 블러 페이드 & 차트 리플레이 시작
-    - 확정 스노우화이트 3D 황소봇(코뚜레 ON) 8종 표정 자동 연동 + PROFIT 단일표기
+    [B.C.S 실전 익절 리플레이 영상 엔진 v16]
+    - 1H 구간(260h까지) 및 4H 600봉(100일 커버) 확대로 장기 포지션 진입 봉 절단 방지
+    - TTS 전체 실패 시에도 6~7단계 자막 및 진입근거 전체 유지
     """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
@@ -1706,8 +1715,8 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
 
     hold_minutes = max(1, int(to_float(close_info.get("hold_minutes"), (closed_at - created_at) // 60)))
     hold_hours = (closed_at - created_at) / 3600.0
-    tf_ladder = [("1", "1m", 60, 860), ("5", "5m", 300, 480), ("15", "15m", 900, 480), ("60", "1H", 3600, 300), ("240", "4H", 14400, 300)]
-    start_tier = 0 if hold_hours < 10.0 else (1 if hold_hours < 20.0 else (2 if hold_hours < 70.0 else (3 if hold_hours < 90.0 else 4)))
+    tf_ladder = [("1", "1m", 60, 860), ("5", "5m", 300, 480), ("15", "15m", 900, 480), ("60", "1H", 3600, 360), ("240", "4H", 14400, 600)]
+    start_tier = 0 if hold_hours < 10.0 else (1 if hold_hours < 20.0 else (2 if hold_hours < 70.0 else (3 if hold_hours < 260.0 else 4)))
 
     created_ms, closed_ms = created_at * 1000, closed_at * 1000
     df_raw, tf_code, tf_label, step_sec, best_fallback = pd.DataFrame(), *tf_ladder[start_tier][:3], None
@@ -1728,7 +1737,6 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
         return None
 
     df = df_raw.drop_duplicates(subset=["timestamp"], keep="last").sort_values("timestamp", ascending=True).reset_index(drop=True)
-    # 가격 단위 불일치 이상치 캔들 제거
     try:
         ratio_c = df["close"].astype(float) / entry_p
         df_clean = df[(ratio_c >= 0.20) & (ratio_c <= 15.0)].reset_index(drop=True)
@@ -1839,15 +1847,11 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
                 close_info, entry_p, total_realized_pct, created_at, tmpdir, lang=lang
             )
 
-            if plan is None:
-                play_start_sec, play_end_sec, reason_start_sec = 3.0, 17.5, 22.0
-                segments = []
-            else:
-                segments = plan["segments"]
-                play_start_sec = plan["play_start_sec"]
-                play_end_sec = plan["play_end_sec"]
-                reason_start_sec = plan["reason_start_sec"]
-                final_total_sec = plan["total_sec"]
+            segments = plan["segments"]
+            play_start_sec = plan["play_start_sec"]
+            play_end_sec = plan["play_end_sec"]
+            reason_start_sec = plan["reason_start_sec"]
+            final_total_sec = plan["total_sec"]
 
             total_frames = max(320, int(round(final_total_sec * IN_FPS)))
 
@@ -2154,7 +2158,7 @@ window.__renderFrame=function(fi){
     const src=C.candles[i];
     if(i===showIdx && i>C.entryIdx && isPlay && frac<0.999){
       const cN=src.open+(src.close-src.open)*frac;
-      dispC.push({time:src.time,open:src.open,high:Math.max(src.open,cN,src.open+(src.high-src.open)*frac),low:Math.min(src.open,cN,src.open+(src.low-src.open)*frac),close:cN});
+      dispC.push({time:src.time,open:src.open,high:Math.max(src.open,cN,src.open+(src.high-src.open)*frac),low:Math.min(src.open,cN,s.open+(s.low-s.open)*frac),close:cN});
     } else dispC.push(src);
   }
   for(let i=showIdx+1;i<C.candles.length;i++)dispC.push({time:C.candles[i].time});
@@ -2211,7 +2215,6 @@ window.__renderFrame=function(fi){
     setResultOverlayVisual(1.0, Math.min(1.0, (t - C.playEnd) / 0.85), true);
   }
 
-  // 확정 8종 표정 자동 매핑 (dollar · wink · spotted · happy · bullish · heart · star · scan)
   let bMode='scan', bTag='SCANNING', tagCol='#00e5ff';
   if(isThumb){ bMode='dollar'; bTag='PROFIT $$$'; tagCol='#00f59b'; }
   else if(isLoop){ bMode='scan'; bTag='READY'; tagCol='#00e5ff'; }
@@ -2340,11 +2343,11 @@ def _render_tradingview_lightweight_chart(df, res, chart_tf="60"):
     sub_s = str(res.get("sub_strategy", "")).upper()
 
     latest_row = df.iloc[-1]
-    orig_entry = to_float(res.get("price"))
-    price = to_float(latest_row["close"], orig_entry)
+    price = to_float(latest_row["close"], to_float(res.get("price")))
     if price <= 0:
-        price = orig_entry
+        price = to_float(res.get("price"), 1.0)
     open_last, high_last, low_last = to_float(latest_row["open"], price), to_float(latest_row["high"], price), to_float(latest_row["low"], price)
+    orig_entry = to_float(res.get("price"), price)
     ratio_adj = price / orig_entry if orig_entry > 0 else 1.0
     sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
     sl_p = to_float(res.get("stop_price"), orig_entry * (1.0 - sl_pct / 100.0)) * ratio_adj
