@@ -3655,6 +3655,56 @@
       "sl_at": 0,
       "expired_at": 0,
       "hold_minutes": 176
+    },
+    "BERAUSDT": {
+      "created_at": 1796045910,
+      "last_checked_ts": 1796045910,
+      "track_type": "TRACK_B",
+      "is_long_term": false,
+      "sub_strategy": "",
+      "x_hook_ko": "돌파 후 지지 전환(S-R Flip) 확인! 매물벽 소화하고 상방 확장 시도중",
+      "x_hook_jp": "ブレイク後のロールリバーサルを確認し上値拡大を狙うシグナル",
+      "x_hook_en": "confirmed support-resistance flip ready for upside expansion",
+      "score": 91,
+      "entry_price": 0.0769,
+      "swing_high_line": 0.0779,
+      "entry_low": 0.076669,
+      "entry_high": 0.077015,
+      "initial_stop_price": 0.072286,
+      "stop_price": 0.072286,
+      "sl_pct": 6,
+      "tps": [
+        0.082206,
+        0.086666,
+        0.096356
+      ],
+      "tp_pcts": [
+        6.9,
+        12.7,
+        25.3
+      ],
+      "vol_mult": 28.74,
+      "rsi6_15m": 70.5,
+      "oi_m": 0.7,
+      "oi_ratio": 9.2,
+      "turnover_m": 7.9,
+      "change_24h": 3.29,
+      "funding_pct": -0.0776,
+      "btc_1h_pct": -0.4,
+      "reasons": [
+        "S-R Flip 리테스트 지지(눌림건조·반등양봉) + 건전 양봉 거래량 28.7배 · 15m PPO(+1.41%) 확장",
+        "음수 펀딩 숏스퀴즈(-0.0776%)",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "[숏스퀴즈 주의] OI -7.0% 감소 반등(TP1·2 보수적 하향)"
+      ],
+      "max_high_price": 0.0769,
+      "peak_ts_ms": 1796045910000,
+      "max_favorable_pct": 0.0,
+      "tp2_armed_ts_ms": 0,
+      "tp3_armed_ts_ms": 0,
+      "tp3_at": 0,
+      "sl_at": 0,
+      "expired_at": 0
     }
   },
   "alert_history": {
@@ -3682,7 +3732,8 @@
     "PARTIUSDT": 1796024645,
     "APTUSDT": 1796026006,
     "DOGEUSDT": 1796033238,
-    "ICPUSDT": 1796035298
+    "ICPUSDT": 1796035298,
+    "BERAUSDT": 1796045910
   },
   "sl_history": {
     "ZROUSDT_1795763489": {
@@ -22998,6 +23049,69 @@
         "PPO 파동 정렬(1H PPO 0선강세)"
       ],
       "hold_minutes": 176,
+      "tp2_armed_ts_ms": 0,
+      "tp3_armed_ts_ms": 0,
+      "tp3_at": 0,
+      "sl_at": 0,
+      "expired_at": 0,
+      "last_checked_ts": 1796045910,
+      "tp1_hit": false,
+      "tp2_hit": false,
+      "tp3_hit": false,
+      "tp1_alerted": false,
+      "tp2_alerted": false,
+      "tp3_alerted": false,
+      "tp3_completed": false,
+      "trailing_closed": false,
+      "sl_alerted": false,
+      "expired_closed": false,
+      "closed_alerted": false
+    },
+    "BERAUSDT_1796045910": {
+      "symbol": "BERAUSDT",
+      "created_at": 1796045910,
+      "track_type": "TRACK_B",
+      "is_long_term": false,
+      "sub_strategy": "",
+      "x_hook_ko": "돌파 후 지지 전환(S-R Flip) 확인! 매물벽 소화하고 상방 확장 시도중",
+      "x_hook_jp": "ブレイク後のロールリバーサルを確認し上値拡大を狙うシグナル",
+      "x_hook_en": "confirmed support-resistance flip ready for upside expansion",
+      "score": 91,
+      "entry_price": 0.0769,
+      "entry_low": 0.076669,
+      "entry_high": 0.077015,
+      "initial_stop_price": 0.072286,
+      "stop_price": 0.072286,
+      "sl_pct": 6.0,
+      "exit_price": 0.0,
+      "tps": [
+        0.082206,
+        0.086666,
+        0.096356
+      ],
+      "tp_pcts": [
+        6.9,
+        12.7,
+        25.3
+      ],
+      "max_high_price": 0.0769,
+      "max_favorable_pct": 0.0,
+      "realized_weighted_pct": 0.0,
+      "vol_mult": 28.74,
+      "rsi6_15m": 70.5,
+      "oi_m": 0.7,
+      "oi_ratio": 9.2,
+      "turnover_m": 7.9,
+      "funding_pct": -0.0776,
+      "change_24h": 3.29,
+      "btc_1h_pct": -0.4,
+      "reasons": [
+        "S-R Flip 리테스트 지지(눌림건조·반등양봉) + 건전 양봉 거래량 28.7배 · 15m PPO(+1.41%) 확장",
+        "음수 펀딩 숏스퀴즈(-0.0776%)",
+        "⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)",
+        "[숏스퀴즈 주의] OI -7.0% 감소 반등(TP1·2 보수적 하향)"
+      ],
+      "hold_minutes": 0,
       "tp2_armed_ts_ms": 0,
       "tp3_armed_ts_ms": 0,
       "tp3_at": 0,
