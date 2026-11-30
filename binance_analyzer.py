@@ -48,8 +48,27 @@ def fmt_price(price):
     return f"{p:,.2f}" if p >= 1000 else (f"{p:.3f}" if p >= 10 else (f"{p:.4f}" if p >= 1 else (f"{p:.5f}" if p >= 0.01 else f"{p:.6f}")))
 
 
+def _split_telegram_chunks(text, max_len=3800):
+    """줄바꿈(\\n) 경계를 존중하여 안전하게 분할"""
+    if len(text) <= max_len:
+        return [text]
+    chunks, cur, cur_len = [], [], 0
+    for line in text.splitlines():
+        add_len = len(line) + (1 if cur else 0)
+        if cur and (cur_len + add_len) > max_len:
+            chunks.append("\n".join(cur))
+            cur = [line]
+            cur_len = len(line)
+        else:
+            cur.append(line)
+            cur_len += add_len
+    if cur:
+        chunks.append("\n".join(cur))
+    return chunks
+
+
 def send_telegram_report(text):
-    """[3-2차 보강] 429 retry_after 자동 대기 · HTTP 오류 로깅 · 전 청크 성공 시에만 True 반환"""
+    """429 retry_after 자동 대기 · 줄바꿈 경계 안전 분할 · 전 청크 성공 시에만 True 반환"""
     if not SEND_DAILY_TELEGRAM:
         print("[일간 백그라운드 모드] 텔레그램 발송 생략 (자체 MFE TP · 정제 DNA · 시총 캐시 학습 완료)")
         return False
@@ -59,8 +78,7 @@ def send_telegram_report(text):
         return False
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendMessage")
     all_ok = True
-    for i in range(0, len(text), 3800):
-        chunk = text[i : i + 3800]
+    for chunk in _split_telegram_chunks(text, max_len=3800):
         chunk_ok = False
         for attempt in range(3):
             try:
@@ -135,8 +153,8 @@ def _is_valid_mc_ticker(sym_b):
 
 def update_market_cap_cache(now_ts):
     """
-    - 1글자 티커 및 AMBIGUOUS_MC_TICKERS(M, RAIN, LIT, Q, S, B, W, T, H 등) 수집 원천 배제
-    - 기존 market_cap_cache.json에 남아 있는 충돌·비대상 티커도 자동 삭제(purge)
+    - 1글자 티커 및 AMBIGUOUS_MC_TICKERS 수집 원천 배제
+    - 기존 market_cap_cache.json 내 충돌·비대상 티커 자동 삭제(purge)
     - CoinPaprika 상위 2,000개 + CoinGecko 상위 750개 병합
     """
     existing = load_json_safe(MARKET_CAP_CACHE_FILE, {"updated_at": 0, "count": 0, "caps": {}})
@@ -226,8 +244,14 @@ def load_merged_state():
                         sym_chk = sv.get("symbol", sk) if isinstance(sv, dict) else sk
                         if is_stock_or_tradfi_symbol(sym_chk):
                             continue
-                        if sk not in merged[k] or (isinstance(sv, dict) and to_float(sv.get("max_favorable_pct")) > to_float((merged[k].get(sk) or {}).get("max_favorable_pct"))):
+                        prev_sv = merged[k].get(sk)
+                        if prev_sv is None:
                             merged[k][sk] = sv
+                        elif isinstance(sv, dict) and isinstance(prev_sv, dict):
+                            if sv.get("closed_alerted") and not prev_sv.get("closed_alerted"):
+                                merged[k][sk] = sv
+                            elif to_float(sv.get("max_favorable_pct")) > to_float(prev_sv.get("max_favorable_pct")):
+                                merged[k][sk] = sv
         except Exception:
             pass
     return merged
@@ -255,11 +279,34 @@ def get_recent_scanner_caught_map(state, now_ts, lookback_sec=172800):
 
 
 def calc_rsi(series, period=6):
-    delta = series.diff()
+    """[치명 버그 수정] 연속 상승으로 down==0(up>0)일 때 50.0이 아닌 100.0 반환"""
+    s = pd.to_numeric(series, errors="coerce").astype(float)
+    delta = s.diff()
     up = delta.clip(lower=0.0).ewm(com=period - 1, adjust=True, min_periods=period).mean()
     down = (-1.0 * delta.clip(upper=0.0)).ewm(com=period - 1, adjust=True, min_periods=period).mean()
-    rs = up / down.replace(0, np.nan)
-    return (100.0 - (100.0 / (1.0 + rs))).fillna(50.0)
+    rs = up / down.replace(0.0, np.nan)
+    rsi = 100.0 - (100.0 / (1.0 + rs))
+    rsi = rsi.where(~((down == 0.0) & (up > 0.0)), 100.0)
+    rsi = rsi.where(~((down == 0.0) & (up == 0.0)), 50.0)
+    return rsi.fillna(50.0).clip(0.0, 100.0)
+
+
+def _is_clean_dna_sample(dna):
+    """과열·극단치 오염 표본(EVAAUSDT 등) 유입 차단 정제 게이트"""
+    if not isinstance(dna, dict):
+        return False
+    pre_rsi6 = to_float(dna.get("pre_rsi6"), 99.0)
+    pre_vol_dry = to_float(dna.get("pre_vol_dry_ratio"), 9.9)
+    launch_vol = to_float(dna.get("launch_vol_mult"), 0.0)
+    pre_bb = to_float(dna.get("pre_bb_width"), 99.0)
+    dist_1h = to_float(dna.get("pre_1h_ma20_dist"), 99.0)
+    return (
+        (pre_rsi6 < 65.0)
+        and (0.05 <= pre_vol_dry <= 1.0)
+        and (1.6 <= launch_vol <= 15.0)
+        and (0.5 <= pre_bb <= 12.0)
+        and (-8.0 <= dist_1h <= 8.0)
+    )
 
 
 def _find_launchpad_index(df_15m):
@@ -389,23 +436,23 @@ def analyze_top_gainer_with_dna(coin, caught_map):
             pattern_tag = "1H 지지 추세가속"
             pattern_note = f"1H 추세선(이격 {pre_1h_ma20_dist:+.1f}%) 지지 + 발사 거래량 {launch_vol_mult:.1f}배 가속"
 
-        is_clean_sample = (pre_rsi6 < 65.0) and (pre_vol_dry_ratio <= 1.0) and (launch_vol_mult >= 1.6)
-        if is_clean_sample:
-            caught_info = caught_map.get(sym)
-            dna = {
-                "dna_version": DNA_VERSION,
-                "symbol": sym,
-                "timestamp": int(time.time()),
-                "change_24h": round(chg_24h, 2),
-                "caught_by_scanner": bool(caught_info is not None),
-                "caught_track": caught_info["track_type"] if caught_info else "MISSED",
-                "pre_bb_width": pre_bb_width,
-                "pre_vol_dry_ratio": pre_vol_dry_ratio,
-                "launch_vol_mult": launch_vol_mult,
-                "pre_rsi6": pre_rsi6,
-                "pre_1h_ma20_dist": pre_1h_ma20_dist,
-                "pattern_tag": pattern_tag,
-            }
+        caught_info = caught_map.get(sym)
+        dna_cand = {
+            "dna_version": DNA_VERSION,
+            "symbol": sym,
+            "timestamp": int(time.time()),
+            "change_24h": round(chg_24h, 2),
+            "caught_by_scanner": bool(caught_info is not None),
+            "caught_track": caught_info["track_type"] if caught_info else "MISSED",
+            "pre_bb_width": pre_bb_width,
+            "pre_vol_dry_ratio": pre_vol_dry_ratio,
+            "launch_vol_mult": launch_vol_mult,
+            "pre_rsi6": pre_rsi6,
+            "pre_1h_ma20_dist": pre_1h_ma20_dist,
+            "pattern_tag": pattern_tag,
+        }
+        if _is_clean_dna_sample(dna_cand):
+            dna = dna_cand
 
     return {
         "symbol": sym, "base": base, "price": price, "change_24h": chg_24h,
@@ -416,7 +463,7 @@ def analyze_top_gainer_with_dna(coin, caught_map):
 
 
 def update_top5_dna_profile(analyzed_top5, now_ts):
-    """과열 오염 표본을 배제한 v4_clean_launchpad 표본만으로 Track H DNA 공식 산출"""
+    """과열·극단치 오염 표본을 배제한 v4_clean_launchpad 표본만으로 Track H DNA 공식 산출"""
     profile = load_json_safe(DNA_PROFILE_FILE, {"samples": [], "active_dna_formula": {}, "updated_at": 0})
     samples = [
         s for s in (profile.get("samples") or [])
@@ -424,11 +471,12 @@ def update_top5_dna_profile(analyzed_top5, now_ts):
         and str(s.get("dna_version") or "") == DNA_VERSION
         and (now_ts - int(to_float(s.get("timestamp"), 0))) <= DNA_RETENTION_SEC
         and not is_stock_or_tradfi_symbol(s.get("symbol", ""))
+        and _is_clean_dna_sample(s)
     ]
 
     for item in analyzed_top5:
         dna = item.get("dna")
-        if not isinstance(dna, dict):
+        if not _is_clean_dna_sample(dna):
             continue
         sym = dna["symbol"]
         dup_recent = any(
