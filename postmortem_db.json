@@ -1,6 +1,37 @@
 {
   "records": [
     {
+      "id": "ARBUSDT_1795740486",
+      "engine_ver": "v3",
+      "symbol": "ARBUSDT",
+      "track_type": "TRACK_A",
+      "score": 91,
+      "entry_price": 0.11397,
+      "stop_price": 0.107132,
+      "sl_trigger_price": 0.10713,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.15,
+      "created_at": 1795740486,
+      "sl_at": 1796045910,
+      "hold_minutes": 5090,
+      "max_high_price": 0.12011,
+      "max_favorable_pct": 5.39,
+      "vol_mult": 2.3,
+      "rsi6_15m": 64.8,
+      "oi_m": 7.1,
+      "oi_ratio": 66.0,
+      "funding_pct": -0.0021,
+      "change_24h": 0.33,
+      "btc_1h_pct": 0.19,
+      "kst_block": "09-12",
+      "cause": "+5.4% 반등 후 차익 매물 출회",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0,
+      "autopsy_rebound_from_entry_pct": 0.0
+    },
+    {
       "id": "INJUSDT_1795740826",
       "engine_ver": "v3",
       "symbol": "INJUSDT",
@@ -1649,6 +1680,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796030901,
+  "updated_at": 1796045934,
   "engine_ver": "v3"
 }
