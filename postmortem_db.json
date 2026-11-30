@@ -1,6 +1,37 @@
 {
   "records": [
     {
+      "id": "VVVUSDT_1795996459",
+      "engine_ver": "v3",
+      "symbol": "VVVUSDT",
+      "track_type": "TRACK_A",
+      "score": 91,
+      "entry_price": 25.6,
+      "stop_price": 24.064,
+      "sl_trigger_price": 24.005,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.38,
+      "created_at": 1795996459,
+      "sl_at": 1796052254,
+      "hold_minutes": 929,
+      "max_high_price": 26.355,
+      "max_favorable_pct": 2.95,
+      "vol_mult": 4.66,
+      "rsi6_15m": 68.7,
+      "oi_m": 14.4,
+      "oi_ratio": 106.0,
+      "funding_pct": 0.005,
+      "change_24h": -1.73,
+      "btc_1h_pct": 0.99,
+      "kst_block": "06-09",
+      "cause": "비트 연동 급락 및 지지선 이탈",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0,
+      "autopsy_rebound_from_entry_pct": 0.0
+    },
+    {
       "id": "ARBUSDT_1795740486",
       "engine_ver": "v3",
       "symbol": "ARBUSDT",
@@ -1680,6 +1711,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796045934,
+  "updated_at": 1796052277,
   "engine_ver": "v3"
 }
