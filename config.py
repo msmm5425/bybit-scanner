@@ -67,7 +67,7 @@ AMBIGUOUS_MC_TICKERS = {
     "H", "B", "M", "S", "Q", "W", "G", "T", "F", "C", "V", "K", "LIT", "RAIN",
 }
 
-# 정밀화된 TradFi / 주식 / ETF / 원자재 블랙리스트 (단글자·일반 크립토 충돌 티커 제거)
+# 정밀화된 TradFi / 주식 / ETF / 원자재 + 토큰화 주식(Ondo/Backed 등) 블랙리스트
 TRADFI_BLACKLIST = {
     "SAMSUNG", "HYNIX", "SKHYNIX", "SKHY", "SSNLF", "HYUNDAI", "POSCO", "NAVER", "KAKAO",
     "CELLTRION", "LGCHEM", "LGES", "COUPANG", "KOSPI", "KOSDAQ",
@@ -85,17 +85,31 @@ TRADFI_BLACKLIST = {
     "SONY", "TOYOTA", "SOFTBANK", "TENCENT", "XIAOMI", "BYD",
     "CRCL", "RKLB", "ASTS", "IONQ", "RGTI", "OKLO", "HIMS", "RDDT", "VST", "CEG", "GEV",
     "DELL", "HPE", "WDC", "STX", "ANET", "VRT", "ALAB", "EWY", "EWJ", "FXI", "KWEB",
+    # 토큰화 주식/ETF 파생 심볼 명시 차단 (크립토 티커 오탐 방지 위해 확정 목록만 기재)
+    "SPYX", "SPYON", "SPYB", "QQQX", "QQQON", "TQQQB", "TQQQON", "SOXLB", "SOXSB",
+    "CRCLX", "CRCLON", "CRCLB", "HOODX", "NVDAX", "TSLAX", "AAPLX", "MSFTX", "AMZNX",
+    "METAX", "GOOGLX", "COINX", "MSTRX", "PLTRX", "AMDX", "INTCX", "INTCB", "TSMB",
+    "ORCLB", "SLVON", "GLDX", "TLTON", "IVVON", "EWYB", "KORUB", "PDDON", "HIMSON",
+    "ABNBON", "VRTON", "SOFION", "SPCXB", "SPCXON", "SPCXX", "STRCX", "STRCON",
+    "IEFAON", "IEMGON", "IWFON", "EFAON", "SGOVON", "TIPON", "AGGON", "DYNFON", "ITOTON",
 }
 
 
 def to_float(value, default=0.0):
+    """안전 실수 변환 (None · bool · NaN · Inf 방어)"""
+    try:
+        fallback = float(default)
+    except Exception:
+        fallback = 0.0
+    if value is None or isinstance(value, bool):
+        return fallback
     try:
         v = float(value)
         if math.isnan(v) or math.isinf(v):
-            return float(default)
+            return fallback
         return v
     except Exception:
-        return float(default)
+        return fallback
 
 
 def normalize_funding_pct(raw_pct):
@@ -108,14 +122,22 @@ def normalize_funding_pct(raw_pct):
     return round(v, 4)
 
 
+def _extract_base_ticker(symbol_or_base):
+    """'BTCUSDT' 또는 'BTC' 입력을 정규 베이스 티커로 통일"""
+    b = str(symbol_or_base or "").upper().strip()
+    if b.endswith("USDT") and len(b) > 4:
+        b = b[:-4]
+    return b
+
+
 def is_tradfi_ticker(base):
-    b = str(base or "").upper().strip()
+    b = _extract_base_ticker(base)
     if not b:
         return True
     return b in TRADFI_BLACKLIST
 
 
 def is_heavy_major_coin(base):
-    b = str(base or "").upper().strip()
+    b = _extract_base_ticker(base)
     return b in HEAVY_MAJOR_COINS
 # === END OF FILE ===
