@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "HAEDALUSDT_1795834780",
+      "engine_ver": "v3",
+      "symbol": "HAEDALUSDT",
+      "track_type": "TRACK_D",
+      "score": 94,
+      "entry_price": 0.02209,
+      "stop_price": 0.017672,
+      "sl_trigger_price": 0.01748,
+      "sl_pct": 20,
+      "actual_sl_pct": -21.02,
+      "created_at": 1795834780,
+      "sl_at": 1796026006,
+      "hold_minutes": 3187,
+      "max_high_price": 0.02249,
+      "max_favorable_pct": 1.81,
+      "vol_mult": 257.56,
+      "rsi6_15m": 21.6,
+      "oi_m": 1.3,
+      "oi_ratio": 2.9,
+      "funding_pct": -1.7359,
+      "change_24h": 20.49,
+      "btc_1h_pct": 0.01,
+      "kst_block": "09-12",
+      "cause": "비트 연동 급락 및 지지선 이탈",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "BABYUSDT_1795727419",
       "engine_ver": "v3",
       "symbol": "BABYUSDT",
@@ -1588,6 +1618,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796026005,
+  "updated_at": 1796026040,
   "engine_ver": "v3"
 }
