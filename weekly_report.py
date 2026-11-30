@@ -29,12 +29,66 @@ SCHEME = "ht" + "tps://"
 FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
 STATE_CANDIDATE_FILES = list(dict.fromkeys([STATE_FILE, "bot_state.json"]))
 
+LOCK_FLAGS = (
+    "tp1_hit", "tp2_hit", "tp3_hit",
+    "tp1_alerted", "tp2_alerted", "tp3_alerted",
+    "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
+)
+TS_FIELDS = ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts")
+
 
 def fmt_price(price):
     p = to_float(price, 0.0)
     if p <= 0:
         return "0.0000"
     return f"{p:,.2f}" if p >= 1000 else (f"{p:.3f}" if p >= 10 else (f"{p:.4f}" if p >= 1 else (f"{p:.5f}" if p >= 0.01 else f"{p:.6f}")))
+
+
+def _merge_record_safe(prev_sv, sv):
+    """단방향 안전 병합 — 최신 체결가·실현수익률·타임스탬프·플래그 유실 원천 차단"""
+    cand = dict(prev_sv)
+    for k, v in sv.items():
+        if k in LOCK_FLAGS or k in TS_FIELDS or k in ("max_high_price", "max_favorable_pct", "exit_price", "realized_weighted_pct"):
+            continue
+        if v not in (None, "", [], {}) or k not in cand:
+            cand[k] = v
+
+    for fg in LOCK_FLAGS:
+        if prev_sv.get(fg) or sv.get(fg):
+            cand[fg] = True
+
+    for tf in TS_FIELDS:
+        m_ts = max(int(to_float(prev_sv.get(tf), 0)), int(to_float(sv.get(tf), 0)))
+        if m_ts > 0:
+            cand[tf] = m_ts
+
+    cand["max_high_price"] = max(to_float(prev_sv.get("max_high_price")), to_float(sv.get("max_high_price")))
+    cand["max_favorable_pct"] = max(to_float(prev_sv.get("max_favorable_pct")), to_float(sv.get("max_favorable_pct")))
+
+    # 확정 체결가 / 실현 수익률은 0이 아닌 값을 우선 보존 (둘 다 있으면 최신 마감 기록 우선)
+    prev_exit = to_float(prev_sv.get("exit_price"), 0.0)
+    new_exit = to_float(sv.get("exit_price"), 0.0)
+    if new_exit > 0 and prev_exit <= 0:
+        cand["exit_price"] = new_exit
+    elif prev_exit > 0 and new_exit <= 0:
+        cand["exit_price"] = prev_exit
+    elif new_exit > 0 and prev_exit > 0:
+        prev_close_ts = max(int(to_float(prev_sv.get(tf), 0)) for tf in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+        new_close_ts = max(int(to_float(sv.get(tf), 0)) for tf in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+        cand["exit_price"] = new_exit if new_close_ts >= prev_close_ts else prev_exit
+
+    prev_rw = to_float(prev_sv.get("realized_weighted_pct"), 0.0)
+    new_rw = to_float(sv.get("realized_weighted_pct"), 0.0)
+    if abs(new_rw) > 0 and abs(prev_rw) == 0:
+        cand["realized_weighted_pct"] = new_rw
+    elif abs(prev_rw) > 0 and abs(new_rw) == 0:
+        cand["realized_weighted_pct"] = prev_rw
+    elif abs(new_rw) > 0 and abs(prev_rw) > 0:
+        prev_close_ts = max(int(to_float(prev_sv.get(tf), 0)) for tf in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+        new_close_ts = max(int(to_float(sv.get(tf), 0)) for tf in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+        cand["realized_weighted_pct"] = new_rw if new_close_ts >= prev_close_ts else prev_rw
+
+    return cand
 
 
 def calc_weighted_realized_pct(e, c):
@@ -95,11 +149,6 @@ def calc_weighted_realized_pct(e, c):
 def load_merged_state_readonly():
     """완전 읽기 전용 상태 로드 (디스크 및 GitHub에 절대 쓰지 않음)"""
     merged = {"tracked": {}, "alert_history": {}, "sl_history": {}, "signal_episodes": {}}
-    lock_flags = (
-        "tp1_hit", "tp2_hit", "tp3_hit",
-        "tp1_alerted", "tp2_alerted", "tp3_alerted",
-        "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
-    )
     for path in STATE_CANDIDATE_FILES:
         if not os.path.exists(path):
             continue
@@ -119,15 +168,7 @@ def load_merged_state_readonly():
                         if prev_sv is None:
                             merged[k][sk] = dict(sv) if isinstance(sv, dict) else sv
                         elif isinstance(sv, dict) and isinstance(prev_sv, dict):
-                            cand = dict(prev_sv)
-                            if to_float(sv.get("max_favorable_pct")) >= to_float(prev_sv.get("max_favorable_pct")):
-                                cand.update(sv)
-                            for fg in lock_flags:
-                                if prev_sv.get(fg) or sv.get(fg):
-                                    cand[fg] = True
-                            cand["max_high_price"] = max(to_float(prev_sv.get("max_high_price")), to_float(sv.get("max_high_price")))
-                            cand["max_favorable_pct"] = max(to_float(prev_sv.get("max_favorable_pct")), to_float(sv.get("max_favorable_pct")))
-                            merged[k][sk] = cand
+                            merged[k][sk] = _merge_record_safe(prev_sv, sv)
         except Exception:
             pass
     return merged
@@ -158,9 +199,12 @@ def _load_dna_summary_line():
 def _backfill_single_ep(ep_k, e):
     sym = str(e.get("symbol", "")).upper()
     entry_p = to_float(e.get("entry_price"))
-    c_at = int(e.get("created_at", 0))
-    df_15m = fetch_klines(sym, "15", limit=96)
-    if not df_15m.empty and "timestamp" in df_15m.columns:
+    c_at = int(to_float(e.get("created_at"), 0))
+    if not sym or entry_p <= 0 or c_at <= 0:
+        return ep_k, e
+    # 48시간(172800초) 커버리지와 일치하도록 15m 192봉 요청
+    df_15m = fetch_klines(sym, "15", limit=192)
+    if df_15m is not None and not df_15m.empty and "timestamp" in df_15m.columns:
         post_df = df_15m[df_15m["timestamp"] >= (c_at * 1000)]
         if not post_df.empty:
             h_max = to_float(post_df["high"].max(), entry_p)
@@ -181,7 +225,7 @@ def backfill_in_memory_only(episodes, now_ts):
             del episodes[ep_k]
             continue
         entry_p = to_float(e.get("entry_price"))
-        c_at = int(e.get("created_at", 0))
+        c_at = int(to_float(e.get("created_at"), 0))
         fav = to_float(e.get("max_favorable_pct"))
         if (
             sym
@@ -195,8 +239,9 @@ def backfill_in_memory_only(episodes, now_ts):
             to_bf.append((ep_k, e))
 
     if to_bf:
+        to_bf.sort(key=lambda kv: int(to_float(kv[1].get("created_at"), 0)), reverse=True)
         with ThreadPoolExecutor(max_workers=6) as ex:
-            futs = [ex.submit(_backfill_single_ep, k, v) for k, v in to_bf[:10]]
+            futs = [ex.submit(_backfill_single_ep, k, v) for k, v in to_bf[:20]]
             for fut in as_completed(futs):
                 try:
                     k, v = fut.result()
@@ -238,16 +283,36 @@ def classify_episode_by_actual_flags(e):
     }
 
 
+def _split_telegram_chunks(text, max_len=3800):
+    """줄바꿈(\\n) 경계를 존중하여 문장·이모지 중간 잘림 없이 안전 분할"""
+    if len(text) <= max_len:
+        return [text]
+    chunks = []
+    cur = []
+    cur_len = 0
+    for line in text.splitlines():
+        add_len = len(line) + (1 if cur else 0)
+        if cur and (cur_len + add_len) > max_len:
+            chunks.append("\n".join(cur))
+            cur = [line]
+            cur_len = len(line)
+        else:
+            cur.append(line)
+            cur_len += add_len
+    if cur:
+        chunks.append("\n".join(cur))
+    return chunks
+
+
 def send_telegram_weekly(text):
-    """[3-2차 보강] 429 retry_after 자동 대기 · HTTP 오류 로깅 · 전 청크 성공 시에만 True 반환"""
+    """429 retry_after 자동 대기 · 줄바꿈 경계 안전 분할 · 전 청크 성공 시에만 True 반환"""
     token = (os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or getattr(cfg, "TELEGRAM_BOT_TOKEN", "") or "").strip()
     chat_id = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or getattr(cfg, "TELEGRAM_CHAT_ID", "") or "").strip()
     if not text or not token or not chat_id:
         return False
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendMessage")
     all_ok = True
-    for i in range(0, len(text), 3800):
-        chunk = text[i : i + 3800]
+    for chunk in _split_telegram_chunks(text, max_len=3800):
         chunk_ok = False
         for attempt in range(3):
             try:
@@ -277,15 +342,36 @@ def main():
     state = load_merged_state_readonly()
     episodes = state.get("signal_episodes") or {}
     tracked = state.get("tracked") or {}
+    sl_history = state.get("sl_history") or {}
 
+    # tracked의 최신 플래그·체결가·수익률을 episodes에 누락 없이 단방향 병합
     for sym, t_item in list(tracked.items()):
         if is_stock_or_tradfi_symbol(sym):
             continue
         if isinstance(t_item, dict):
-            c_at = int(t_item.get("created_at", 0))
+            c_at = int(to_float(t_item.get("created_at"), 0))
             ep_k = f"{sym}_{c_at}"
-            if c_at > 0 and ep_k not in episodes:
-                episodes[ep_k] = dict(t_item, symbol=sym)
+            if c_at > 0:
+                t_copy = dict(t_item, symbol=sym)
+                if ep_k not in episodes:
+                    episodes[ep_k] = t_copy
+                else:
+                    episodes[ep_k] = _merge_record_safe(episodes[ep_k], t_copy)
+
+    # sl_history 실정산가/손실률 보완 (signal_episodes에 exit_price·realized_weighted_pct 누락 시 복구)
+    for sl_k, sl_v in sl_history.items():
+        if not isinstance(sl_v, dict):
+            continue
+        ep_ref = episodes.get(sl_k)
+        if isinstance(ep_ref, dict):
+            ep_ref["sl_alerted"] = True
+            ep_ref["closed_alerted"] = True
+            if to_float(ep_ref.get("sl_at"), 0) <= 0 and to_float(sl_v.get("sl_at"), 0) > 0:
+                ep_ref["sl_at"] = int(to_float(sl_v.get("sl_at"), 0))
+            if to_float(ep_ref.get("exit_price"), 0.0) <= 0 and to_float(sl_v.get("sl_trigger_price"), 0.0) > 0:
+                ep_ref["exit_price"] = to_float(sl_v.get("sl_trigger_price"))
+            if to_float(ep_ref.get("realized_weighted_pct"), 0.0) == 0.0 and to_float(sl_v.get("actual_sl_pct"), 0.0) < 0:
+                ep_ref["realized_weighted_pct"] = to_float(sl_v.get("actual_sl_pct"))
 
     backfill_in_memory_only(episodes, now_ts)
     candidates, _, _ = get_scanner_candidates()
@@ -477,7 +563,6 @@ def main():
     else:
         lines.append("\n🐋 [이번 주 마감된 과거 진입 장기 포지션]: 이번 주 마감 건 없음")
 
-    # [3-2차 보강] 섹션 5 집계 기준 명시 (코호트 SL vs v3 DB 최근 7일 전체 SL) & Dead Code 제거
     lines.append(
         f"\n📓 [5. 주간 손절(SL) 오답노트 v3 & 25h 사후 부검 (주간 진입분 SL {len(sl_eps)}건 · 아래 v3 DB는 최근 7일 전체 손절 기준)]"
     )
@@ -491,10 +576,10 @@ def main():
     if pm_lines:
         lines.extend(pm_lines)
     elif sl_eps:
-        for s, c in sorted(sl_eps, key=lambda x: int(x[0].get("created_at", 0)), reverse=True)[:5]:
+        for s, c in sorted(sl_eps, key=lambda x: int(to_float(x[0].get("created_at"), 0)), reverse=True)[:5]:
             base = str(s.get("symbol", "")).replace("USDT", "")
             fav = c["fav"]
-            sc = int(s.get("score", 88))
+            sc = int(to_float(s.get("score"), 88))
             tk = str(s.get("track_type", "TRACK_A"))
             act_loss = calc_weighted_realized_pct(s, c)
             cause = "돌파 직후 매수세 실종(가짜 돌파)" if fav < 1.5 else f"+{fav:.1f}% 반등 후 차익 매물 출회"
