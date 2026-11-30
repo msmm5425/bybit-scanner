@@ -137,6 +137,15 @@ def _set_binance_fapi_blocked(val=True):
         _BINANCE_FAPI_DIRECT_BLOCKED = bool(val)
 
 
+def _prune_mem_cache(cache_dict, max_size=500):
+    """4시간 30분 릴레이 루프 중 메모리 캐시 무한 증가 방지"""
+    if len(cache_dict) <= max_size:
+        return
+    sorted_keys = sorted(cache_dict.keys(), key=lambda k: to_float((cache_dict.get(k) or {}).get("ts"), 0.0))
+    for k in sorted_keys[: len(cache_dict) - max_size]:
+        cache_dict.pop(k, None)
+
+
 def _save_valid_syms_backup(syms, bases, ts_val):
     if len(syms) < 50:
         return
@@ -421,6 +430,7 @@ def _fetch_on_demand_market_cap_m(base_clean):
 
     with _CACHE_LOCK:
         _ON_DEMAND_MC_CACHE[base_clean] = {"ts": now, "mc_m": mc_m}
+        _prune_mem_cache(_ON_DEMAND_MC_CACHE, max_size=500)
     return mc_m
 
 
@@ -612,6 +622,7 @@ def fetch_smart_money_ls_ratio(symbol):
 
     with _CACHE_LOCK:
         _LS_RATIO_MEM_CACHE[sym] = {"ts": now, "data": dict(result)}
+        _prune_mem_cache(_LS_RATIO_MEM_CACHE, max_size=500)
     return result
 
 
@@ -655,22 +666,42 @@ def _fetch_24h_change_and_funding_backup_map():
 
 
 def _normalize_kline_df(rows, expected_interval_min=None, allow_historical=False):
+    """Bybit/Bitget 캔들 배열 정규화 (8컬럼 이상 확장 응답 슬라이싱 방어 · 0 이하 이상치 제거)"""
     if not isinstance(rows, list) or len(rows) == 0:
         return pd.DataFrame()
     try:
-        cols = ["timestamp", "open", "high", "low", "close", "volume", "turnover"][: len(rows[0])]
-        df = pd.DataFrame(rows, columns=cols)
+        first_row = rows[0]
+        if not isinstance(first_row, (list, tuple)) or len(first_row) < 6:
+            return pd.DataFrame()
+        n_cols = min(7, len(first_row))
+        trimmed_rows = [r[:n_cols] for r in rows if isinstance(r, (list, tuple)) and len(r) >= n_cols]
+        if not trimmed_rows:
+            return pd.DataFrame()
+
+        cols = ["timestamp", "open", "high", "low", "close", "volume", "turnover"][:n_cols]
+        df = pd.DataFrame(trimmed_rows, columns=cols)
         for col in ("timestamp", "open", "high", "low", "close", "volume"):
             if col not in df.columns:
                 return pd.DataFrame()
             df[col] = pd.to_numeric(df[col], errors="coerce")
 
+        df["volume"] = df["volume"].fillna(0.0).clip(lower=0.0)
         if df["timestamp"].max() < 1e11:
             df["timestamp"] = df["timestamp"] * 1000.0
 
+        df = df.dropna(subset=["timestamp", "open", "high", "low", "close"])
+        df = df[
+            (df["open"] > 0)
+            & (df["high"] > 0)
+            & (df["low"] > 0)
+            & (df["close"] > 0)
+            & (df["high"] >= df["low"])
+        ]
+        if df.empty:
+            return pd.DataFrame()
+
         df = (
-            df.dropna(subset=["timestamp", "open", "high", "low", "close"])
-            .drop_duplicates(subset=["timestamp"], keep="last")
+            df.drop_duplicates(subset=["timestamp"], keep="last")
             .sort_values("timestamp", ascending=True)
             .reset_index(drop=True)
         )
@@ -809,11 +840,11 @@ def get_valid_bybit_linear_symbols():
 
 def get_scanner_candidates():
     """
-    [4중 후보군 수집 폴백 + CoinGecko 펀딩비 ×100 버그 수정 + 비상장 코인 방어]
-    1순위: Bybit 직통
+    [4중 후보군 수집 폴백 + CoinGecko 펀딩비 원시 % 보존 + 비상장 코인 방어]
+    1순위: Bybit 직통 (403/451 시 즉시 직통 차단 플래그 활성화)
     2순위: 프라이빗/공용 프록시 경유 Bybit
-    3순위: CoinGecko Bybit 파생 티커 (펀딩비 원시 % 그대로 사용)
-    4순위: Bitget USDT-FUTURES 직통 폴백 (valid_syms 확보 시 교집합만 허용해 비상장 코인 유입 차단)
+    3순위: CoinGecko Bybit 파생 티커
+    4순위: Bitget USDT-FUTURES 직통 폴백 (valid_syms 교집합 검증)
     """
     valid_syms, valid_bases = get_valid_bybit_linear_symbols()
     candidates = []
@@ -858,6 +889,7 @@ def get_scanner_candidates():
 
     # 1순위: Bybit 직통
     if not _is_bybit_direct_blocked():
+        blocked_hits = 0
         for host in BYBIT_HOST_NAMES:
             try:
                 url = clean_url(f"{SCHEME}{host}/v5/market/tickers")
@@ -866,8 +898,12 @@ def get_scanner_candidates():
                     candidates = _parse_bybit_ticker_items(resp.json().get("result", {}).get("list", []))
                     if candidates:
                         break
+                elif resp.status_code in (403, 451):
+                    blocked_hits += 1
             except Exception:
                 continue
+        if not candidates and blocked_hits >= 2:
+            _set_bybit_direct_blocked(True)
 
     # 2순위: 프록시 경유 Bybit
     if not candidates:
@@ -893,8 +929,6 @@ def get_scanner_candidates():
                         continue
                     if (valid_syms and sym not in valid_syms) or not base.isascii():
                         continue
-                    if chg_backup_map and sym not in chg_backup_map:
-                        continue
                     if is_heavy_major_coin(base):
                         continue
 
@@ -908,11 +942,12 @@ def get_scanner_candidates():
                     change_24h = to_float(raw_chg)
                     if abs(change_24h) < 1e-5 and sym in chg_backup_map:
                         change_24h = chg_backup_map[sym]
+                    if abs(change_24h) < 1e-5 and chg_backup_map and sym not in chg_backup_map:
+                        continue
 
                     if sym in fund_backup_map:
                         funding_pct = fund_backup_map[sym]
                     else:
-                        # [수정] CoinGecko funding_rate는 이미 % 단위(예: 0.005 = 0.005%)이므로 ×100 왜곡 제거
                         raw_f = to_float(t.get("funding_rate"))
                         funding_pct = normalize_funding_pct(raw_f)
 
@@ -998,6 +1033,7 @@ def fetch_klines(symbol, interval="5", limit=150, end_ms=None, allow_historical=
         params = {"category": "linear", "symbol": sym, "interval": iv_str, "limit": lim}
         if end_ms is not None:
             params["end"] = int(end_ms)
+        blocked_hits = 0
         for host in BYBIT_HOST_NAMES:
             try:
                 url = clean_url(f"{SCHEME}{host}/v5/market/kline")
@@ -1010,8 +1046,12 @@ def fetch_klines(symbol, interval="5", limit=150, end_ms=None, allow_historical=
                     )
                     if not df.empty and len(df) >= min_bars:
                         return df
+                elif resp.status_code in (403, 451):
+                    blocked_hits += 1
             except Exception:
                 continue
+        if blocked_hits >= 2:
+            _set_bybit_direct_blocked(True)
 
     if BYBIT_PROXY_URL:
         proxy_q = f"/v5/market/kline?category=linear&symbol={sym}&interval={iv_str}&limit={lim}"
