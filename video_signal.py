@@ -337,9 +337,9 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
 
 # =============================================================================
 # 3. 실전 <포착알림차트영상> 렌더러
-#    - 가로 저항선 가격만 표기 · 손절 가로선 '전략무효화'/'Invalidation'
-#    - 우측 세로 가격축 눈금 완전 복구 (전 시리즈 동일 priceFormat)
-#    - 파란 수직 화살표 제거 · 로열 블루(#2962ff) 박스 3차 저항 우측 나란히 배치
+#    - 저항선 금액은 우측 금액칸에만 1회 표기 (차트 배지는 '1차/2차/3차 저항'만 표기)
+#    - 상단 안내박스(.phase-pill) 좌측(MA 범례 바로 아래) 배치
+#    - 3차 저항선 노란색(#ffd166) 복원 · 로열 블루 측정 박스 3차 저항 우측 나란히 배치
 # =============================================================================
 def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     global LAST_SIGNAL_VIDEO_ERROR
@@ -439,9 +439,10 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     diff_tp3 = max(0.0, tp3_p - price)
     measure_text = f"{fmt_price(diff_tp3)} (+{p3:g}%)"
 
-    tag1_txt = f"1st Res ${fmt_price(tp1_p)}" if is_en else f"1차 저항 ${fmt_price(tp1_p)}"
-    tag2_txt = f"2nd Res ${fmt_price(tp2_p)}" if is_en else f"2차 저항 ${fmt_price(tp2_p)}"
-    tag3_txt = f"3rd Res ${fmt_price(tp3_p)}" if is_en else f"3차 저항 ${fmt_price(tp3_p)}"
+    # 저항선 금액은 우측 금액칸에만 1회 표기 → 차트 배지는 단계명만 간결 표시
+    tag1_txt = "1st Res" if is_en else "1차 저항"
+    tag2_txt = "2nd Res" if is_en else "2차 저항"
+    tag3_txt = "3rd Res" if is_en else "3차 저항"
 
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
     ui_init_step = "1 / 6" if is_en else "1 / 5"
@@ -539,9 +540,9 @@ body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans
 /* 메인 차트 박스 (820px) */
 #chart-box{position:relative;width:960px;height:__CHART_H__px;overflow:hidden;border:4px solid transparent}
 .tv-ma-legend{position:absolute;top:10px;left:14px;z-index:20;display:flex;flex-wrap:wrap;gap:12px;font-size:12px;font-weight:700;background:rgba(11,16,29,0.88);padding:5px 11px;border-radius:6px;border:1px solid #24304a}
-/* 반투명 그린/레드 존 */
+/* 반투명 그린/레드 존 (상단 노란 3차 저항선 시인성 확보 위해 border-top 제거) */
 #zone-overlay{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
-.tv-zone-green{position:absolute;background:linear-gradient(180deg,rgba(16,185,129,0.22) 0%,rgba(16,185,129,0.10) 100%);border-top:1.5px solid rgba(52,211,153,0.65);border-bottom:1px solid rgba(52,211,153,0.45)}
+.tv-zone-green{position:absolute;background:linear-gradient(180deg,rgba(16,185,129,0.22) 0%,rgba(16,185,129,0.10) 100%);border-bottom:1px solid rgba(52,211,153,0.45)}
 .tv-zone-red{position:absolute;background:linear-gradient(180deg,rgba(239,68,68,0.12) 0%,rgba(239,68,68,0.24) 100%);border-bottom:1.5px solid rgba(248,113,113,0.65)}
 #arrow-overlay{position:absolute;inset:0;pointer-events:none;z-index:26;opacity:0}
 #tp-svg{position:absolute;inset:0;width:960px;height:__CHART_H__px;overflow:visible}
@@ -549,7 +550,8 @@ body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans
 .tp-tag-1{background:#4cc9f0;border:1.5px solid #fff}.tp-tag-2{background:#06d6a0;border:1.5px solid #fff}.tp-tag-3{background:#ffd166;border:1.5px solid #fff;font-size:14.5px;transform:translate(0,-100%)}
 /* 3차 저항 우측 나란히 배치되는 로열 블루(#2962ff) 가격폭 측정 박스 */
 .tv-measure-box{position:absolute;background:#2962ff;border:1.5px solid #60a5fa;color:#ffffff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;white-space:nowrap;box-shadow:0 6px 18px rgba(41,98,255,0.50);transform:translate(0,-100%);opacity:0}
-.phase-pill{position:absolute;top:46px;left:50%;transform:translateX(-50%);z-index:28;background:rgba(12,18,32,0.90);border:1.8px solid #00e5ff;color:#eef6ff;font-size:15.5px;font-weight:900;padding:6px 18px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,0.50);white-space:nowrap}
+/* 상단 안내박스: 좌측 MA 범례 바로 아래 배치 (우측 저항·블루박스 충돌 원천 차단) */
+.phase-pill{position:absolute;top:48px;left:14px;z-index:28;background:rgba(12,18,32,0.90);border:1.8px solid #00e5ff;color:#eef6ff;font-size:14.5px;font-weight:900;padding:6px 15px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,0.50);white-space:nowrap}
 /* 하단 대형 황소 + 우측 자막 (344px) */
 #bottom-panel{height:__BOT_H__px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:10px 18px 10px 10px;display:flex;align-items:center;gap:14px}
 .bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:278px;height:100%;flex-shrink:0}
@@ -625,7 +627,6 @@ const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
   timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},
   localization:{locale:'en-US',priceFormatter:fmtReal}
 });
-// 캔들 시리즈를 가장 먼저 생성하고 전 시리즈에 동일 priceFormat(minMove) 적용 → 우측 가격축 눈금 정상 생성
 const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:pf});
 chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,priceFormat:pf}).setData([{time:C.candles[0].time,value:C.yBot},{time:C.wsTail[C.wsTail.length-1].time,value:C.yTop}]);
 const ma5Series=chart.addLineSeries({color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:pf});
@@ -634,7 +635,7 @@ const ma20Series=chart.addLineSeries({color:'#2962ff',lineWidth:2.2,priceLineVis
 const volSeries=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'vol_scale',priceLineVisible:false,lastValueVisible:false});
 chart.priceScale('vol_scale').applyOptions({scaleMargins:{top:0.90,bottom:0.0}});
 [
-  {p:C.tp3Y,c:'#10b981',t:C.lineT.tp3},
+  {p:C.tp3Y,c:'#ffd166',t:C.lineT.tp3},
   {p:C.tp2Y,c:'#06d6a0',t:C.lineT.tp2},
   {p:C.tp1Y,c:'#4cc9f0',t:C.lineT.tp1},
   {p:C.slY,c:'#ef476f',t:C.lineT.sl}
@@ -699,17 +700,17 @@ function buildZoneAndArrowGeometry(){
   const yTag2 = Math.max(yTag3 + minGap, Math.min(764, y2 - 14));
   const yTag1 = Math.max(yTag2 + minGap, Math.min(802, y1 - 14));
   const pT = (el, tx, topY) => {
-    el.style.left = Math.max(95, Math.min(plotRight - 105, tx)).toFixed(1) + 'px';
+    el.style.left = Math.max(60, Math.min(plotRight - 60, tx)).toFixed(1) + 'px';
     el.style.top = topY.toFixed(1) + 'px';
   };
   pT(elTag2, x2, yTag2);
   pT(elTag1, x1, yTag1);
 
-  const t3W = elTag3.offsetWidth || 154;
+  const t3W = elTag3.offsetWidth || 86;
   const mBoxW = elMBox.offsetWidth || 152;
   const pairGap = 8;
   const pairW = t3W + pairGap + mBoxW;
-  const t3Left = Math.max(14, Math.min(plotRight - pairW - 8, x3 - t3W * 0.65));
+  const t3Left = Math.max(14, Math.min(plotRight - pairW - 8, x3 - t3W * 0.5));
   elTag3.style.left = t3Left.toFixed(1) + 'px';
   elTag3.style.top = yTag3.toFixed(1) + 'px';
   elMBox.style.left = (t3Left + t3W + pairGap).toFixed(1) + 'px';
