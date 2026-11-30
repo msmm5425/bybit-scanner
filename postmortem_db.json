@@ -180,10 +180,11 @@
       "btc_1h_pct": 0.09,
       "kst_block": "06-09",
       "cause": "+5.9% 반등 후 차익 매물 출회",
-      "autopsy_done": false,
-      "autopsy_type": "",
-      "autopsy_post_high_pct": 0.0,
-      "autopsy_post_low_pct": 0.0
+      "autopsy_done": true,
+      "autopsy_type": "TOXIC_BREAKOUT",
+      "autopsy_post_high_pct": 2.1,
+      "autopsy_post_low_pct": -5.4,
+      "autopsy_rebound_from_entry_pct": -4.6
     },
     {
       "id": "JCTUSDT_1796003433",
@@ -1743,6 +1744,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796069543,
+  "updated_at": 1796069888,
   "engine_ver": "v3"
 }
