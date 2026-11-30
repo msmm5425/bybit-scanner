@@ -65,7 +65,6 @@ def _merge_record_safe(prev_sv, sv):
     cand["max_high_price"] = max(to_float(prev_sv.get("max_high_price")), to_float(sv.get("max_high_price")))
     cand["max_favorable_pct"] = max(to_float(prev_sv.get("max_favorable_pct")), to_float(sv.get("max_favorable_pct")))
 
-    # 확정 체결가 / 실현 수익률은 0이 아닌 값을 우선 보존 (둘 다 있으면 최신 마감 기록 우선)
     prev_exit = to_float(prev_sv.get("exit_price"), 0.0)
     new_exit = to_float(sv.get("exit_price"), 0.0)
     if new_exit > 0 and prev_exit <= 0:
@@ -202,7 +201,6 @@ def _backfill_single_ep(ep_k, e):
     c_at = int(to_float(e.get("created_at"), 0))
     if not sym or entry_p <= 0 or c_at <= 0:
         return ep_k, e
-    # 48시간(172800초) 커버리지와 일치하도록 15m 192봉 요청
     df_15m = fetch_klines(sym, "15", limit=192)
     if df_15m is not None and not df_15m.empty and "timestamp" in df_15m.columns:
         post_df = df_15m[df_15m["timestamp"] >= (c_at * 1000)]
@@ -344,7 +342,6 @@ def main():
     tracked = state.get("tracked") or {}
     sl_history = state.get("sl_history") or {}
 
-    # tracked의 최신 플래그·체결가·수익률을 episodes에 누락 없이 단방향 병합
     for sym, t_item in list(tracked.items()):
         if is_stock_or_tradfi_symbol(sym):
             continue
@@ -358,7 +355,6 @@ def main():
                 else:
                     episodes[ep_k] = _merge_record_safe(episodes[ep_k], t_copy)
 
-    # sl_history 실정산가/손실률 보완 (signal_episodes에 exit_price·realized_weighted_pct 누락 시 복구)
     for sl_k, sl_v in sl_history.items():
         if not isinstance(sl_v, dict):
             continue
@@ -413,10 +409,14 @@ def main():
     legacy_cnt = sum(1 for _, c in weekly_eps if c["legacy_closed"])
     active_cnt = sum(1 for _, c in weekly_eps if c["is_active"])
 
-    closed_win_loss_cnt = tp2_hits + sl_hits
-    win_rate = round((tp2_hits / closed_win_loss_cnt) * 100.0, 1) if closed_win_loss_cnt > 0 else 0.0
+    # 확정 마감 모수(전체 마감 건수) 기반 승률 교정 + 진행 중 TP2+ 확보 건수 별도 분리
+    closed_eps = [(e, c) for e, c in weekly_eps if c["is_closed"]]
+    closed_total_cnt = len(closed_eps)
+    closed_profit_cnt = sum(1 for _, c in closed_eps if c["trailing_closed"])
+    active_tp2_cnt = sum(1 for _, c in weekly_eps if c["is_active"] and c["tp2"])
+    win_rate = round((closed_profit_cnt / closed_total_cnt) * 100.0, 1) if closed_total_cnt > 0 else 0.0
 
-    closed_pnls = [calc_weighted_realized_pct(e, c) for e, c in weekly_eps if c["is_closed"]]
+    closed_pnls = [calc_weighted_realized_pct(e, c) for e, c in closed_eps]
     cum_realized_pct = round(sum(closed_pnls), 2) if closed_pnls else 0.0
     expectancy_pct = round(float(np.mean(closed_pnls)), 2) if closed_pnls else 0.0
     win_pnls = [p for p in closed_pnls if p > 0]
@@ -442,23 +442,26 @@ def main():
         "TRACK_G": "Track G (숏스퀴즈 강제청산)",
         "TRACK_H": "Track H (Top 5 정제 DNA)",
     }
-    track_stats = {tk: [0, 0, 0, []] for tk in track_names}
+    # [총포착, 확정수익마감, 손절마감, MFE리스트, 전체확정마감]
+    track_stats = {tk: [0, 0, 0, [], 0] for tk in track_names}
     for e, c in weekly_eps:
         tk = str(e.get("track_type", "TRACK_A"))
         if tk not in track_stats:
-            track_stats[tk] = [0, 0, 0, []]
+            track_stats[tk] = [0, 0, 0, [], 0]
         track_stats[tk][0] += 1
-        if c["tp2"]:
+        if c["trailing_closed"]:
             track_stats[tk][1] += 1
         if c["sl"]:
             track_stats[tk][2] += 1
         track_stats[tk][3].append(c["fav"])
+        if c["is_closed"]:
+            track_stats[tk][4] += 1
 
     best_5_realized = sorted(
         [
             (e, c, calc_weighted_realized_pct(e, c))
-            for e, c in weekly_eps
-            if c["is_closed"] and (not c["sl"]) and (not c["expired"]) and calc_weighted_realized_pct(e, c) > 0
+            for e, c in closed_eps
+            if (not c["sl"]) and (not c["expired"]) and calc_weighted_realized_pct(e, c) > 0
         ],
         key=lambda x: (x[2], x[1]["fav"]),
         reverse=True,
@@ -472,17 +475,19 @@ def main():
 
     sl_eps = [(e, c) for e, c in weekly_eps if c["sl"]]
 
+    other_closed_cnt = expired_cnt + legacy_cnt
     extra_closed_note = ""
-    if expired_cnt > 0 or legacy_cnt > 0:
+    if other_closed_cnt > 0:
         extra_closed_note = f" / 기한만료 {expired_cnt}건" + (f" · 기타마감 {legacy_cnt}건" if legacy_cnt > 0 else "")
+    other_wr_note = f" · 만료/기타 {other_closed_cnt}건" if other_closed_cnt > 0 else ""
 
     lines = [
         f"📅 [Bybit 멀티프레임 스캐너 주간 종합 & 3파동 심층 리포트] ({now_str})",
         "",
         "📊 [1. 최근 7일 실전 시그널 종합 성적 (실체결가 · 왕복비용 0.15% 반영)]",
-        f"• 주간 총 포착 종목: {total_signals}건 (확정승패 {closed_win_loss_cnt}건{extra_closed_note} / 실시간 홀딩 {active_cnt}건)",
-        f"• 수익 확정 승률(TP2 종가안착 이상): {win_rate:.1f}% (수익확보 {tp2_hits}건 vs 손절 {sl_hits}건)",
-        f"• 마감 실현 손익({len(closed_pnls)}건): 누적 {cum_realized_pct:+.2f}% | 거래당 기대값 {expectancy_pct:+.2f}% (평균익절 {avg_win_pct:+.2f}% vs 평균손실 {avg_loss_pct:+.2f}%)",
+        f"• 주간 총 포착 종목: {total_signals}건 (확정마감 {closed_total_cnt}건{extra_closed_note} / 실시간 홀딩 {active_cnt}건)",
+        f"• 확정 마감 승률(TP2+ 수익마감 / 전체 마감): {win_rate:.1f}% (수익마감 {closed_profit_cnt}건 vs 손절 {sl_hits}건{other_wr_note} | 진행중 TP2+ 확보 {active_tp2_cnt}건)",
+        f"• 마감 실현 손익({closed_total_cnt}건): 누적 {cum_realized_pct:+.2f}% | 거래당 기대값 {expectancy_pct:+.2f}% (평균익절 {avg_win_pct:+.2f}% vs 평균손실 {avg_loss_pct:+.2f}%)",
         f"• 단계별 실제 달성: 1차돌파(전량홀딩) {tp1_hits}건 | 2차안착(TP1방어) {tp2_hits}건 | 3차돌파(50%익절+트레일링) {tp3_hits}건 | 최종수익마감 {trail_closes}건",
         f"• 포착 종목 평균 최고 상승폭(MFE): +{avg_mfe:.1f}% (중앙값 +{med_mfe:.1f}%)",
         "",
@@ -492,16 +497,15 @@ def main():
     best_track_label = "Track B (24H 돌파·S-R Flip)"
     best_track_rate = -1.0
     for tk, label in track_names.items():
-        tot_t, win_t, sl_t, mfes = track_stats.get(tk, [0, 0, 0, []])
+        tot_t, win_t, sl_t, mfes, closed_t = track_stats.get(tk, [0, 0, 0, [], 0])
         if tot_t == 0 and tk in ("TRACK_E", "TRACK_F", "TRACK_G", "TRACK_H"):
             continue
-        closed_t = win_t + sl_t
         rate_t = round((win_t / closed_t) * 100.0, 1) if closed_t > 0 else 0.0
         avg_t = round(float(np.mean(mfes)), 1) if mfes else 0.0
         if closed_t > 0 and rate_t > best_track_rate:
             best_track_rate = rate_t
             best_track_label = label
-        lines.append(f"• {label}: 총 {tot_t}건 (수익확보 {win_t}건 vs 손절 {sl_t}건 | 확정승률 {rate_t:.1f}% | 평균 최고 +{avg_t:.1f}%)")
+        lines.append(f"• {label}: 총 {tot_t}건 (수익마감 {win_t}건 vs 손절 {sl_t}건 | 확정승률 {rate_t:.1f}% | 평균 최고 +{avg_t:.1f}%)")
 
     lines.extend([
         "",
