@@ -551,6 +551,18 @@ def _merge_state_dicts(base_state, incoming_state):
     return base_state
 
 
+def _sync_memory_state_in_place(target_state, fresh_state):
+    """Git 병합 직후 main() 메모리의 state 및 하위 딕셔너리 참조를 제자리(in-place) 최신화"""
+    if not isinstance(target_state, dict) or not isinstance(fresh_state, dict):
+        return
+    for key in ("tracked", "alert_history", "sl_history", "signal_episodes", "oi_snapshot", "_pruned_tracked"):
+        sub_t = target_state.setdefault(key, {})
+        sub_f = fresh_state.get(key)
+        if isinstance(sub_t, dict) and isinstance(sub_f, dict):
+            sub_t.clear()
+            sub_t.update(copy.deepcopy(sub_f))
+
+
 def _build_git_clean_state(state):
     """Git 저장용 경량 상태 생성 (휘발성 oi_snapshot·런타임 툼스톤 제외)"""
     return {
@@ -1490,9 +1502,9 @@ def run_latest_signal_chart_test():
     print(f"[B.C.S 포착 차트 영상 수동 테스트 완료] {sym}")
 
 
-def _git_sync_state():
+def _git_sync_state(state_ref=None):
     """
-    [Git .py 롤백 차단 + 삭제 심볼 부활 방지 + git 타임아웃 방어]
+    [Git .py 롤백 차단 + 삭제 심볼 부활 방지 + git 타임아웃 방어 + 메모리 state 제자리 재동기화]
     """
     is_ci = os.getenv("GITHUB_ACTIONS", "").lower() == "true"
     if not is_ci:
@@ -1572,8 +1584,10 @@ def _git_sync_state():
             if subprocess.run(["git", "diff", "--staged", "--quiet"], check=False, timeout=20).returncode != 0:
                 subprocess.run(["git", "commit", "-m", "chore: update scanner state [skip ci]"], check=False, timeout=30)
                 if subprocess.run(["git", "push", "origin", "HEAD:main"], check=False, timeout=45).returncode == 0:
+                    _sync_memory_state_in_place(state_ref, loc_dict)
                     return True
             else:
+                _sync_memory_state_in_place(state_ref, loc_dict)
                 return True
             time.sleep(2.0 + attempt)
     except Exception as e:
@@ -1581,11 +1595,11 @@ def _git_sync_state():
     return False
 
 
-def _ensure_synced_before_alert():
-    if _git_sync_state():
+def _ensure_synced_before_alert(state_ref=None):
+    if _git_sync_state(state_ref=state_ref):
         return True
     time.sleep(2.0)
-    return _git_sync_state()
+    return _git_sync_state(state_ref=state_ref)
 
 
 def main(scan_long_term=True):
@@ -1676,7 +1690,7 @@ def main(scan_long_term=True):
 
         save_state(state)
         if pending_msgs:
-            if _ensure_synced_before_alert():
+            if _ensure_synced_before_alert(state_ref=state):
                 for m in pending_msgs:
                     send_telegram_reliable(m)
                     sent_count += 1
@@ -1701,7 +1715,7 @@ def main(scan_long_term=True):
                 save_state(state)
                 print(f"[중복방지 보류·롤백완료] Git 동기화 실패로 추적 알림 {len(pending_msgs)}건 원복 (다음 회차 자동 재시도)")
 
-    # [오답노트 v3] 손절 후 2시간+ 경과 종목 자동 사후 부검 (25시간 커버)
+    # [오답노트 v3] 손절 후 2시간+ 경과 종목 자동 사후 부검 (72시간 백로그 소급 포함)
     if postmortem is not None and hasattr(postmortem, "run_post_sl_autopsy"):
         try:
             autopsied = postmortem.run_post_sl_autopsy(fetch_klines, max_checks=4)
@@ -1897,7 +1911,7 @@ def main(scan_long_term=True):
         sync_episode_ledger(signal_episodes, sym, tracked[sym], sl_history)
         save_state(state)
 
-        if _ensure_synced_before_alert():
+        if _ensure_synced_before_alert(state_ref=state):
             _send_signal_notifications(res, now_str)
             new_sent += 1
             sent_count += 1
