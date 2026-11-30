@@ -500,7 +500,7 @@
       "rsi6_15m": 62.4,
       "oi_m": 0.7,
       "oi_ratio": 20.0,
-      "funding_pct": -0.013200000000000002,
+      "funding_pct": -0.0132,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
       "kst_block": "00-03",
@@ -770,7 +770,7 @@
       "rsi6_15m": 70.8,
       "oi_m": 1.4,
       "oi_ratio": 11.3,
-      "funding_pct": -0.060700000000000004,
+      "funding_pct": -0.0607,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
       "kst_block": "21-24",
@@ -920,7 +920,7 @@
       "rsi6_15m": 45.8,
       "oi_m": 9.2,
       "oi_ratio": 87.9,
-      "funding_pct": 9.999999999999999e-05,
+      "funding_pct": 0.0001,
       "change_24h": -7.19,
       "btc_1h_pct": 0.0,
       "kst_block": "09-12",
@@ -1040,7 +1040,7 @@
       "rsi6_15m": 42.4,
       "oi_m": 1.4,
       "oi_ratio": 25.9,
-      "funding_pct": -0.025500000000000002,
+      "funding_pct": -0.0255,
       "change_24h": 0.0,
       "btc_1h_pct": 0.0,
       "kst_block": "15-18",
@@ -1588,6 +1588,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796023016,
+  "updated_at": 1796026005,
   "engine_ver": "v3"
 }
