@@ -603,17 +603,28 @@ def verify_48h_history(history_data, current_map, now_ts):
         entry_p = to_float(rec.get("price"), 0.0)
 
         curr_p = to_float(current_map.get(sym, {}).get("price"), entry_p)
-        max_h = max(to_float(rec.get("max_high_48h"), entry_p), curr_p)
+        if not (0.25 <= (curr_p / entry_p) <= 15.0):
+            curr_p = entry_p
+        prev_max_h = to_float(rec.get("max_high_48h"), entry_p)
+        if not (0.25 <= (prev_max_h / entry_p) <= 15.0):
+            prev_max_h = entry_p
+        max_h = max(prev_max_h, curr_p)
 
         if 0.2 <= age_h <= 54.0 and sym not in seen_syms and len(seen_syms) < 6:
             df_1h = fetch_klines(sym, interval="60", limit=48)
             if not df_1h.empty and "timestamp" in df_1h.columns:
                 live_1h_c = to_float(df_1h["close"].iloc[-1], 0.0)
-                if live_1h_c > 0 and 0.40 <= (live_1h_c / entry_p) <= 4.00:
+                if live_1h_c > 0 and 0.25 <= (live_1h_c / entry_p) <= 15.0:
                     curr_p = live_1h_c
                 post_df = df_1h[df_1h["timestamp"] >= rec_ts * 1000]
                 if not post_df.empty:
-                    max_h = max(max_h, to_float(post_df["high"].max(), entry_p), curr_p)
+                    valid_highs = [
+                        to_float(hv, 0.0)
+                        for hv in post_df["high"].tolist()
+                        if 0.25 <= (to_float(hv, 0.0) / entry_p) <= 15.0
+                    ]
+                    if valid_highs:
+                        max_h = max(max_h, max(valid_highs), curr_p)
 
         rec["max_high_48h"] = max_h
         max_gain = round((max_h - entry_p) / entry_p * 100.0, 1)
