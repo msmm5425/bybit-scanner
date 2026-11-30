@@ -1,4 +1,4 @@
-import os, re, json, time
+import os, re, json, time, threading
 from datetime import datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
@@ -35,8 +35,9 @@ HISTORY_FILE = ANALYZER_HISTORY_FILE
 ELITE_SCORE_THRESHOLD = int(SCORE_THRESHOLD)
 REQUIRED_DNA_VERSION = "v4_clean_launchpad"
 
-_DNA_FORMULA_CACHE = {"ts": 0, "formula": None}
-_DYNAMIC_TP_CACHE = {"ts": 0, "params": None}
+_ANALYZER_CACHE_LOCK = threading.RLock()
+_DNA_FORMULA_CACHE = {"ts": 0.0, "formula": None}
+_DYNAMIC_TP_CACHE = {"ts": 0.0, "params": None}
 
 
 def _safe_get_market_cap_m(symbol_or_base, allow_on_demand=False, turnover_m=0.0):
@@ -56,11 +57,12 @@ def _safe_get_market_cap_m(symbol_or_base, allow_on_demand=False, turnover_m=0.0
 
 
 def _load_active_top5_dna_formula():
-    """top5_dna_profile.json에서 과열 표본이 제거된 v4_clean_launchpad 활성 공식만 로드"""
+    """스레드 안전 top5_dna_profile.json 로더 (v4_clean_launchpad 활성 공식만 허용)"""
     now = time.time()
-    if now - _DNA_FORMULA_CACHE["ts"] < 600:
-        return _DNA_FORMULA_CACHE["formula"]
-    _DNA_FORMULA_CACHE["ts"] = now
+    with _ANALYZER_CACHE_LOCK:
+        if now - _DNA_FORMULA_CACHE["ts"] < 600:
+            return _DNA_FORMULA_CACHE["formula"]
+
     formula = None
     if os.path.exists(DNA_PROFILE_FILE):
         try:
@@ -77,15 +79,20 @@ def _load_active_top5_dna_formula():
                     formula = af
         except Exception:
             pass
-    _DNA_FORMULA_CACHE["formula"] = formula
+
+    with _ANALYZER_CACHE_LOCK:
+        _DNA_FORMULA_CACHE["ts"] = now
+        _DNA_FORMULA_CACHE["formula"] = formula
     return formula
 
 
 def get_dynamic_tp_params():
-    """자체 포착 MFE 기반 백업 TP 파라미터 로드 (비현실적 고점 팽창 방지 캡 적용)"""
+    """스레드 안전 자체 포착 MFE 기반 백업 TP 파라미터 로드 (비현실적 고점 팽창 방지 캡 적용)"""
     now = time.time()
-    if _DYNAMIC_TP_CACHE["params"] is not None and (now - _DYNAMIC_TP_CACHE["ts"]) < 600:
-        return _DYNAMIC_TP_CACHE["params"]
+    with _ANALYZER_CACHE_LOCK:
+        if _DYNAMIC_TP_CACHE["params"] is not None and (now - _DYNAMIC_TP_CACHE["ts"]) < 600:
+            return dict(_DYNAMIC_TP_CACHE["params"])
+
     default_params = {"tp1_min_pct": 7.8, "tp2_min_pct": 14.0, "tp3_min_pct": 21.5}
     res_params = default_params
     if os.path.exists(HISTORY_FILE):
@@ -101,7 +108,9 @@ def get_dynamic_tp_params():
                     res_params = {"tp1_min_pct": round(p1, 1), "tp2_min_pct": round(p2, 1), "tp3_min_pct": round(p3, 1)}
         except Exception:
             pass
-    _DYNAMIC_TP_CACHE.update({"ts": now, "params": res_params})
+
+    with _ANALYZER_CACHE_LOCK:
+        _DYNAMIC_TP_CACHE.update({"ts": now, "params": dict(res_params)})
     return res_params
 
 
@@ -164,8 +173,6 @@ def _evaluate_supply_overlay(symbol, oi_m, turnover_m, market_cap_m, ls_info=Non
     [전 전략 공통 수급 오버레이 (-6 ~ +5점 캡)]
     1) Bybit 단일 스케일 보정 OI/시총(화약고 압축도) & 거래대금/시총(회전율) 가산
     2) Binance · Gate.io · Bitget 통합 스마트머니(고래 S) vs 개미(T) 롱숏 괴리 가감점
-       - notifier.py의 🔴개미쏠림 기준(S<=1.05 & T>=2.20 / S<0.90 & T>=1.80 / T>=3.00 & div<=0.65)과
-         100% 일치시켜 개미 롱 함정은 -5점으로 확실히 차단
     """
     out = {
         "score_adj": 0,
@@ -242,11 +249,16 @@ def _evaluate_supply_overlay(symbol, oi_m, turnover_m, market_cap_m, ls_info=Non
 
 
 def _calc_rsi(series, period=6):
-    delta = series.diff()
+    """[치명 버그 수정] 연속 상승으로 down==0(up>0)일 때 50.0이 아닌 100.0 반환하여 과열 추격 완벽 차단"""
+    s = pd.to_numeric(series, errors="coerce").astype(float)
+    delta = s.diff()
     up = delta.clip(lower=0.0).ewm(com=period - 1, adjust=True, min_periods=period).mean()
     down = (-1.0 * delta.clip(upper=0.0)).ewm(com=period - 1, adjust=True, min_periods=period).mean()
-    rs = up / down.replace(0, np.nan)
-    return (100.0 - (100.0 / (1.0 + rs))).fillna(50.0)
+    rs = up / down.replace(0.0, np.nan)
+    rsi = 100.0 - (100.0 / (1.0 + rs))
+    rsi = rsi.where(~((down == 0.0) & (up > 0.0)), 100.0)
+    rsi = rsi.where(~((down == 0.0) & (up == 0.0)), 50.0)
+    return rsi.fillna(50.0).clip(0.0, 100.0)
 
 
 def _calc_kdj_j(df, n=9):
@@ -260,11 +272,12 @@ def _calc_kdj_j(df, n=9):
 
 
 def _calc_ppo(series, fast=12, slow=26, signal=9):
-    """비율 오실레이터 PPO (12, 26, 9 EMA) — 선형 MACD 가격 압축 착시 제거"""
-    s = series.astype(float)
+    """비율 오실레이터 PPO (12, 26, 9 EMA) — 비숫자·0 이하 나눗셈 안전 방어"""
+    s = pd.to_numeric(series, errors="coerce").astype(float)
     ema_fast = s.ewm(span=fast, adjust=False, min_periods=min(fast, 4)).mean()
     ema_slow = s.ewm(span=slow, adjust=False, min_periods=min(slow, 6)).mean()
-    ppo = ((ema_fast - ema_slow) / ema_slow.replace(0, np.nan)) * 100.0
+    denom = ema_slow.where(ema_slow > 0.0, np.nan)
+    ppo = ((ema_fast - ema_slow) / denom) * 100.0
     ppo = ppo.replace([np.inf, -np.inf], np.nan).fillna(0.0)
     sig = ppo.ewm(span=signal, adjust=False, min_periods=min(signal, 3)).mean().fillna(0.0)
     hist = (ppo - sig).fillna(0.0)
@@ -362,8 +375,8 @@ def _evaluate_weekly_daily_pro_filter(
 ):
     """
     [전문 트레이더 주봉(1W) · 일봉(1D) 탑다운 + PPO + 상단 일봉 20MA 저항벽 검증]
-    - [2차 보완] D6 스프링 obv1d_dead 예외 허용 (자체 4H OBV 반전 검증 신뢰)
-    - [2차 보완] 신규 상장 코인(1W < 4주)에 1D PPO·OBV 강세 최대 +2점 대체 인정
+    - D6 스프링 obv1d_dead 예외 허용 (자체 4H OBV 반전 검증 신뢰)
+    - 신규 상장 코인(1W < 4주)에 1D PPO·OBV 강세 최대 +2점 대체 인정
     """
     out = {"allow": True, "score_adj": 0, "htf_tag": "", "reasons": [], "block_reason": ""}
     is_spring_d6 = "D6" in str(sub_strategy or "").upper()
@@ -503,7 +516,6 @@ def _evaluate_weekly_daily_pro_filter(
             if (not is_spring_d6) and made_new_30d_low_recently and dd_30d_pct >= 45.0:
                 out.update({"allow": False, "block_reason": f"1D 신저가 폭락 진행형(-{dd_30d_pct:.0f}%)"})
                 return out
-            # [2차 보완] D6 스프링은 신저가 스윕 반등이므로 일봉 OBV 일시 이탈은 예외 허용 (자체 4H OBV 검증 존재)
             if obv1d_dead and (not is_spring_d6):
                 out.update({"allow": False, "block_reason": "1D OBV 하락 이탈(물량 떠넘기기 의심)"})
                 return out
@@ -566,7 +578,6 @@ def _evaluate_weekly_daily_pro_filter(
                 if len(out["reasons"]) < 2:
                     out["reasons"].append("1D 일봉 PPO 0선 돌파 모멘텀 정렬")
         else:
-            # [2차 보완] 주봉 4주 미만 신규 상장 코인은 1D PPO·OBV 강세로 최대 +2점 대체 인정
             out["htf_tag"] = "1D스프링탈환" if is_spring_d6 else ("1D PPO강세" if ppo1d_zero_up else "4H·1D매집")
             if has_1d:
                 if ppo1d_zero_up and obv1d_alive:
@@ -1249,7 +1260,7 @@ def analyze_symbol(
             cached_1d_1w.update({"fetched": True, "df_1d": d1, "df_1w": w1})
         return cached_1d_1w["df_1d"], cached_1d_1w["df_1w"]
 
-    # [1순위] 장기 포지션 (Track D1~D6 · 1안: 2단계 완만 조정장에서도 허용, 3단계 폭락에서만 차단)
+    # [1순위] 장기 포지션 (Track D1~D6 · 2단계 완만 조정장에서도 허용, 3단계 폭락에서만 차단)
     if (
         scan_long_term
         and oi_m >= 0.4
@@ -1550,7 +1561,6 @@ def analyze_symbol(
 
         had_break_recent = to_float(highs.iloc[-5:-1].max(), 0.0) >= high_24h * 1.002
         retest_red_vr = to_float(vol_ratios.iloc[-2], 0.0) if (prev_c < prev_o) else 0.0
-        # [2차 보완] 돌파봉보다 큰 투매 음봉 리테스트 통과 허점 차단
         retest_dry_ok = (retest_red_vr <= bull_vol_5 * 0.85) or (retest_red_vr <= 1.6 and curr_bull_vol >= 1.5)
         sr_flip_retest_b = (
             had_break_recent
@@ -1768,7 +1778,7 @@ def analyze_symbol(
     if not verified_candidates:
         return None
 
-    # [2차 보완] 본선 트랙(Track A~G) 통과 시 우선 채택, 본선 탈락 시 Track H 안전망 채택
+    # 본선 트랙(Track A~G) 통과 시 우선 채택, 본선 탈락 시 Track H 안전망 채택
     verified_candidates.sort(
         key=lambda x: (0 if x.get("track_type") == "TRACK_H" else 1, x["score"]),
         reverse=True,
