@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "BABYUSDT_1795727419",
+      "engine_ver": "v3",
+      "symbol": "BABYUSDT",
+      "track_type": "TRACK_A",
+      "score": 89,
+      "entry_price": 0.0093,
+      "stop_price": 0.008742,
+      "sl_trigger_price": 0.00869,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.71,
+      "created_at": 1795727419,
+      "sl_at": 1796022993,
+      "hold_minutes": 4926,
+      "max_high_price": 0.00985,
+      "max_favorable_pct": 5.91,
+      "vol_mult": 2.25,
+      "rsi6_15m": 65.7,
+      "oi_m": 0.7,
+      "oi_ratio": 21.0,
+      "funding_pct": -0.0651,
+      "change_24h": 7.08,
+      "btc_1h_pct": 0.09,
+      "kst_block": "06-09",
+      "cause": "+5.9% 반등 후 차익 매물 출회",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "JCTUSDT_1796003433",
       "engine_ver": "v3",
       "symbol": "JCTUSDT",
@@ -1558,6 +1588,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796020741,
+  "updated_at": 1796023016,
   "engine_ver": "v3"
 }
