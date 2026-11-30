@@ -4,35 +4,23 @@
 B.C.S (Bullish Coin Scanner) — Demo 4 & 5 Showcase Video Preview Generator
 ==========================================================================
 - 브랜드 통일: B.C.S (Bullish Coin Scanner) / @BCS_scanner / ビーシーエス
-- 시안 1~3 완전 삭제 → 시안 4 (4-1 포착, 4-2 익절) & 시안 5 (AI 퀀트 트레이딩 데스크) 전용
-- 3D 얼굴 단독(Face-Only) 불리쉬 사이버 황소 + 좌우/상하 3D 원근 회전 + 동적 메탈릭 광택 + 양쪽 콧김(Volumetric Nostril Steam)
-- 시안 4 타임라인 (최대 45초 대응):
-    * 0.0s ~ 1.0s : 고임팩트 썸네일 (B.C.S / PROFIT / 종목명 / 3D 황소)
-    * 1.0s ~ 3.0s : AI 신경망 엔진 화면 2초간 100% 선명 표시 (중앙 3D 황소+콧김 + 실측 10개 지표 + 무작위 노드 점화)
-    * 3.0s ~ 4.0s : 엔진 화면 블러 페이드아웃되면서 차트 즉시 시작 (레이더 제외)
-    * 4.0s ~ 종료 : 대형 좌측 3D 황소+콧김 + 우측 축소 자막 박스 + 차트 상단 PROFIT 단일 표기(GOLD 삭제)
-    * 리텐션 자막 배치: 오프닝 직후 "영상 끝에 진입 근거가 나오니 꼭 확인하세요 👀" → 기존 포착 근거 맨 마지막 배치
-    * Rumble 영문 모드(DEMO_LANG=en) 시 엔딩 "Visit our channel to watch real-time chart videos!" 음성·자막 지원
-- 시안 5 (B.C.S AI QUANT TRADING DESK):
-    * 상단 중앙 3D 얼굴 단독 황소 AI 코어 + 콧김
-    * 3D 회전 파티클 신경망 + 10개 AI 에이전트 빛 패킷 + 실시간 캔들차트 + 3D 와이어프레임 수익 지형 & 히트맵
-      + 실시간 체결 로그 + 회전 시그널 레이더 + Top 3 스파크라인 + 하단 전광판 티커
-- 15fps 정밀 프레임 렌더링 → 30fps Full HD (1080x1920) H.264 + SFX + edge-tts 믹싱 → 텔레그램 자동 전송
-- 텔레그램 시크릿 호환: TELEGRAM_TOKEN / TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID / CHAT_ID 자동 인식
+- 시안 4 (4-1 포착, 4-2 익절) & 시안 5 (AI 퀀트 트레이딩 데스크) 전용
+- 안정성 보강: Playwright try/finally 정리 · FFmpeg 타임아웃 · 텔레그램 HTTP 429 재시도
 """
 
 import asyncio
 import json
 import math
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import wave
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
@@ -64,31 +52,25 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # =============================================================================
 # 2. 공용 3D 얼굴 단독(Face-Only) 사이버 황소 + 콧김(Nostril Steam) JS 엔진
-#    (video_assets_3d.py와 동일한 시각 스펙, 좌우 Yaw · 상하 Pitch · 동적 광택)
 # =============================================================================
 BULL_3D_JS = r"""
 (function(global) {
-  // 결정론적 해시(프레임 단위 일관성 보장)
   function hash01(n) {
     const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
     return x - Math.floor(x);
   }
 
-  // 3D 점 회전 + 원근 투영
   function project3D(x, y, z, yaw, pitch, roll, cx, cy, scale, fov) {
-    // Yaw (Y축 좌우 회전)
     const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
     let x1 = x * cyaw + z * syaw;
     let z1 = -x * syaw + z * cyaw;
     let y1 = y;
 
-    // Pitch (X축 상하 회전)
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     let y2 = y1 * cp - z1 * sp;
     let z2 = y1 * sp + z1 * cp;
     let x2 = x1;
 
-    // Roll (Z축 미세 기울기)
     const cr = Math.cos(roll), sr = Math.sin(roll);
     let x3 = x2 * cr - y2 * sr;
     let y3 = x2 * sr + y2 * cr;
@@ -103,10 +85,8 @@ BULL_3D_JS = r"""
     };
   }
 
-  // 양쪽 콧구멍 볼류메트릭 콧김 (Volumetric Nostril Steam)
   function drawNostrilSteam(ctx, leftPos, rightPos, t, scale, accentRgb, intensity) {
     const boost = intensity || 1.0;
-    // 호흡 주기(약 2.4초마다 깊게 뿜어냄 + 상시 은은한 김)
     const breathCycle = (t % 2.4) / 2.4;
     const puffEnv = breathCycle < 0.65
       ? Math.sin((breathCycle / 0.65) * Math.PI)
@@ -148,15 +128,6 @@ BULL_3D_JS = r"""
     ctx.restore();
   }
 
-  /**
-   * 3D 얼굴 단독(Face-Only) 그록 봇 감성 불리쉬 사이버 황소 렌더러
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {number} cx 중심 X
-   * @param {number} cy 중심 Y
-   * @param {number} radius 기준 반경
-   * @param {number} t 현재 시각(초)
-   * @param {object} opts { theme: 'bull'|'profit'|'desk', speaking: boolean, steamBoost: number, showHalo: boolean }
-   */
   function drawBull3DFace(ctx, cx, cy, radius, t, opts) {
     opts = opts || {};
     const theme = opts.theme || 'bull';
@@ -168,7 +139,6 @@ BULL_3D_JS = r"""
     const accentRgb = theme === 'profit' ? '0, 255, 157' : '0, 245, 160';
     const cyanHex = '#00e5ff';
 
-    // 그록 봇 감성 자연스러운 AI 두부 움직임 (좌우 Yaw, 상하 Pitch, 미세 Roll)
     const yaw = Math.sin(t * 1.15) * 0.34 + Math.sin(t * 0.47) * 0.11;
     const pitch = Math.sin(t * 1.65 + 0.6) * 0.17 + (speaking ? Math.sin(t * 7.5) * 0.045 : 0);
     const roll = Math.sin(t * 0.85 + 1.2) * 0.06;
@@ -177,13 +147,10 @@ BULL_3D_JS = r"""
     const fov = 3.2;
 
     const P = (x, y, z) => project3D(x, y, z, yaw, pitch, roll, cx, cyAnim, radius, fov);
-
-    // 회전 각도에 따른 동적 광원 반사 계수
     const lightShift = Math.max(-1, Math.min(1, yaw * 1.8));
 
     ctx.save();
 
-    // 0. 외곽 홀로그램 AI 코어 링 (그록 봇 감성 포커스 링)
     if (showHalo) {
       const haloGrad = ctx.createRadialGradient(cx, cyAnim, radius * 0.25, cx, cyAnim, radius * 1.18);
       haloGrad.addColorStop(0, `rgba(${accentRgb}, 0.20)`);
@@ -194,7 +161,6 @@ BULL_3D_JS = r"""
       ctx.arc(cx, cyAnim, radius * 1.18, 0, Math.PI * 2);
       ctx.fill();
 
-      // 회전 세그먼트 링
       ctx.save();
       ctx.translate(cx, cyAnim);
       ctx.rotate(t * 0.55);
@@ -220,7 +186,6 @@ BULL_3D_JS = r"""
       ctx.restore();
     }
 
-    // 1. 입체 사이버 뿔 (좌/우 3D 곡선 뿔 — 3D 시차에 따라 깊이감 강조)
     function drawHorn(side) {
       const baseTop = P(side * 0.38, -0.44, -0.02);
       const baseBot = P(side * 0.48, -0.22, -0.04);
@@ -245,7 +210,6 @@ BULL_3D_JS = r"""
       ctx.closePath();
       ctx.fill();
 
-      // 뿔 하이라이트 엣지
       ctx.strokeStyle = 'rgba(220, 255, 240, 0.75)';
       ctx.lineWidth = Math.max(1.2, radius * 0.018);
       ctx.beginPath();
@@ -255,7 +219,6 @@ BULL_3D_JS = r"""
       ctx.restore();
     }
 
-    // 2. 사이버 귀 (좌/우)
     function drawEar(side) {
       const e1 = P(side * 0.50, -0.18, -0.08);
       const e2 = P(side * 0.85, -0.14, -0.18);
@@ -273,7 +236,6 @@ BULL_3D_JS = r"""
       ctx.stroke();
     }
 
-    // 좌우 깊이 정렬 (회전 시 먼 쪽 뿔/귀를 먼저 그림)
     const leftFirst = yaw >= 0;
     const order = leftFirst ? [-1, 1] : [1, -1];
     drawEar(order[0]);
@@ -281,18 +243,17 @@ BULL_3D_JS = r"""
     drawEar(order[1]);
     drawHorn(order[1]);
 
-    // 3. 3D 메탈릭 황소 두개골 외곽 (Face-Only, 어깨 없음)
     const skullPts = [
-      P(0.00, -0.56, 0.16),   // 정수리 중앙
-      P(0.42, -0.44, 0.04),   // 우측 이마
-      P(0.57, -0.14, -0.02),  // 우측 관자놀이
-      P(0.52,  0.22, 0.06),   // 우측 광대
-      P(0.35,  0.54, 0.22),   // 우측 턱
-      P(0.00,  0.66, 0.30),   // 턱끝
-      P(-0.35, 0.54, 0.22),   // 좌측 턱
-      P(-0.52, 0.22, 0.06),   // 좌측 광대
-      P(-0.57,-0.14, -0.02),  // 좌측 관자놀이
-      P(-0.42,-0.44, 0.04)    // 좌측 이마
+      P(0.00, -0.56, 0.16),
+      P(0.42, -0.44, 0.04),
+      P(0.57, -0.14, -0.02),
+      P(0.52,  0.22, 0.06),
+      P(0.35,  0.54, 0.22),
+      P(0.00,  0.66, 0.30),
+      P(-0.35, 0.54, 0.22),
+      P(-0.52, 0.22, 0.06),
+      P(-0.57,-0.14, -0.02),
+      P(-0.42,-0.44, 0.04)
     ];
 
     const headGrad = ctx.createLinearGradient(
@@ -317,13 +278,11 @@ BULL_3D_JS = r"""
     ctx.closePath();
     ctx.fill();
 
-    // 메탈릭 테두리 라인
     ctx.strokeStyle = 'rgba(130, 235, 255, 0.62)';
     ctx.lineWidth = Math.max(1.5, radius * 0.022);
     ctx.stroke();
     ctx.restore();
 
-    // 4. 다각형 아머 플레이트 음영 (좌/우 페이스 패싯 — 회전 시 입체 명암 변화)
     function drawFacet(pts3d, shade) {
       const pts = pts3d.map(pt => P(pt[0], pt[1], pt[2]));
       ctx.fillStyle = shade;
@@ -337,12 +296,9 @@ BULL_3D_JS = r"""
     const leftHighlight = `rgba(90, 215, 255, ${(0.08 + Math.max(0, -lightShift) * 0.14).toFixed(3)})`;
     const rightHighlight = `rgba(90, 215, 255, ${(0.08 + Math.max(0, lightShift) * 0.14).toFixed(3)})`;
 
-    // 좌측 뺨 아머
     drawFacet([[-0.48, -0.10, 0.04], [-0.16, -0.05, 0.26], [-0.22, 0.34, 0.28], [-0.46, 0.22, 0.08]], leftHighlight);
-    // 우측 뺨 아머
     drawFacet([[0.48, -0.10, 0.04], [0.16, -0.05, 0.26], [0.22, 0.34, 0.28], [0.46, 0.22, 0.08]], rightHighlight);
 
-    // 중앙 이마~콧등 능선(3D 브리지)
     const bridgePts = [
       P(0.00, -0.52, 0.22),
       P(0.18, -0.26, 0.30),
@@ -365,7 +321,6 @@ BULL_3D_JS = r"""
     ctx.lineWidth = Math.max(1.0, radius * 0.014);
     ctx.stroke();
 
-    // 5. 이마 사이버 회로 코어 (프로필 황소 문양 오마주)
     const coreTop = P(0.0, -0.44, 0.28);
     const coreMid = P(0.0, -0.22, 0.35);
     const coreL = P(-0.11, -0.33, 0.31);
@@ -384,7 +339,6 @@ BULL_3D_JS = r"""
     ctx.stroke();
     ctx.restore();
 
-    // 6. 강렬한 네온 그린 AI 눈 (자연스러운 눈 깜빡임 포함)
     const blinkPhase = (t % 3.6);
     const blinkScale = (blinkPhase > 3.42 && blinkPhase < 3.56)
       ? Math.max(0.08, Math.abs(Math.cos(((blinkPhase - 3.42) / 0.14) * Math.PI)))
@@ -396,7 +350,6 @@ BULL_3D_JS = r"""
       const eTop   = P(side * 0.28, -0.12 - 0.05 * blinkScale, 0.28);
       const eBot   = P(side * 0.28, -0.01 + 0.04 * blinkScale, 0.30);
 
-      // 눈 소켓
       ctx.fillStyle = '#04090f';
       ctx.beginPath();
       ctx.moveTo(eOuter.x, eOuter.y);
@@ -406,7 +359,6 @@ BULL_3D_JS = r"""
       ctx.closePath();
       ctx.fill();
 
-      // 발광 동공
       ctx.save();
       ctx.shadowColor = accentHex;
       ctx.shadowBlur = radius * 0.22;
@@ -419,7 +371,6 @@ BULL_3D_JS = r"""
       ctx.closePath();
       ctx.fill();
 
-      // 흰색 코어 빛
       ctx.fillStyle = '#e8fff5';
       const ex = (eOuter.x + eInner.x) * 0.5;
       const ey = (eTop.y + eBot.y) * 0.5;
@@ -431,7 +382,6 @@ BULL_3D_JS = r"""
     drawEye(-1);
     drawEye(1);
 
-    // 7. 입체 주둥이(Snout) — Z 깊이가 가장 앞으로 튀어나와 회전 시 3D 시차 극대화
     const snoutPts = [
       P(-0.27, 0.24, 0.44),
       P( 0.27, 0.24, 0.44),
@@ -455,7 +405,6 @@ BULL_3D_JS = r"""
     ctx.fill();
     ctx.stroke();
 
-    // 8. 양쪽 발광 콧구멍 + 실시간 콧김 발사 좌표
     const nostrilL = P(-0.145, 0.40, 0.54);
     const nostrilR = P( 0.145, 0.40, 0.54);
 
@@ -474,7 +423,6 @@ BULL_3D_JS = r"""
       ctx.restore();
     });
 
-    // 음성 출력 중일 때 하단 AI 보이스 바(턱 밑 미세 진동)
     if (speaking) {
       const voicePulse = 0.4 + 0.6 * Math.abs(Math.sin(t * 14.0));
       const mouthL = P(-0.13, 0.59, 0.46);
@@ -492,9 +440,7 @@ BULL_3D_JS = r"""
       ctx.restore();
     }
 
-    // 9. 볼류메트릭 콧김(Volumetric Nostril Steam) 렌더링
     drawNostrilSteam(ctx, nostrilL, nostrilR, t, radius, accentRgb, steamBoost);
-
     ctx.restore();
   }
 
@@ -522,7 +468,6 @@ def generate_ohlcv_series(
 
     for i in range(n_candles):
         if mode == "capture":
-            # 초반 횡보/눌림 매집 → 후반 거래량 동반 돌파
             if i < 24:
                 drift = rng.normal(-0.0006, 0.0055)
             elif i < 38:
@@ -530,7 +475,6 @@ def generate_ohlcv_series(
             else:
                 drift = rng.normal(0.0085, 0.0075)
         else:
-            # 포착 진입 이후 TP1 → TP2 → TP3 강한 상승 랠리
             if i < 14:
                 drift = rng.normal(0.0005, 0.0050)
             elif i < 32:
@@ -564,10 +508,6 @@ def generate_ohlcv_series(
 
 
 def build_demo4_payload(mode: str = "capture", lang: str = "ko") -> Dict[str, Any]:
-    """
-    mode: 'capture' (시안 4-1 포착) | 'profit' (시안 4-2 익절)
-    lang: 'ko' (X 기본 한글) | 'en' (Rumble 영문 테스트)
-    """
     is_profit = (mode == "profit")
 
     if not is_profit:
@@ -638,7 +578,7 @@ def build_demo4_payload(mode: str = "capture", lang: str = "ko") -> Dict[str, An
                 {
                     "tag": "핵심 가격대",
                     "text": f"진입가 {entry_price:.5f} · 손절 {sl_price:.5f} · 목표가 TP1~TP3 (+26.0%)",
-                    "tts": f"진입 구간과 손절 라인을 기준으로 일차부터 삼차 목표가 최대 플러스 이십육 퍼센트 구간을 추적합니다.",
+                    "tts": "진입 구간과 손절 라인을 기준으로 일차부터 삼차 목표가 최대 플러스 이십육 퍼센트 구간을 추적합니다.",
                 },
                 {
                     "tag": "포착 진입 근거",
@@ -749,7 +689,7 @@ def build_demo4_payload(mode: str = "capture", lang: str = "ko") -> Dict[str, An
 
 
 # =============================================================================
-# 4. 시안 4 HTML/Canvas 렌더러 (0~1s 썸네일 / 1~3s AI 엔진 2초 / 3~4s 블러전환 / 차트)
+# 4. 시안 4 HTML/Canvas 렌더러
 # =============================================================================
 DEMO4_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="ko">
@@ -778,8 +718,6 @@ const DATA = __PAYLOAD_JSON__;
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 const W = 1080, H = 1920;
-
-// 결정론적 무작위 노드 활성화 순서 생성 (좌우 동시 하강 X → 완전 무작위 신경망 점화)
 const NODE_ORDER = [7, 2, 9, 0, 5, 8, 3, 6, 1, 4];
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -816,7 +754,6 @@ function wrapText(c, text, maxWidth) {
   return lines;
 }
 
-// 공통 배경 그리드
 function drawBackground(t) {
   const bg = ctx.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0.0, '#050b16');
@@ -825,7 +762,6 @@ function drawBackground(t) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // 미세 사이버 그리드
   ctx.strokeStyle = 'rgba(0, 229, 255, 0.045)';
   ctx.lineWidth = 1;
   const step = 60;
@@ -836,7 +772,6 @@ function drawBackground(t) {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
-  // 상단 은은한 에메랄드 글로우
   const glow = ctx.createRadialGradient(W * 0.5, 220, 40, W * 0.5, 220, 560);
   glow.addColorStop(0, 'rgba(0, 245, 160, 0.12)');
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -844,9 +779,6 @@ function drawBackground(t) {
   ctx.fillRect(0, 0, W, 760);
 }
 
-// =====================================================================
-// 메인 차트 화면 (3.0s부터 즉시 시작 — 레이더 없음, 상단 PROFIT 단일 표기)
-// =====================================================================
 function drawChartScene(t) {
   const isProfit = DATA.mode === 'profit';
   const accent = isProfit ? '#00ff9d' : '#00f5a0';
@@ -854,7 +786,6 @@ function drawChartScene(t) {
   const totalChartDur = Math.max(12.0, DATA.totalDuration - 3.0);
   const prog = clamp(chartT / (totalChartDur * 0.78), 0, 1);
 
-  // 1. 최상단 헤더 바 (GOLD 삭제 → 깔끔한 B.C.S + PROFIT 단일 표기)
   roundRect(ctx, 44, 48, W - 88, 146, 26);
   ctx.fillStyle = 'rgba(10, 20, 36, 0.90)';
   ctx.fill();
@@ -862,7 +793,6 @@ function drawChartScene(t) {
   ctx.lineWidth = 2.2;
   ctx.stroke();
 
-  // 좌측 브랜드 & 종목명
   ctx.fillStyle = accent;
   ctx.font = '800 32px sans-serif';
   ctx.fillText(`${DATA.brandShort}  ·  ${DATA.handle}`, 78, 102);
@@ -871,7 +801,6 @@ function drawChartScene(t) {
   ctx.font = '900 52px sans-serif';
   ctx.fillText(DATA.symbol, 78, 164);
 
-  // 우측 PROFIT 배지 (GOLD 단어 완전 삭제)
   const badgeW = 350, badgeH = 98, badgeX = W - 44 - badgeW - 22, badgeY = 72;
   const bGrad = ctx.createLinearGradient(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH);
   bGrad.addColorStop(0, isProfit ? 'rgba(0, 255, 157, 0.25)' : 'rgba(0, 229, 255, 0.22)');
@@ -888,13 +817,11 @@ function drawChartScene(t) {
   ctx.font = '800 24px sans-serif';
   ctx.fillText(DATA.headlineBadge, badgeX + badgeW / 2, badgeY + 36);
 
-  // 실시간 카운트업 ROI
   ctx.fillStyle = accent;
   ctx.font = '900 42px sans-serif';
   ctx.fillText(DATA.roiText, badgeX + badgeW / 2, badgeY + 82);
   ctx.textAlign = 'left';
 
-  // 2. 메인 캔들차트 카드
   const cx0 = 44, cy0 = 224, cw = W - 88, ch = 1090;
   roundRect(ctx, cx0, cy0, cw, ch, 28);
   ctx.fillStyle = 'rgba(7, 15, 29, 0.92)';
@@ -903,7 +830,6 @@ function drawChartScene(t) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 차트 내부 상단 미니 상태바 ("PROFIT" 단독 표기)
   ctx.fillStyle = 'rgba(0, 245, 160, 0.12)';
   roundRect(ctx, cx0 + 26, cy0 + 22, 168, 42, 12);
   ctx.fill();
@@ -915,7 +841,6 @@ function drawChartScene(t) {
   ctx.font = '700 22px sans-serif';
   ctx.fillText('15M FUTURES  |  AI FIB & TARGET OVERLAY', cx0 + 214, cy0 + 50);
 
-  // 워터마크 (@BCS_scanner)
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
   ctx.font = '900 84px sans-serif';
@@ -924,7 +849,6 @@ function drawChartScene(t) {
   ctx.restore();
   ctx.textAlign = 'left';
 
-  // 캔들 가격 범위 계산
   const candles = DATA.candles;
   const visibleCount = Math.max(8, Math.floor(10 + (candles.length - 10) * easeOutCubic(prog)));
   const plotX = cx0 + 32, plotY = cy0 + 96, plotW = cw - 170, plotH = ch - 260;
@@ -936,7 +860,6 @@ function drawChartScene(t) {
 
   const yOf = (p) => plotY + plotH - ((p - minP) / (maxP - minP)) * plotH;
 
-  // 수평 가격 그리드 + 우측 가격 축
   ctx.font = '600 20px monospace';
   for (let g = 0; g <= 5; g++) {
     const py = plotY + (plotH * g) / 5;
@@ -948,7 +871,6 @@ function drawChartScene(t) {
     ctx.fillText(pv.toFixed(4), plotX + plotW + 14, py + 7);
   }
 
-  // TP3 / TP2 / TP1 / ENTRY / SL 가이드 라인
   const levels = [
     { label: 'TP3', price: DATA.tp3, color: '#00ff9d' },
     { label: 'TP2', price: DATA.tp2, color: '#00e5ff' },
@@ -957,7 +879,6 @@ function drawChartScene(t) {
     { label: 'SL', price: DATA.slPrice, color: '#ff4d6d' }
   ];
 
-  // 진입~TP3 수익 영역 은은한 녹색 그라데이션
   const yEntry = yOf(DATA.entryPrice);
   const yTp3 = yOf(DATA.tp3);
   const zoneGrad = ctx.createLinearGradient(0, yTp3, 0, yEntry);
@@ -986,7 +907,6 @@ function drawChartScene(t) {
     ctx.restore();
   });
 
-  // 캔들 + 거래량 바 + EMA20 곡선
   const stepX = plotW / candles.length;
   const maxVol = Math.max(...candles.map(c => c.v));
   const volBaseY = cy0 + ch - 28;
@@ -1005,12 +925,10 @@ function drawChartScene(t) {
     const bull = c.c >= c.o;
     const col = bull ? '#00f5a0' : '#ff4d6d';
 
-    // 거래량 바
     const vh = (c.v / maxVol) * volMaxH;
     ctx.fillStyle = bull ? 'rgba(0, 245, 160, 0.28)' : 'rgba(255, 77, 109, 0.25)';
     ctx.fillRect(cxBar - stepX * 0.34, volBaseY - vh, stepX * 0.68, vh);
 
-    // 캔들 심지 & 몸통
     const yH = yOf(c.h), yL = yOf(c.l), yO = yOf(c.o), yC = yOf(c.c);
     ctx.strokeStyle = col;
     ctx.lineWidth = 2.2;
@@ -1022,7 +940,6 @@ function drawChartScene(t) {
     ctx.fillRect(cxBar - stepX * 0.34, bodyY, stepX * 0.68, bodyH);
   }
 
-  // EMA 라인
   if (emaPts.length > 1) {
     ctx.save();
     ctx.strokeStyle = '#00e5ff';
@@ -1036,7 +953,6 @@ function drawChartScene(t) {
     ctx.restore();
   }
 
-  // 포착 마커 화살표
   if (visibleCount > DATA.entryIdx) {
     const ex = plotX + (DATA.entryIdx + 0.5) * stepX;
     const ey = yOf(candles[DATA.entryIdx].l) + 28;
@@ -1057,24 +973,17 @@ function drawChartScene(t) {
     ctx.textAlign = 'left';
   }
 
-  // 3. 하단 HUD 영역: 좌측 확대된 3D 얼굴 단독 황소 + 콧김 / 우측 축소 자막 박스
   const hudY = 1354;
-  const hudH = 472;
-
-  // 현재 활성 자막 구간 찾기
   let curSeg = DATA.segments[0];
-  let segProgress = 0;
   for (let i = 0; i < DATA.segments.length; i++) {
     const s = DATA.segments[i];
     if (t >= s.start && t <= s.end + 0.25) {
       curSeg = s;
-      segProgress = clamp((t - s.start) / Math.max(0.5, s.end - s.start), 0, 1);
       break;
     }
     if (t > s.end) curSeg = s;
   }
 
-  // (좌측) 확대된 3D 얼굴 황소 봇 (기존 대비 대폭 확대: 반경 158px)
   const bullCx = 214;
   const bullCy = hudY + 224;
   const speakingNow = (t >= 3.2 && t <= DATA.totalDuration - 0.5);
@@ -1085,7 +994,6 @@ function drawChartScene(t) {
     showHalo: true
   });
 
-  // 봇 하단 네임플레이트
   roundRect(ctx, 74, hudY + 402, 280, 44, 14);
   ctx.fillStyle = 'rgba(0, 245, 160, 0.16)';
   ctx.fill();
@@ -1098,7 +1006,6 @@ function drawChartScene(t) {
   ctx.fillText('B.C.S AI BULL BOT', 214, hudY + 432);
   ctx.textAlign = 'left';
 
-  // (우측) 조금 더 우측으로 축소된 고대비 자막 카드 (x=414, w=622)
   const subX = 414, subY = hudY + 26, subW = W - subX - 44, subH = 418;
   roundRect(ctx, subX, subY, subW, subH, 26);
   ctx.fillStyle = 'rgba(9, 19, 36, 0.94)';
@@ -1107,7 +1014,6 @@ function drawChartScene(t) {
   ctx.lineWidth = 2.4;
   ctx.stroke();
 
-  // 자막 상단 태그 배지
   const isHook = curSeg.tag.includes('끝까지') || curSeg.tag.includes('WATCH');
   const isReason = curSeg.tag.includes('근거') || curSeg.tag.includes('RATIONALE');
   const tagColor = isHook ? '#ffd166' : (isReason ? '#00e5ff' : '#00ff9d');
@@ -1119,14 +1025,12 @@ function drawChartScene(t) {
   ctx.font = '900 24px sans-serif';
   ctx.fillText(`▶ ${curSeg.tag}`, subX + 42, subY + 57);
 
-  // 진행률 도트
   ctx.fillStyle = '#7ea6c8';
   ctx.font = '700 20px monospace';
   ctx.textAlign = 'right';
   ctx.fillText(`${Math.min(t, DATA.totalDuration).toFixed(1)}s / ${DATA.totalDuration.toFixed(0)}s`, subX + subW - 26, subY + 56);
   ctx.textAlign = 'left';
 
-  // 자막 본문 (자연스러운 줄바꿈)
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 35px sans-serif';
   const lines = wrapText(ctx, curSeg.text, subW - 56);
@@ -1135,17 +1039,13 @@ function drawChartScene(t) {
     ctx.fillText(ln, subX + 28, startTextY + idx * 50);
   });
 
-  // 자막 박스 하단 실시간 음성 웨이브폼
   const waveY = subY + subH - 42;
   for (let b = 0; b < 32; b++) {
-    const amp = speakingNow
-      ? 6 + Math.abs(Math.sin(t * 11.0 + b * 0.65)) * 22
-      : 4;
+    const amp = speakingNow ? 6 + Math.abs(Math.sin(t * 11.0 + b * 0.65)) * 22 : 4;
     ctx.fillStyle = b % 2 === 0 ? 'rgba(0, 255, 157, 0.72)' : 'rgba(0, 229, 255, 0.65)';
     ctx.fillRect(subX + 28 + b * 17.5, waveY - amp / 2, 9, amp);
   }
 
-  // 4. 최하단 풋터 (브랜드 + 럼블 팁 주소)
   ctx.textAlign = 'center';
   ctx.fillStyle = '#7395b4';
   ctx.font = '700 22px sans-serif';
@@ -1153,13 +1053,9 @@ function drawChartScene(t) {
   ctx.textAlign = 'left';
 }
 
-// =====================================================================
-// AI 신경망 엔진 오버레이 (1.0s~3.0s 2초 선명 → 3.0s~4.0s 블러 페이드아웃)
-// 중앙 3D 얼굴 황소+콧김 + 포착 실측 10개 수치 + 무작위 신경망 점화
-// =====================================================================
 function drawAIEngineOverlay(t, opacity, blurPx) {
   if (opacity <= 0.01) return;
-  const engT = Math.max(0, t - 1.0); // 엔진 내부 경과 시간 (0 ~ 3초)
+  const engT = Math.max(0, t - 1.0);
 
   ctx.save();
   ctx.globalAlpha = clamp(opacity, 0, 1);
@@ -1167,7 +1063,6 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
     ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
   }
 
-  // 깊은 퀀트 다크 배경
   const bg = ctx.createRadialGradient(W / 2, H * 0.44, 80, W / 2, H * 0.44, 1180);
   bg.addColorStop(0.0, '#0a1d33');
   bg.addColorStop(0.55, '#050d1c');
@@ -1175,7 +1070,6 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // 상단 타이틀 카드
   roundRect(ctx, 56, 76, W - 112, 168, 28);
   ctx.fillStyle = 'rgba(10, 24, 44, 0.90)';
   ctx.fill();
@@ -1193,11 +1087,9 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
   ctx.fillText(`${DATA.symbol}  ·  ${DATA.headlineBadge}`, W / 2, 206);
   ctx.textAlign = 'left';
 
-  // 중앙 3D 얼굴 황소 AI 코어 위치
   const coreX = W / 2;
   const coreY = 890;
 
-  // 10개 실측 지표 노드 배치 (좌 5개, 우 5개 — 점화는 NODE_ORDER 무작위 순서!)
   const nodeCoords = [];
   for (let i = 0; i < 10; i++) {
     const isLeft = i < 5;
@@ -1206,18 +1098,16 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
     const x = isLeft ? 54 : (W - 54 - cardW);
     const y = 330 + row * 246;
     nodeCoords.push({
-      idx: i,
-      x, y, w: cardW, h: cardH,
+      idx: i, x, y, w: cardW, h: cardH,
       anchorX: isLeft ? (x + cardW) : x,
       anchorY: y + cardH / 2,
       metric: DATA.metrics10[i]
     });
   }
 
-  // 먼저 신경망 연결선 + 빛 패킷 그리기
   nodeCoords.forEach((nd) => {
-    const orderRank = NODE_ORDER.indexOf(nd.idx); // 0~9 무작위 점화 순위
-    const fireStart = orderRank * 0.14;           // 0.0s ~ 1.26s 사이 무작위 순차 점화
+    const orderRank = NODE_ORDER.indexOf(nd.idx);
+    const fireStart = orderRank * 0.14;
     const active = clamp((engT - fireStart) / 0.35, 0, 1);
 
     const ctrlX = (nd.anchorX + coreX) * 0.5;
@@ -1233,7 +1123,6 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
     ctx.quadraticCurveTo(ctrlX, ctrlY, coreX, coreY);
     ctx.stroke();
 
-    // 이동하는 빛 패킷 (활성화된 노드 → 중앙 3D 황소 코어)
     if (active > 0.05) {
       const pT = ((engT * 1.35 + orderRank * 0.19) % 1.0);
       const inv = 1 - pT;
@@ -1250,7 +1139,6 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
     ctx.restore();
   });
 
-  // 3D 회전 파티클 오라 (중앙 3D 황소 배경)
   for (let p = 0; p < 56; p++) {
     const ang = (p / 56) * Math.PI * 2 + engT * 1.4;
     const rad = 215 + Math.sin(p * 3.1 + engT * 2.5) * 34;
@@ -1265,7 +1153,6 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
     ctx.fill();
   }
 
-  // 중앙 3D 얼굴 단독 황소 + 콧김 (엔진 화면에서도 동일 적용!)
   window.BCSBull3D.drawBull3DFace(ctx, coreX, coreY, 178, t, {
     theme: DATA.mode === 'profit' ? 'profit' : 'bull',
     speaking: true,
@@ -1273,7 +1160,6 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
     showHalo: true
   });
 
-  // 10개 실측 데이터 카드 렌더링
   nodeCoords.forEach((nd) => {
     const orderRank = NODE_ORDER.indexOf(nd.idx);
     const fireStart = orderRank * 0.14;
@@ -1291,25 +1177,21 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
     ctx.lineWidth = active > 0.1 ? 2.6 : 1.4;
     ctx.stroke();
 
-    // 상태 LED
     ctx.fillStyle = active > 0.2 ? '#00ff9d' : '#35516d';
     ctx.beginPath();
     ctx.arc(nd.x + 26, nd.y + 36, 7, 0, Math.PI * 2);
     ctx.fill();
 
-    // 지표 키
     ctx.fillStyle = '#8cb6d9';
     ctx.font = '800 22px monospace';
     ctx.fillText(nd.metric.k, nd.x + 46, nd.y + 44);
 
-    // 실측 수치 값
     ctx.fillStyle = active > 0.2 ? '#ffffff' : '#55708a';
     ctx.font = '900 34px sans-serif';
     ctx.fillText(nd.metric.v, nd.x + 24, nd.y + 96);
     ctx.restore();
   });
 
-  // 하단 AI 컨센서스 프로그레스 바
   const barX = 76, barY = 1664, barW = W - 152, barH = 140;
   roundRect(ctx, barX, barY, barW, barH, 24);
   ctx.fillStyle = 'rgba(10, 24, 44, 0.90)';
@@ -1323,7 +1205,6 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
   ctx.font = '800 28px monospace';
   ctx.fillText(`AI QUANT CONSENSUS VERIFIED: ${scanPct}%`, barX + 34, barY + 56);
 
-  // 진행 막대
   roundRect(ctx, barX + 34, barY + 80, barW - 68, 28, 14);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
   ctx.fill();
@@ -1338,15 +1219,11 @@ function drawAIEngineOverlay(t, opacity, blurPx) {
   ctx.restore();
 }
 
-// =====================================================================
-// 0.0s ~ 1.0s 고임팩트 썸네일 오버레이
-// =====================================================================
 function drawThumbnail(t) {
   drawBackground(t);
   const isProfit = DATA.mode === 'profit';
   const accent = isProfit ? '#00ff9d' : '#00f5a0';
 
-  // 배경 대각선 하이라이트
   const grad = ctx.createRadialGradient(W / 2, 760, 60, W / 2, 760, 720);
   grad.addColorStop(0, 'rgba(0, 245, 160, 0.24)');
   grad.addColorStop(0.6, 'rgba(0, 229, 255, 0.08)');
@@ -1354,7 +1231,6 @@ function drawThumbnail(t) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // 상단 B.C.S 브랜드 필
   roundRect(ctx, W / 2 - 260, 110, 520, 76, 38);
   ctx.fillStyle = 'rgba(0, 245, 160, 0.16)';
   ctx.fill();
@@ -1367,7 +1243,6 @@ function drawThumbnail(t) {
   ctx.font = '900 34px sans-serif';
   ctx.fillText(`${DATA.brandShort}  ·  ${DATA.handle}`, W / 2, 160);
 
-  // 대형 중앙 3D 얼굴 황소 + 콧김
   window.BCSBull3D.drawBull3DFace(ctx, W / 2, 660, 290, t + 0.4, {
     theme: isProfit ? 'profit' : 'bull',
     speaking: false,
@@ -1375,7 +1250,6 @@ function drawThumbnail(t) {
     showHalo: true
   });
 
-  // 종목명 & PROFIT 배지
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 96px sans-serif';
   ctx.fillText(DATA.symbol, W / 2, 1170);
@@ -1394,7 +1268,6 @@ function drawThumbnail(t) {
   ctx.font = '900 84px sans-serif';
   ctx.fillText(DATA.roiText, W / 2, 1390);
 
-  // 하단 리텐션 티저 문구
   ctx.fillStyle = '#ffd166';
   ctx.font = '800 38px sans-serif';
   const hookLine = DATA.lang === 'en'
@@ -1408,26 +1281,18 @@ function drawThumbnail(t) {
   ctx.textAlign = 'left';
 }
 
-// =====================================================================
-// 메인 프레임 렌더 진입점 (Playwright에서 t초 단위로 정밀 호출)
-// =====================================================================
 window.renderFrame = function(t) {
   ctx.clearRect(0, 0, W, H);
-
   if (t < 1.0) {
-    // 0~1초: 썸네일
     drawThumbnail(t);
   } else if (t < 3.0) {
-    // 1~3초: AI 엔진 2초간 100% 선명 표시
     drawAIEngineOverlay(t, 1.0, 0.0);
   } else if (t < 4.0) {
-    // 3~4초: 엔진 화면 블러 페이드아웃되면서 차트 즉시 시작
     const fade = easeInOutQuad((t - 3.0) / 1.0);
     drawBackground(t);
     drawChartScene(t);
     drawAIEngineOverlay(t, 1.0 - fade, fade * 18.0);
   } else {
-    // 4초~: 메인 차트 + 확대 3D 황소+콧김 + 우측 축소 자막
     drawBackground(t);
     drawChartScene(t);
   }
@@ -1441,8 +1306,7 @@ window.renderFrame(0);
 
 
 # =============================================================================
-# 5. 시안 5 HTML/Canvas 렌더러 (B.C.S AI QUANT TRADING DESK — 8개 라이브 패널)
-#    상단 중앙 3D 얼굴 단독 황소 AI 코어 + 콧김 + 3D 파티클 + 10노드 + 레이더 등
+# 5. 시안 5 HTML/Canvas 렌더러 (B.C.S AI QUANT TRADING DESK)
 # =============================================================================
 DEMO5_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="ko">
@@ -1498,7 +1362,6 @@ function drawPanel(x, y, w, h, title, accent) {
 }
 
 window.renderFrame = function(t) {
-  // 배경
   const bg = ctx.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, '#040915');
   bg.addColorStop(0.5, '#071124');
@@ -1506,18 +1369,13 @@ window.renderFrame = function(t) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // 그리드
   ctx.strokeStyle = 'rgba(0, 229, 255, 0.04)';
   ctx.lineWidth = 1;
   for (let x = 0; x <= W; x += 54) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 54) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
-  // =========================================================================
-  // 상단 헤더 + 상단 중앙 3D 얼굴 단독 황소 AI 코어 + 콧김
-  // =========================================================================
   drawPanel(28, 28, W - 56, 210, '', 'rgba(0, 255, 157, 0.48)');
 
-  // 좌측 브랜드 & 누적 수익
   ctx.fillStyle = '#00e5ff';
   ctx.font = '800 22px monospace';
   ctx.fillText('B.C.S AI QUANT TRADING DESK', 52, 74);
@@ -1534,15 +1392,10 @@ window.renderFrame = function(t) {
   ctx.font = '700 18px monospace';
   ctx.fillText('WIN RATE 81.4%  |  10 AGENTS LIVE', 52, 210);
 
-  // 상단 중앙 3D 얼굴 황소 AI 코어 + 콧김
   window.BCSBull3D.drawBull3DFace(ctx, W / 2, 132, 86, t, {
-    theme: 'desk',
-    speaking: true,
-    steamBoost: 1.25,
-    showHalo: true
+    theme: 'desk', speaking: true, steamBoost: 1.25, showHalo: true
   });
 
-  // 우측 실시간 상태
   ctx.textAlign = 'right';
   const secs = Math.floor(t);
   ctx.fillStyle = '#00ff9d';
@@ -1560,13 +1413,9 @@ window.renderFrame = function(t) {
   ctx.fillText(DESK.rumbleUrl, W - 52, 208);
   ctx.textAlign = 'left';
 
-  // =========================================================================
-  // 패널 1 & 2: 3D 회전 파티클 신경망 토러스 + 10개 AI 에이전트 빛 패킷 전송
-  // =========================================================================
   drawPanel(28, 256, W - 56, 470, 'AI NEURAL MANIFOLD & 10 AGENT PACKET ROUTING', 'rgba(0, 229, 255, 0.36)');
   const mCx = W / 2, mCy = 500;
 
-  // 10개 에이전트 노드 배치 & 빛 패킷
   const agents = DESK.agents;
   agents.forEach((ag, idx) => {
     const isLeft = idx < 5;
@@ -1577,7 +1426,6 @@ window.renderFrame = function(t) {
     const ax = isLeft ? (bx + bw) : bx;
     const ay = by + bh / 2;
 
-    // 연결 곡선
     const activePulse = 0.5 + 0.5 * Math.sin(t * 3.2 + idx * 1.1);
     ctx.strokeStyle = `rgba(0, 245, 160, ${(0.18 + 0.42 * activePulse).toFixed(3)})`;
     ctx.lineWidth = 2.0;
@@ -1586,7 +1434,6 @@ window.renderFrame = function(t) {
     ctx.quadraticCurveTo((ax + mCx) / 2, ay, mCx, mCy);
     ctx.stroke();
 
-    // 이동 빛 패킷
     const pt = (t * 0.85 + idx * 0.13) % 1.0;
     const inv = 1 - pt;
     const px = inv * inv * ax + 2 * inv * pt * ((ax + mCx) / 2) + pt * pt * mCx;
@@ -1598,7 +1445,6 @@ window.renderFrame = function(t) {
     ctx.beginPath(); ctx.arc(px, py, 5.2, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 
-    // 노드 카드
     roundRect(ctx, bx, by, bw, bh, 12);
     ctx.fillStyle = 'rgba(12, 26, 48, 0.92)';
     ctx.fill();
@@ -1614,7 +1460,6 @@ window.renderFrame = function(t) {
     ctx.fillText(ag.val, bx + 14, by + 51);
   });
 
-  // 중앙 3D 회전 토러스 매듭 파티클 (클로드 퀀트 대시보드 스타일)
   const pts3d = [];
   for (let i = 0; i < 160; i++) {
     const u = (i / 160) * Math.PI * 2;
@@ -1624,7 +1469,6 @@ window.renderFrame = function(t) {
     const y0 = (R + r * Math.cos(v)) * Math.sin(u * 2 + t * 0.55);
     const z0 = r * Math.sin(v) + Math.sin(u * 3 - t) * 28;
 
-    // 3D 회전
     const ca = Math.cos(t * 0.7), sa = Math.sin(t * 0.7);
     const rx = x0 * ca - z0 * sa;
     const rz = x0 * sa + z0 * ca;
@@ -1644,9 +1488,6 @@ window.renderFrame = function(t) {
     ctx.fill();
   });
 
-  // =========================================================================
-  // 패널 3: 실시간 캔들차트 (중단 전체 폭)
-  // =========================================================================
   drawPanel(28, 744, W - 56, 326, 'LIVE FUTURES EXECUTION CHART  ·  HAEDAL/USDT 15M', 'rgba(0, 255, 157, 0.34)');
   const cX = 56, cY = 796, cW = W - 112, cH = 248;
   const candles = DESK.candles;
@@ -1669,9 +1510,6 @@ window.renderFrame = function(t) {
     ctx.fillRect(bx - stepX * 0.34, Math.min(yO, yC), stepX * 0.68, Math.max(3, Math.abs(yC - yO)));
   }
 
-  // =========================================================================
-  // 패널 4 (좌): 3D 와이어프레임 수익 지형  /  패널 4 (우): 수익률 히트맵
-  // =========================================================================
   drawPanel(28, 1088, 504, 314, '3D PROFIT TERRAIN', 'rgba(0, 229, 255, 0.32)');
   const rows = 9, cols = 13;
   for (let r = 0; r < rows; r++) {
@@ -1709,11 +1547,6 @@ window.renderFrame = function(t) {
     }
   }
 
-  // =========================================================================
-  // 패널 5 (좌): 실시간 스트리밍 AI 체결 로그
-  // 패널 6 (중): 회전 시그널 레이더 (시안 5번 전용 유지)
-  // 패널 7 (우): Top 3 스파크라인
-  // =========================================================================
   drawPanel(28, 1420, 412, 384, 'LIVE AI EXECUTION LOG', 'rgba(0, 255, 157, 0.34)');
   const logs = DESK.logs;
   const scrollIdx = Math.floor(t * 1.4);
@@ -1725,7 +1558,6 @@ window.renderFrame = function(t) {
     ctx.fillText(item, 46, ly);
   }
 
-  // 회전 시그널 레이더
   drawPanel(456, 1420, 286, 384, 'SIGNAL RADAR', 'rgba(0, 229, 255, 0.36)');
   const rCx = 599, rCy = 1628, rRad = 112;
   for (let ring = 1; ring <= 3; ring++) {
@@ -1747,7 +1579,6 @@ window.renderFrame = function(t) {
   ctx.moveTo(rCx, rCy);
   ctx.lineTo(rCx + Math.cos(sweep) * rRad, rCy + Math.sin(sweep) * rRad);
   ctx.stroke();
-  // 레이더 블립
   [[0.4, 0.65], [2.1, 0.45], [3.9, 0.78], [5.2, 0.55]].forEach(([ang, dist], idx) => {
     const bx = rCx + Math.cos(ang) * rRad * dist;
     const by = rCy + Math.sin(ang) * rRad * dist;
@@ -1756,7 +1587,6 @@ window.renderFrame = function(t) {
   });
   ctx.restore();
 
-  // Top 3 스파크라인
   drawPanel(758, 1420, 294, 384, 'TOP 3 LEADERS', 'rgba(0, 255, 157, 0.36)');
   const top3 = [
     { name: 'HAEDAL', pct: '+34.2%', phase: 0.2 },
@@ -1788,9 +1618,6 @@ window.renderFrame = function(t) {
     ctx.stroke();
   });
 
-  // =========================================================================
-  // 패널 8: 하단 실시간 전광판 티커
-  // =========================================================================
   roundRect(ctx, 28, 1824, W - 56, 68, 18);
   ctx.fillStyle = 'rgba(7, 19, 36, 0.96)';
   ctx.fill();
@@ -1827,14 +1654,13 @@ async def synthesize_tts_segment(text: str, out_mp3: Path, lang: str = "ko") -> 
     try:
         import edge_tts  # type: ignore
         communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-        await communicate.save(str(out_mp3))
+        await asyncio.wait_for(communicate.save(str(out_mp3)), timeout=25.0)
         dur = probe_media_duration(out_mp3)
         if dur > 0.2:
             return dur
     except Exception as e:
         print(f"[WARN] edge-tts 실패(무음 폴백): {e}")
 
-    # 폴백: 한국어/영어 읽기 속도 기반 길이 산정
     est = max(2.4, min(9.5, len(text) * (0.11 if lang == "ko" else 0.065)))
     return est
 
@@ -1847,7 +1673,7 @@ def probe_media_duration(media_path: Path) -> float:
             "-of", "default=noprint_wrappers=1:nokey=1",
             str(media_path),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        res = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=15)
         return float(res.stdout.strip())
     except Exception:
         return 0.0
@@ -1856,23 +1682,20 @@ def probe_media_duration(media_path: Path) -> float:
 def generate_sfx_wav(out_wav: Path, duration: float, is_demo5: bool = False) -> None:
     """Sci-Fi AI 부팅 사운드(1~3s), 블러 전환 우쉬(3s), 은은한 테크 펄스 생성."""
     sr = 44100
-    n_samples = int(duration * sr)
+    n_samples = max(1, int(duration * sr))
     t = np.linspace(0, duration, n_samples, endpoint=False)
     sig = np.zeros(n_samples, dtype=np.float64)
 
-    # 은은한 베이스 앰비언트 테크 펄스
     pulse_env = 0.5 + 0.5 * np.sin(2 * np.pi * 2.0 * t)
     sig += 0.032 * np.sin(2 * np.pi * 62.0 * t) * (0.65 + 0.35 * pulse_env)
     sig += 0.015 * np.sin(2 * np.pi * 124.0 * t + 0.4) * pulse_env
 
     if not is_demo5:
-        # 1.0s ~ 3.0s AI 엔진 신경망 부팅 스윕 & 노드 점화 비프
         mask_eng = (t >= 1.0) & (t <= 3.0)
         te = t[mask_eng] - 1.0
         sweep_freq = 220.0 + 480.0 * (te / 2.0) ** 1.4
         sig[mask_eng] += 0.08 * np.sin(2 * np.pi * sweep_freq * te) * np.sin(np.pi * te / 2.0)
 
-        # 무작위 10개 노드 점화 틱음
         for rank in range(10):
             ts = 1.0 + rank * 0.14
             m = (t >= ts) & (t < ts + 0.09)
@@ -1880,7 +1703,6 @@ def generate_sfx_wav(out_wav: Path, duration: float, is_demo5: bool = False) -> 
             f0 = 780.0 + (rank % 5) * 140.0
             sig[m] += 0.09 * np.sin(2 * np.pi * f0 * tm) * np.exp(-tm * 34.0)
 
-        # 3.0s ~ 3.75s 블러 전환 우쉬(Whoosh)
         mask_w = (t >= 3.0) & (t <= 3.75)
         tw = t[mask_w] - 3.0
         rng = np.random.default_rng(77)
@@ -1888,7 +1710,6 @@ def generate_sfx_wav(out_wav: Path, duration: float, is_demo5: bool = False) -> 
         whoosh_env = np.sin(np.pi * tw / 0.75) ** 1.6
         sig[mask_w] += 0.09 * noise * whoosh_env
     else:
-        # 시안 5번 하이테크 레이더 핑 사운드(2.2초 간격)
         ping_t = 0.6
         while ping_t < duration - 0.5:
             m = (t >= ping_t) & (t < ping_t + 0.25)
@@ -1912,10 +1733,12 @@ def mix_audio_tracks(
     total_duration: float,
     out_m4a: Path,
 ) -> None:
-    """SFX + 각 타임스탬프별 TTS 오디오를 FFmpeg로 단일 AAC 트랙으로 합성."""
+    """SFX + 각 타임스탬프별 TTS 오디오를 FFmpeg로 단일 AAC 트랙으로 합성 (타임아웃 방어)"""
     cmd = ["ffmpeg", "-y", "-i", str(sfx_wav)]
     valid_tracks: List[Tuple[Path, float]] = [
-        (p, st) for p, st in tts_tracks if p.exists() and p.stat().st_size > 200
+        (p, st)
+        for p, st in tts_tracks
+        if p.exists() and p.stat().st_size > 200 and 0.0 <= st < max(total_duration - 0.1, 0.1)
     ]
 
     for p, _ in valid_tracks:
@@ -1927,7 +1750,7 @@ def mix_audio_tracks(
             "-c:a", "aac", "-b:a", "160k",
             str(out_m4a),
         ])
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
         return
 
     filter_parts = ["[0:a]volume=0.85[sfx]"]
@@ -1949,7 +1772,7 @@ def mix_audio_tracks(
         "-c:a", "aac", "-b:a", "192k",
         str(out_m4a),
     ])
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
 
 
 # =============================================================================
@@ -1978,18 +1801,18 @@ async def render_html_to_mp4(
                     "--disable-dev-shm-usage",
                 ],
             )
-            page = await browser.new_page(viewport={"width": VIDEO_W, "height": VIDEO_H})
-            await page.goto(html_file.as_uri(), wait_until="load")
+            try:
+                page = await browser.new_page(viewport={"width": VIDEO_W, "height": VIDEO_H})
+                await page.goto(html_file.as_uri(), wait_until="load", timeout=25000)
 
-            for frame_idx in range(total_frames):
-                t_sec = frame_idx / float(RENDER_FPS)
-                await page.evaluate(f"window.renderFrame({t_sec:.4f})")
-                frame_png = tmp_path / f"frame_{frame_idx:05d}.png"
-                await page.screenshot(path=str(frame_png), type="png")
+                for frame_idx in range(total_frames):
+                    t_sec = frame_idx / float(RENDER_FPS)
+                    await page.evaluate(f"window.renderFrame({t_sec:.4f})")
+                    frame_png = tmp_path / f"frame_{frame_idx:05d}.png"
+                    await page.screenshot(path=str(frame_png), type="png")
+            finally:
+                await browser.close()
 
-            await browser.close()
-
-        # 15fps → 30fps 부드러운 Full HD H.264 인코딩
         ffmpeg_cmd = [
             "ffmpeg", "-y",
             "-framerate", str(RENDER_FPS),
@@ -2005,7 +1828,7 @@ async def render_html_to_mp4(
             "-shortest",
             str(out_mp4),
         ]
-        subprocess.run(ffmpeg_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(ffmpeg_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=240)
 
 
 # =============================================================================
@@ -2020,7 +1843,6 @@ async def build_demo4_video(mode: str, lang: str = "ko") -> Path:
         wdir = Path(work_dir)
         tts_tracks: List[Tuple[Path, float]] = []
 
-        # 0~1s 썸네일 / 1~3s AI 엔진 2초 / 3~4s 블러 전환 → 음성은 3.4s부터 매끄럽게 시작
         cursor = 3.4
         for idx, seg in enumerate(payload["segments"]):
             mp3_path = wdir / f"tts_{idx}.mp3"
@@ -2115,7 +1937,7 @@ async def build_demo5_video(lang: str = "ko") -> Path:
 
 
 # =============================================================================
-# 9. 텔레그램 전송 (TELEGRAM_TOKEN / TELEGRAM_BOT_TOKEN 등 자동 인식 + 상세 에러 로그)
+# 9. 텔레그램 전송 (HTTP 429 retry_after 대기 + 3회 재시도)
 # =============================================================================
 def send_video_to_telegram(video_path: Path, caption: str) -> None:
     token = (
@@ -2167,29 +1989,48 @@ def send_video_to_telegram(video_path: Path, caption: str) -> None:
     )
     body.extend(video_path.read_bytes())
     body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+    payload_bytes = bytes(body)
 
-    req = urllib.request.Request(
-        url,
-        data=bytes(body),
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            print(f"[OK] Telegram 전송 완료 ({resp.status}): {video_path.name}")
-    except Exception as e:
-        detail = ""
-        if hasattr(e, "read"):
+    last_err = None
+    for attempt in range(1, 4):
+        req = urllib.request.Request(
+            url,
+            data=payload_bytes,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                print(f"[OK] Telegram 전송 완료 ({resp.status}): {video_path.name}")
+                return
+        except urllib.error.HTTPError as e:
+            detail = ""
             try:
                 detail = e.read().decode("utf-8", errors="ignore")
             except Exception:
                 pass
-        print(f"[ERR] Telegram 전송 실패 ({video_path.name}): {e} | {detail}")
-        raise
+            last_err = e
+            if e.code == 429:
+                wait_s = 4
+                try:
+                    j = json.loads(detail)
+                    wait_s = max(1, int((j.get("parameters") or {}).get("retry_after", 4)))
+                except Exception:
+                    pass
+                print(f"[WARN] Telegram 429 제한 ({attempt}/3) — {wait_s}초 대기 후 재시도")
+                time.sleep(wait_s + 0.5)
+                continue
+            print(f"[ERR] Telegram HTTP {e.code} ({attempt}/3) ({video_path.name}): {detail[:180]}")
+        except Exception as e:
+            last_err = e
+            print(f"[ERR] Telegram 전송 예외 ({attempt}/3) ({video_path.name}): {e}")
+        time.sleep(1.5 * attempt)
+
+    raise RuntimeError(f"Telegram 전송 3회 실패 ({video_path.name}): {last_err}")
 
 
 # =============================================================================
-# 10. 실행 엔트리포인트 (WHICH_DEMOS: '4', '5', '4,5', 'all', '4-1', '4-2')
+# 10. 실행 엔트리포인트
 # =============================================================================
 def parse_requested_demos() -> List[str]:
     raw = (sys.argv[1] if len(sys.argv) > 1 else os.getenv("WHICH_DEMOS", "4,5")).strip().lower()
@@ -2208,7 +2049,6 @@ def parse_requested_demos() -> List[str]:
         elif tk in ("5", "desk"):
             selected.append("5")
 
-    # 중복 제거 및 순서 보존
     dedup: List[str] = []
     for item in selected:
         if item not in dedup:
@@ -2255,3 +2095,4 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
+# === END OF FILE ===
