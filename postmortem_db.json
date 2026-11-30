@@ -1,6 +1,36 @@
 {
   "records": [
     {
+      "id": "OPGUSDT_1795824655",
+      "engine_ver": "v3",
+      "symbol": "OPGUSDT",
+      "track_type": "TRACK_A",
+      "score": 93,
+      "entry_price": 0.1777,
+      "stop_price": 0.167038,
+      "sl_trigger_price": 0.1664,
+      "sl_pct": 6,
+      "actual_sl_pct": -6.51,
+      "created_at": 1795824655,
+      "sl_at": 1795998913,
+      "hold_minutes": 2904,
+      "max_high_price": 0.1878,
+      "max_favorable_pct": 5.68,
+      "vol_mult": 2.75,
+      "rsi6_15m": 65.5,
+      "oi_m": 1.5,
+      "oi_ratio": 39.1,
+      "funding_pct": 0.005,
+      "change_24h": 2.68,
+      "btc_1h_pct": 0.08,
+      "kst_block": "09-12",
+      "cause": "+5.7% 반등 후 차익 매물 출회",
+      "autopsy_done": false,
+      "autopsy_type": "",
+      "autopsy_post_high_pct": 0.0,
+      "autopsy_post_low_pct": 0.0
+    },
+    {
       "id": "ACEUSDT_1795936182",
       "engine_ver": "v3",
       "symbol": "ACEUSDT",
@@ -1485,6 +1515,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1795986470,
+  "updated_at": 1795998933,
   "engine_ver": "v3"
 }
