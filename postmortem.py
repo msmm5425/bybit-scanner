@@ -1,13 +1,22 @@
-import os, json, time, threading
+import os
+import json
+import time
+import threading
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import config as cfg
-from config import KST, POSTMORTEM_DB_FILE, to_float as _to_float
+from config import (
+    KST,
+    POSTMORTEM_DB_FILE,
+    ROUNDTRIP_FEE_SLIPPAGE_PCT,
+    to_float as _to_float,
+)
 
 RETENTION_SEC = 14 * 86400
 ENGINE_VER = "v3"
 MAX_PENALTY_CAP = 8
+FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
 LOWVOL_EXEMPT_TRACKS = {"TRACK_D", "TRACK_C", "TRACK_F", "TRACK_G"}
 
 _DB_LOCK = threading.RLock()
@@ -16,6 +25,7 @@ _TOXIC_MEM_CACHE = {"updated_at": -1, "ts": 0.0, "data": {}}
 
 
 def get_kst_block(ts=None):
+    """KST 기준 3시간 단위 세션 블록 문자열 반환 (예: '09-12')"""
     dt = datetime.fromtimestamp(int(ts), tz=KST) if ts else datetime.now(KST)
     start_h = (dt.hour // 3) * 3
     return f"{start_h:02d}-{start_h + 3:02d}"
@@ -26,6 +36,29 @@ def invalidate_cache():
     with _DB_LOCK:
         _DB_MEM_CACHE.update({"mtime": -1.0, "ts": 0.0, "data": None})
         _TOXIC_MEM_CACHE.update({"updated_at": -1, "ts": 0.0, "data": {}})
+
+
+def _calc_actual_sl_pct(rec):
+    """실정산 손실률(actual_sl_pct) 누락 시 진입가·이탈가 + 왕복비용(0.15%) 기준으로 정확 산출"""
+    saved = _to_float(rec.get("actual_sl_pct"), 0.0)
+    if saved < 0.0:
+        return round(saved, 2)
+    entry_p = _to_float(rec.get("entry_price"), 0.0)
+    trig_p = _to_float(rec.get("sl_trigger_price") or rec.get("stop_price"), 0.0)
+    if entry_p > 0.0 and trig_p > 0.0:
+        return round(((trig_p - entry_p) / entry_p * 100.0) - FEE_SLIPPAGE_PCT, 2)
+    tk = str(rec.get("track_type", "TRACK_A")).upper()
+    sl_pct = _to_float(rec.get("sl_pct"), 20.0 if tk == "TRACK_D" else 6.0)
+    return round(-abs(sl_pct) - FEE_SLIPPAGE_PCT, 2)
+
+
+def _normalize_sl_record(rec):
+    """손절 레코드 핵심 수치 정규화 (누락 actual_sl_pct 보충 · 부동소수점 노이즈 정리)"""
+    out = dict(rec)
+    out["actual_sl_pct"] = _calc_actual_sl_pct(out)
+    if "funding_pct" in out:
+        out["funding_pct"] = round(_to_float(out.get("funding_pct"), 0.0), 6)
+    return out
 
 
 def _load_db_unlocked(use_cache=True):
@@ -71,7 +104,7 @@ def _save_db_unlocked(data):
 
 
 def merge_postmortem_dbs(local_db, remote_db):
-    """원격과 로컬 postmortem_db.json ID 기준 합집합 병합 (내용 무변경 시 updated_at 유지로 중복 커밋 차단)"""
+    """원격과 로컬 postmortem_db.json ID 기준 단방향 안전 합집합 병합 (부검 완료·실정산 유실 차단)"""
     now_ts = int(time.time())
     l_db = local_db if isinstance(local_db, dict) else {}
     r_db = remote_db if isinstance(remote_db, dict) else {}
@@ -84,18 +117,26 @@ def merge_postmortem_dbs(local_db, remote_db):
             sl_at = int(_to_float(r.get("sl_at"), 0))
             if sl_at > 0 and (now_ts - sl_at) > RETENTION_SEC:
                 continue
-            rid = str(r.get("id") or f"{r.get('symbol')}_{r.get('created_at')}")
+            r_norm = _normalize_sl_record(r)
+            rid = str(r_norm.get("id") or f"{r_norm.get('symbol')}_{r_norm.get('created_at')}")
             prev = rec_map.get(rid)
             if not prev:
-                rec_map[rid] = dict(r)
+                rec_map[rid] = r_norm
             else:
                 merged_r = dict(prev)
-                merged_r.update(r)
-                if prev.get("autopsy_done") and not r.get("autopsy_done"):
+                for k, v in r_norm.items():
+                    if v not in (None, "", [], {}) or k not in merged_r:
+                        merged_r[k] = v
+                merged_r["max_high_price"] = max(_to_float(prev.get("max_high_price")), _to_float(r_norm.get("max_high_price")))
+                merged_r["max_favorable_pct"] = max(_to_float(prev.get("max_favorable_pct")), _to_float(r_norm.get("max_favorable_pct")))
+                if _to_float(prev.get("oi_ratio"), 0.0) > 0 and _to_float(merged_r.get("oi_ratio"), 0.0) <= 0:
+                    merged_r["oi_ratio"] = _to_float(prev.get("oi_ratio"))
+                if prev.get("autopsy_done") and not r_norm.get("autopsy_done"):
                     merged_r["autopsy_done"] = True
                     merged_r["autopsy_type"] = prev.get("autopsy_type", "")
                     merged_r["autopsy_post_high_pct"] = prev.get("autopsy_post_high_pct", 0.0)
                     merged_r["autopsy_post_low_pct"] = prev.get("autopsy_post_low_pct", 0.0)
+                merged_r["actual_sl_pct"] = _calc_actual_sl_pct(merged_r)
                 rec_map[rid] = merged_r
 
     win_map = {}
@@ -107,9 +148,12 @@ def merge_postmortem_dbs(local_db, remote_db):
             if win_at > 0 and (now_ts - win_at) > RETENTION_SEC:
                 continue
             wid = str(w.get("id") or f"{w.get('symbol')}_{w.get('created_at')}")
+            w_clean = dict(w)
+            if "funding_pct" in w_clean:
+                w_clean["funding_pct"] = round(_to_float(w_clean.get("funding_pct"), 0.0), 6)
             prev_w = win_map.get(wid)
-            if not prev_w or _to_float(w.get("max_favorable_pct")) >= _to_float(prev_w.get("max_favorable_pct")):
-                win_map[wid] = dict(w)
+            if not prev_w or _to_float(w_clean.get("max_favorable_pct")) >= _to_float(prev_w.get("max_favorable_pct")):
+                win_map[wid] = w_clean
 
     recs_sorted = sorted(rec_map.values(), key=lambda x: int(_to_float(x.get("sl_at"), 0)), reverse=True)[:250]
     wins_sorted = sorted(win_map.values(), key=lambda x: int(_to_float(x.get("win_at"), 0)), reverse=True)[:250]
@@ -129,6 +173,7 @@ def merge_postmortem_dbs(local_db, remote_db):
 
 
 def classify_sl_cause(sl_item):
+    """손절 시점 지표·MFE·보유시간 기반 손절 원인 분류 (대폭 반등 후 반납 건과 즉시 과열 추격 분리)"""
     rsi_v = _to_float(sl_item.get("rsi6_15m"), 50.0)
     vol_m = _to_float(sl_item.get("vol_mult"), 1.0)
     max_f = _to_float(sl_item.get("max_favorable_pct"), 0.0)
@@ -141,7 +186,7 @@ def classify_sl_cause(sl_item):
         return "펀딩비 과열 롱 쏠림 함정"
     if chg_24 >= 25.0 and max_f < 3.0:
         return "기상승 고점 추격 진입"
-    if rsi_v >= 72.0:
+    if rsi_v >= 72.0 and max_f < 8.0:
         return "단기 고점 RSI 과열 추격"
     if btc_1h <= -1.0 and hold_m <= 60:
         return "BTC 역풍 구간 진입"
@@ -166,7 +211,7 @@ def record_sl_postmortem(sl_payload):
         return False
 
     rec_id = f"{sym}_{c_at}"
-    record = {
+    record = _normalize_sl_record({
         "id": rec_id,
         "engine_ver": ENGINE_VER,
         "symbol": sym,
@@ -176,7 +221,7 @@ def record_sl_postmortem(sl_payload):
         "stop_price": _to_float(sl_payload.get("stop_price")),
         "sl_trigger_price": _to_float(sl_payload.get("sl_trigger_price")),
         "sl_pct": int(round(_to_float(sl_payload.get("sl_pct"), 6))),
-        "actual_sl_pct": round(_to_float(sl_payload.get("actual_sl_pct"), -_to_float(sl_payload.get("sl_pct"), 6)), 2),
+        "actual_sl_pct": _to_float(sl_payload.get("actual_sl_pct"), 0.0),
         "created_at": c_at,
         "sl_at": sl_at,
         "hold_minutes": int(_to_float(sl_payload.get("hold_minutes"), 0)),
@@ -186,7 +231,7 @@ def record_sl_postmortem(sl_payload):
         "rsi6_15m": _to_float(sl_payload.get("rsi6_15m"), 50.0),
         "oi_m": _to_float(sl_payload.get("oi_m"), 0.0),
         "oi_ratio": _to_float(sl_payload.get("oi_ratio"), 0.0),
-        "funding_pct": _to_float(sl_payload.get("funding_pct"), 0.0),
+        "funding_pct": round(_to_float(sl_payload.get("funding_pct"), 0.0), 6),
         "change_24h": _to_float(sl_payload.get("change_24h"), 0.0),
         "btc_1h_pct": _to_float(sl_payload.get("btc_1h_pct"), 0.0),
         "kst_block": str(sl_payload.get("kst_block") or get_kst_block(c_at)),
@@ -195,7 +240,7 @@ def record_sl_postmortem(sl_payload):
         "autopsy_type": "",
         "autopsy_post_high_pct": 0.0,
         "autopsy_post_low_pct": 0.0,
-    }
+    })
 
     with _DB_LOCK:
         db = dict(_load_db_unlocked(use_cache=False))
@@ -237,7 +282,7 @@ def record_win_postmortem(win_payload):
         "vol_mult": _to_float(win_payload.get("vol_mult"), 1.0),
         "rsi6_15m": _to_float(win_payload.get("rsi6_15m"), 50.0),
         "oi_ratio": _to_float(win_payload.get("oi_ratio"), 0.0),
-        "funding_pct": _to_float(win_payload.get("funding_pct"), 0.0),
+        "funding_pct": round(_to_float(win_payload.get("funding_pct"), 0.0), 6),
         "change_24h": _to_float(win_payload.get("change_24h"), 0.0),
         "btc_1h_pct": _to_float(win_payload.get("btc_1h_pct"), 0.0),
         "kst_block": str(win_payload.get("kst_block") or get_kst_block(c_at)),
@@ -259,8 +304,13 @@ def record_win_postmortem(win_payload):
     return True
 
 
-def run_post_sl_autopsy(fetch_klines_fn, max_checks=4):
-    """손절 사후 부검 (25시간 커버 · EARLY_ENTRY +6%/+12%, TOXIC_BREAKOUT -5%)"""
+def run_post_sl_autopsy(fetch_klines_fn, max_checks=6):
+    """
+    [손절 사후 부검 v3.1]
+    - 15m 봉 시작 타임스탬프 정렬 보정(sl_at 포함 봉 ~ +24h 창 고정) + 가격 이상치 필터
+    - 24h~72h 백로그 미부검 건은 1H 캔들로 자동 소급 완료하여 영구 pending 고아 레코드 방지
+    - 6시간 성급한 NEUTRAL_CHOP 종결 제거 → 18시간 관찰 + 12h 완만 지속 하락(-3.0% 이하 & 반등 <+2.5%) 구조붕괴 탐지
+    """
     if not callable(fetch_klines_fn):
         return 0
 
@@ -271,7 +321,7 @@ def run_post_sl_autopsy(fetch_klines_fn, max_checks=4):
             dict(r) for r in db.get("records", [])
             if isinstance(r, dict)
             and not r.get("autopsy_done")
-            and 7200 <= (now_ts - int(_to_float(r.get("sl_at"), 0))) <= 86400
+            and 7200 <= (now_ts - int(_to_float(r.get("sl_at"), 0))) <= (3 * 86400)
         ][:max_checks]
 
     if not candidates:
@@ -283,34 +333,65 @@ def run_post_sl_autopsy(fetch_klines_fn, max_checks=4):
         sl_at = int(_to_float(rec.get("sl_at"), 0))
         entry_p = _to_float(rec.get("entry_price"), 0.0)
         sl_trig = _to_float(rec.get("sl_trigger_price") or rec.get("stop_price"), entry_p * 0.94)
+        is_long = str(rec.get("track_type", "")).upper() == "TRACK_D" or _to_float(rec.get("sl_pct"), 6) >= 15.0
         if not sym or entry_p <= 0 or sl_trig <= 0 or sl_at <= 0:
             continue
 
+        elapsed_after_sl = now_ts - sl_at
         try:
-            df_15m = fetch_klines_fn(sym, interval="15", limit=100)
-            if df_15m is None or df_15m.empty or "timestamp" not in df_15m.columns:
-                continue
-            post_df = df_15m[df_15m["timestamp"] >= (sl_at * 1000)]
-            if len(post_df) < 4:
+            # 24시간 초과 백로그는 1H 캔들(96봉=4일)로 소급, 24시간 이내는 15m 캔들(104봉=26h)로 정밀 부검
+            if elapsed_after_sl > 86400:
+                df_k = fetch_klines_fn(sym, interval="60", limit=96)
+                pad_ms = 3600 * 1000
+                min_bars = 4
+            else:
+                df_k = fetch_klines_fn(sym, interval="15", limit=104)
+                pad_ms = 900 * 1000
+                min_bars = 4
+
+            if df_k is None or df_k.empty or "timestamp" not in df_k.columns:
                 continue
 
-            post_high = _to_float(post_df["high"].max(), sl_trig)
-            post_low = _to_float(post_df["low"].min(), sl_trig)
+            sl_ms = sl_at * 1000
+            win_end_ms = (sl_at + 86400) * 1000
+            post_df = df_k[
+                (df_k["timestamp"].astype("int64") >= (sl_ms - pad_ms))
+                & (df_k["timestamp"].astype("int64") <= win_end_ms)
+            ]
+            if len(post_df) < min_bars:
+                continue
+
+            # 가격 단위 불일치 이상치 제거
+            ratio_c = post_df["close"].astype(float) / entry_p
+            post_df = post_df[(ratio_c >= 0.20) & (ratio_c <= 15.0)]
+            if len(post_df) < min_bars:
+                continue
+
+            # SL 직후 봉만 별도 추출하되, 최초 봉이 비어있지 않도록 sl_ms 이상 우선 사용
+            strict_post = post_df[post_df["timestamp"].astype("int64") >= sl_ms]
+            eval_df = strict_post if len(strict_post) >= min_bars else post_df
+
+            post_high = max(_to_float(eval_df["high"].max(), sl_trig), sl_trig)
+            post_low = min(_to_float(eval_df["low"].min(), sl_trig), sl_trig)
             rebound_from_entry = round(((post_high - entry_p) / entry_p) * 100.0, 1)
             rebound_from_sl = round(((post_high - sl_trig) / sl_trig) * 100.0, 1)
             drop_from_sl = round(((post_low - sl_trig) / sl_trig) * 100.0, 1)
 
-            elapsed_after_sl = now_ts - sl_at
+            early_sl_req = 15.0 if is_long else 10.0
+            early_entry_req = 4.0
             autopsy_type = ""
             done = False
 
-            if rebound_from_entry >= 6.0 or rebound_from_sl >= 12.0:
+            if rebound_from_entry >= early_entry_req or rebound_from_sl >= early_sl_req:
                 autopsy_type = "EARLY_ENTRY"
                 done = True
             elif drop_from_sl <= -5.0:
                 autopsy_type = "TOXIC_BREAKOUT"
                 done = True
-            elif elapsed_after_sl >= 21600:
+            elif elapsed_after_sl >= 43200 and drop_from_sl <= -3.0 and rebound_from_sl < 2.5:
+                autopsy_type = "TOXIC_BREAKOUT"
+                done = True
+            elif elapsed_after_sl >= 64800:
                 autopsy_type = "NEUTRAL_CHOP"
                 done = True
 
@@ -470,7 +551,6 @@ def get_setup_penalty(symbol, track_type, rsi6_15m, vol_mult, extra_meta=None):
     ]
 
     if len(recent_tk_sls) >= 3:
-        # [2차 보완] 동일 조건 승리 표본과 대칭 비교(손절 > 승리 × 2) 시에만 감점 적용
         overheat_cnt = sum(1 for r in recent_tk_sls if _to_float(r.get("rsi6_15m"), 50.0) >= 70.0)
         overheat_win_cnt = sum(1 for w in recent_tk_wins if _to_float(w.get("rsi6_15m"), 50.0) >= 70.0)
         if rsi_v >= 70.0 and overheat_cnt >= 3 and overheat_cnt > (overheat_win_cnt * 2):
@@ -520,7 +600,7 @@ def build_daily_postmortem_summary(sls_recent=None):
     wins = db.get("wins", [])
 
     v3_items = [
-        r for r in recs
+        _normalize_sl_record(r) for r in recs
         if isinstance(r, dict)
         and r.get("engine_ver") == ENGINE_VER
         and (now_ts - int(_to_float(r.get("sl_at"), 0))) <= 604800
@@ -562,7 +642,7 @@ def build_daily_postmortem_summary(sls_recent=None):
         lines.append("  ↳ 🛡️ 작동 중인 독성 패턴 감점: v3 표본 축적 중 / 임계치 초과 패턴 없음")
 
     lines.append(
-        f"  ↳ 🔬 손절 사후 부검(25h): 스탑헌팅 헛털림 {early_cnt}건 | 구조 붕괴 {toxic_bo_cnt}건 | 횡보 {chop_cnt}건 (대기 {pending_cnt}건)"
+        f"  ↳ 🔬 손절 사후 부검(24h): 스탑헌팅 헛털림 {early_cnt}건 | 구조 붕괴 {toxic_bo_cnt}건 | 횡보 {chop_cnt}건 (대기 {pending_cnt}건)"
     )
 
     for s in v3_items[:3]:
@@ -570,7 +650,7 @@ def build_daily_postmortem_summary(sls_recent=None):
         tk = str(s.get("track_type", "TRACK_A"))
         hold_m = int(_to_float(s.get("hold_minutes"), 0))
         max_f = _to_float(s.get("max_favorable_pct"), 0.0)
-        act_sl = _to_float(s.get("actual_sl_pct"), -_to_float(s.get("sl_pct"), 20 if tk == "TRACK_D" else 6))
+        act_sl = _calc_actual_sl_pct(s)
         cause = str(s.get("cause") or classify_sl_cause(s))
         at = s.get("autopsy_type", "")
         at_tag = " [부검:헛털림]" if at == "EARLY_ENTRY" else (" [부검:구조붕괴]" if at == "TOXIC_BREAKOUT" else "")
