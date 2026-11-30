@@ -213,7 +213,7 @@ cs.setMarkers([{{time:cData[cData.length-1].time,position:'belowBar',color:'#00e
 chart.addLineSeries({{color:'#00e5ff',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:pf}}).setData({json.dumps(ma5_js)});
 chart.addLineSeries({{color:'#ffd166',lineWidth:1.8,priceLineVisible:false,lastValueVisible:false,priceFormat:pf}}).setData({json.dumps(ma9_js)});
 chart.addLineSeries({{color:'#2962ff',lineWidth:2.2,priceLineVisible:false,lastValueVisible:false,priceFormat:pf}}).setData({json.dumps(ma20_js)});
-[{{p:{_fwd(tp3_p)},c:'#10b981',t:''}},{{p:{_fwd(tp2_p)},c:'#06d6a0',t:''}},{{p:{_fwd(tp1_p)},c:'#4cc9f0',t:''}},{{p:{_fwd(sl_p)},c:'#ef476f',t:'전략무효화'}}].forEach(x=>cs.createPriceLine({{price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}}));
+[{{p:{_fwd(tp3_p)},c:'#ffd166',t:''}},{{p:{_fwd(tp2_p)},c:'#06d6a0',t:''}},{{p:{_fwd(tp1_p)},c:'#4cc9f0',t:''}},{{p:{_fwd(sl_p)},c:'#ef476f',t:'전략무효화'}}].forEach(x=>cs.createPriceLine({{price:x.p,color:x.c,lineWidth:2,lineStyle:2,axisLabelVisible:true,title:x.t}}));
 chart.addLineSeries({{color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,priceFormat:pf}}).setData([{{time:cData[0].time,value:{y_bot_bound}}},{{time:cData[cData.length-1].time,value:{y_top_bound}}}]);
 chart.timeScale().fitContent();
 requestAnimationFrame(()=>{{window.__CHART_DONE=true;}});
