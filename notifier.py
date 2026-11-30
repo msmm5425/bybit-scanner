@@ -35,6 +35,10 @@ from video_assets_3d import (
     EN_TTS_RATE,
     CHART_CSS_W,
     CHART_CSS_H,
+    TOPBAR_H,
+    CHART_BOX_H,
+    BOTTOM_PANEL_H,
+    FOOTER_H,
     VIDEO_W,
     VIDEO_H,
     IN_FPS,
@@ -1038,15 +1042,14 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
 
 
 # =============================================================================
-# 4. 실전 <포착알림차트영상> 엔진 (3D 황소+콧김 · AI 엔진 2초 · 15fps 풀HD)
+# 4. 실전 <포착알림차트영상> 엔진 (상단 84px · 차트 820px · 대형 황소 274x292 / 우측 자막 344px)
 # =============================================================================
 def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     """
-    [B.C.S 실전 포착 알림 차트 영상 엔진 v14]
-    - 0~1s: ENTRY → TP1/2/3 완성 썸네일 보존
-    - 1~3s: AI 신경망 엔진(2초 · 3D 얼굴 황소+콧김 · 포착 실측 수치 10종 무작위 점화)
-    - 3~4s: 엔진 블러 페이드아웃되며 캔들 차트 즉시 전개 (레이더 제외)
-    - 자막: 오프닝 → '영상 끝에 진입 근거가 나오니 꼭 확인하세요' → TP목표 → 팔로우 → 진입근거(마지막)
+    [B.C.S 실전 포착 알림 차트 영상 엔진 v15]
+    - 상단(84px) 슬림화 + 하단(344px) 확대 + 황소 위 브리핑 배지 삭제 + 자막 우측 이동 & 대형 황소(274x292px)
+    - 0~1s 완성 썸네일 → 1~3s AI 신경망 엔진(2초) → 3~4s 블러 페이드 & 차트 즉시 전개
+    - 확정 스노우화이트 3D 황소봇(코뚜레 ON) 8종 표정 구간별 자동 연동
     """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
@@ -1159,7 +1162,6 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     decimals = 6 if price < 0.01 else (5 if price < 1 else (4 if price < 10 else (3 if price < 1000 else 2)))
     ai_nodes = build_coin_real_agent_nodes(res, is_profit=False, tp3_pct=p3, sl_pct=sl_pct)
 
-    ui_badge = f"🎙️ {BRAND_NAME} SIGNAL BRIEFING · EN" if is_en else f"🎙️ {BRAND_NAME} 포착 브리핑 · KR / JP"
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
     ui_init_step = "1 / 6" if is_en else "1 / 5"
     ui_phases = {
@@ -1237,53 +1239,54 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
 *{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
 body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Segoe UI',-apple-system,Roboto,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}
 .tv-wrap{width:960px;height:1280px;background:#0b101d;display:flex;flex-direction:column}
-.tv-topbar{height:112px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}
+/* 상단 종목명 헤더 슬림화 (84px) */
+.tv-topbar{height:__TOP_H__px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 18px}
 .tb-row{display:flex;align-items:center;justify-content:space-between}
-.tv-left,.tv-right{display:flex;align-items:center;gap:10px}
-.tv-symbol{font-size:26px;font-weight:900;color:#fff;letter-spacing:0.2px}
-.tv-tf-badge{background:#233150;color:#e0e7f1;font-size:13.5px;font-weight:800;padding:4px 10px;border-radius:5px}
-.tv-score-pill{background:linear-gradient(90deg,#2563eb,#00b4d8);color:#fff;font-size:13px;font-weight:800;padding:5px 12px;border-radius:6px}
-.tv-handle-pill{background:rgba(255,255,255,0.08);border:1px solid #3d4862;color:#f0f6ff;font-size:13.5px;font-weight:800;padding:5px 11px;border-radius:6px}
-.tv-ohlc{display:flex;gap:12px;font-size:14px;font-weight:700;color:#94a3b8}
+.tv-left,.tv-right{display:flex;align-items:center;gap:8px}
+.tv-symbol{font-size:23px;font-weight:900;color:#fff;letter-spacing:0.2px}
+.tv-tf-badge{background:#233150;color:#e0e7f1;font-size:12px;font-weight:800;padding:3px 8px;border-radius:5px}
+.tv-score-pill{background:linear-gradient(90deg,#2563eb,#00b4d8);color:#fff;font-size:12px;font-weight:800;padding:3px 10px;border-radius:6px}
+.tv-handle-pill{background:rgba(255,255,255,0.08);border:1px solid #3d4862;color:#f0f6ff;font-size:12px;font-weight:800;padding:3px 9px;border-radius:6px}
+.tv-ohlc{display:flex;gap:10px;font-size:12.5px;font-weight:700;color:#94a3b8}
 .tv-val-up{color:#26a69a}.tv-val-dn{color:#ef5350}
-#chart-box{position:relative;width:960px;height:836px;overflow:hidden;border:4px solid transparent}
-.tv-ma-legend{position:absolute;top:12px;left:14px;z-index:20;display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;font-weight:700;background:rgba(11,16,29,0.88);padding:6px 12px;border-radius:6px;border:1px solid #24304a}
+/* 메인 차트 박스 (820px) */
+#chart-box{position:relative;width:960px;height:__CHART_H__px;overflow:hidden;border:4px solid transparent}
+.tv-ma-legend{position:absolute;top:10px;left:14px;z-index:20;display:flex;flex-wrap:wrap;gap:12px;font-size:12px;font-weight:700;background:rgba(11,16,29,0.88);padding:5px 11px;border-radius:6px;border:1px solid #24304a}
 #fib-overlay{position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
 .fib-band{position:absolute;pointer-events:none}
 .fib-lbl{position:absolute;font-size:11px;font-weight:700;line-height:1;padding:2px 6px;border-radius:3px;background:rgba(11,16,29,0.86);border:1px solid rgba(255,255,255,0.10);white-space:nowrap}
 #arrow-overlay{position:absolute;inset:0;pointer-events:none;z-index:26;opacity:0}
-#tp-svg{position:absolute;inset:0;width:960px;height:836px;overflow:visible}
+#tp-svg{position:absolute;inset:0;width:960px;height:__CHART_H__px;overflow:visible}
 .tp-tag{position:absolute;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;color:#0b111e;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,0.55);opacity:0;transform:translate(-50%,-100%)}
 .tp-tag-1{background:#4cc9f0;border:1.5px solid #fff}.tp-tag-2{background:#06d6a0;border:1.5px solid #fff}.tp-tag-3{background:#ffd166;border:1.5px solid #fff;font-size:15px}
-.phase-pill{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:28;background:rgba(12,18,32,0.90);border:1.8px solid #00e5ff;color:#eef6ff;font-size:16px;font-weight:900;padding:7px 20px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,0.50);white-space:nowrap}
-#bottom-panel{height:300px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:12px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.b-head{display:flex;align-items:center;justify-content:space-between}
-.b-head-l{display:flex;align-items:center;gap:8px}
-.sub-badge{background:#2563eb;color:#fff;font-size:13px;font-weight:800;padding:4px 13px;border-radius:999px}
-.sub-step{background:rgba(255,255,255,0.08);border:1px solid #3a4664;color:#cbd5e1;font-size:12.5px;font-weight:800;padding:3px 10px;border-radius:999px}
+.phase-pill{position:absolute;top:46px;left:50%;transform:translateX(-50%);z-index:28;background:rgba(12,18,32,0.90);border:1.8px solid #00e5ff;color:#eef6ff;font-size:15.5px;font-weight:900;padding:6px 18px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,0.50);white-space:nowrap}
+/* 하단 대형 황소 + 우측 자막 영역 확대 (344px · 황소 위 브리핑 배지 삭제) */
+#bottom-panel{height:__BOT_H__px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:10px 18px 10px 10px;display:flex;align-items:center;gap:14px}
+.bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:278px;height:100%;flex-shrink:0}
+.bot-tag{margin-top:-10px;font-size:12.5px;font-weight:900;color:#00e5ff;background:rgba(6,12,24,0.92);border:1.4px solid rgba(0,229,255,0.60);padding:3px 14px;border-radius:999px;letter-spacing:0.6px;position:relative;z-index:2}
+.sub-col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:center;gap:8px;padding-left:6px}
+.sub-top-bar{display:flex;align-items:center;justify-content:space-between;padding:0 4px}
+.sub-step{background:rgba(255,255,255,0.08);border:1px solid #3a4664;color:#cbd5e1;font-size:13px;font-weight:800;padding:4px 12px;border-radius:999px}
 .wave-wrap{display:flex;align-items:center;gap:4px;height:26px;padding:4px 12px;background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.38);border-radius:999px}
 .wbar{width:4px;height:6px;border-radius:3px;background:linear-gradient(180deg,#00e5ff,#00e676)}
-.b-main{display:flex;align-items:center;gap:14px;flex:1}
-.bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:190px;flex-shrink:0}
-.bot-tag{margin-top:-6px;font-size:12px;font-weight:900;color:#00e5ff;background:rgba(0,229,255,0.12);border:1.2px solid rgba(0,229,255,0.55);padding:3px 12px;border-radius:999px;letter-spacing:0.6px}
-.sub-box{flex:1;margin-left:4px;background:rgba(20,28,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:16px;padding:15px 18px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:8px;justify-content:center;min-height:208px}
-.sub-l1{font-size:22.5px;font-weight:900;color:#fff;line-height:1.34;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
-.sub-l2{font-size:20.5px;font-weight:900;color:#ffd166;line-height:1.30;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
-.sub-jp{display:__SUB_JP_DISP__;font-size:14.8px;font-weight:700;color:#93c5fd;line-height:1.32;border-top:1px solid rgba(255,255,255,0.10);padding-top:7px;word-break:keep-all}
-.tv-footer{height:32px;background:#070a12;border-top:1px solid #1c2436;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}
+.sub-box{flex:1;background:rgba(20,28,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:18px;padding:18px 20px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:10px;justify-content:center}
+.sub-l1{font-size:23px;font-weight:900;color:#fff;line-height:1.35;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
+.sub-l2{font-size:21px;font-weight:900;color:#ffd166;line-height:1.32;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
+.sub-jp{display:__SUB_JP_DISP__;font-size:15px;font-weight:700;color:#93c5fd;line-height:1.34;border-top:1px solid rgba(255,255,255,0.10);padding-top:8px;word-break:keep-all}
+.tv-footer{height:__FOOT_H__px;background:#070a12;border-top:1px solid #1c2436;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}
 .prog-wrap{width:150px;height:5px;background:#1e2638;border-radius:3px;overflow:hidden}.prog-fill{height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#00e676)}
 __AI_INTRO_CSS__
 </style></head><body><div class="tv-wrap">
   <div class="tv-topbar">
     <div class="tb-row"><div class="tv-left"><span class="tv-symbol">__SYM__</span><span class="tv-tf-badge">__TFLBL__</span></div><div class="tv-right"><span class="tv-score-pill">__TRK_BADGE__</span><span class="tv-handle-pill">__HANDLE__</span></div></div>
-    <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">-</span></span><span>H <span id="oh-h" class="tv-val-up">-</span></span><span>L <span id="oh-l" class="tv-val-up">-</span></span><span>C <span id="oh-c" class="tv-val-up">-</span></span></div><span id="top-time" style="font-size:13px;font-weight:700;color:#b2b5be">-</span></div>
+    <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">-</span></span><span>H <span id="oh-h" class="tv-val-up">-</span></span><span>L <span id="oh-l" class="tv-val-up">-</span></span><span>C <span id="oh-c" class="tv-val-up">-</span></span></div><span id="top-time" style="font-size:12px;font-weight:700;color:#b2b5be">-</span></div>
   </div>
   <div id="chart-box">
     <div class="tv-ma-legend" id="ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span><span style="color:#ff9800">▤ __FIB_TAG__</span></div>
     <div id="fib-overlay"></div>
     <div class="phase-pill" id="phase-pill">__INIT_PHASE__</div>
     <div id="arrow-overlay">
-      <svg id="tp-svg" viewBox="0 0 960 836">
+      <svg id="tp-svg" viewBox="0 0 960 __CHART_H__">
         <defs>
           <linearGradient id="tp-grad" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#00e676"/><stop offset="45%" stop-color="#4cc9f0"/><stop offset="100%" stop-color="#ffd166"/></linearGradient>
           <filter id="tp-glow" x="-25%" y="-25%" width="150%" height="150%"><feDropShadow dx="0" dy="0" stdDeviation="4.5" flood-color="#4cc9f0" flood-opacity="0.75"/></filter>
@@ -1304,12 +1307,12 @@ __AI_INTRO_CSS__
     __AI_INTRO_HTML__
   </div>
   <div id="bottom-panel">
-    <div class="b-head">
-      <div class="b-head-l"><span class="sub-badge">__UI_BADGE__</span><span class="sub-step" id="sub-step">__INIT_STEP__</span></div>
-      <div class="wave-wrap">__WAVE_BARS__</div>
-    </div>
-    <div class="b-main">
-      __BULL_BOT_HTML__
+    __BULL_BOT_HTML__
+    <div class="sub-col">
+      <div class="sub-top-bar">
+        <span class="sub-step" id="sub-step">__INIT_STEP__</span>
+        <div class="wave-wrap">__WAVE_BARS__</div>
+      </div>
       <div class="sub-box" id="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div>
     </div>
   </div>
@@ -1322,7 +1325,7 @@ function invScale(y){return y>C.highPiv?C.highPiv+(y-C.highPiv)/Math.max(C.upCom
 function fmtReal(val){const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):p.toFixed(C.decimals);}
 
 const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
-  width:952,height:828,
+  width:952,height:__CHART_INNER_H__,
   layout:{background:{type:'solid',color:'#0b101d'},textColor:'#d1d4dc',fontSize:12},
   grid:{vertLines:{color:'#162033'},horzLines:{color:'#162033'}},
   watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},
@@ -1354,7 +1357,7 @@ function buildFibAndArrowGeometry(){
   const plotRight=Math.max(360,952-(psW||86)-6);
   try{
     const ov=document.getElementById('fib-overlay'),maBox=document.getElementById('ma-legend');
-    const maRight=maBox?(maBox.offsetLeft+maBox.offsetWidth+10):410,maBottom=maBox?(maBox.offsetTop+maBox.offsetHeight+6):48;
+    const maRight=maBox?(maBox.offsetLeft+maBox.offsetWidth+10):410,maBottom=maBox?(maBox.offsetTop+maBox.offsetHeight+6):46;
     if(ov&&C.fibLevels.length>0){
       ov.innerHTML='';
       const rawX=chart.timeScale().timeToCoordinate(C.fibStart);
@@ -1364,7 +1367,7 @@ function buildFibAndArrowGeometry(){
       drawB('0.5','0.618','rgba(255,152,0,0.09)'); drawB('0.382','0.5','rgba(77,208,225,0.045)');
       const placedY=[];
       [...C.fibLevels].sort((a,b)=>b.priority-a.priority).forEach(fl=>{
-        const y=byR[fl.label]; if(y===undefined||y<12||y>785||placedY.some(py=>Math.abs(py-y)<15))return;
+        const y=byR[fl.label]; if(y===undefined||y<12||y>770||placedY.some(py=>Math.abs(py-y)<15))return;
         placedY.push(y); const tag=document.createElement('div'); tag.className='fib-lbl';
         let lX=xStart+6; if(y<maBottom&&lX<maRight)lX=Math.min(plotRight-140,maRight);
         tag.style.left=lX+'px';tag.style.top=Math.max(8,y-8)+'px';tag.style.color=fl.color;tag.textContent=fl.label+' ('+fl.priceStr+')'; ov.appendChild(tag);
@@ -1375,14 +1378,14 @@ function buildFibAndArrowGeometry(){
   let x0=chart.timeScale().timeToCoordinate(C.candles[C.entryIdx].time); if(x0===null||!isFinite(x0))x0=plotRight*0.72;
   const aw=Math.max(90,plotRight-x0-12),x1=x0+aw*0.32,x2=x0+aw*0.64,x3=x0+aw*0.94;
   let y0=candleSeries.priceToCoordinate(C.entryY),y1=candleSeries.priceToCoordinate(C.tp1Y),y2=candleSeries.priceToCoordinate(C.tp2Y),y3=candleSeries.priceToCoordinate(C.tp3Y);
-  if(y0===null||!isFinite(y0))y0=500;if(y1===null||!isFinite(y1))y1=y0-95;if(y2===null||!isFinite(y2))y2=y0-190;if(y3===null||!isFinite(y3))y3=y0-290;
+  if(y0===null||!isFinite(y0))y0=490;if(y1===null||!isFinite(y1))y1=y0-95;if(y2===null||!isFinite(y2))y2=y0-190;if(y3===null||!isFinite(y3))y3=y0-285;
   const mkQ=(ax,ay,bx,by)=>'M '+ax.toFixed(1)+' '+ay.toFixed(1)+' Q '+(ax+(bx-ax)*0.58).toFixed(1)+' '+(ay-(ay-by)*0.28).toFixed(1)+' '+bx.toFixed(1)+' '+by.toFixed(1);
   elP1.setAttribute('d',mkQ(x0,y0,x1,y1));elP2.setAttribute('d',mkQ(x0,y0,x2,y2));elP3.setAttribute('d',mkQ(x0,y0,x3,y3));
   len1=Math.max(1,elP1.getTotalLength());len2=Math.max(1,elP2.getTotalLength());len3=Math.max(1,elP3.getTotalLength());
   elP1.style.strokeDasharray=len1.toFixed(1);elP2.style.strokeDasharray=len2.toFixed(1);elP3.style.strokeDasharray=len3.toFixed(1);
   elPtE.setAttribute('cx',x0.toFixed(1));elPtE.setAttribute('cy',y0.toFixed(1));elPt1.setAttribute('cx',x1.toFixed(1));elPt1.setAttribute('cy',y1.toFixed(1));
   elPt2.setAttribute('cx',x2.toFixed(1));elPt2.setAttribute('cy',y2.toFixed(1));elPt3.setAttribute('cx',x3.toFixed(1));elPt3.setAttribute('cy',y3.toFixed(1));
-  const pT=(el,tx,ty)=>{el.style.left=Math.max(95,Math.min(plotRight-95,tx)).toFixed(1)+'px';el.style.top=Math.max(98,ty-14).toFixed(1)+'px';};
+  const pT=(el,tx,ty)=>{el.style.left=Math.max(95,Math.min(plotRight-95,tx)).toFixed(1)+'px';el.style.top=Math.max(92,ty-14).toFixed(1)+'px';};
   pT(elTag1,x1,y1);pT(elTag2,x2,y2);pT(elTag3,x3,y3); geoReady=true;
 }
 
@@ -1419,13 +1422,13 @@ window.__renderFrame=function(fi){
   elSubL2.textContent = seg.l2;
   elSubJp.textContent = seg.sub || '';
   if(seg.tag === 'REASON'){
-    elSubL1.style.fontSize='20.5px'; elSubL2.style.fontSize='19.5px'; elSubL2.style.color='#00ff9d';
+    elSubL1.style.fontSize='21px'; elSubL2.style.fontSize='20px'; elSubL2.style.color='#00ff9d';
     elSubBox.style.borderColor='rgba(0,255,157,0.72)';
   } else if(seg.tag === 'HOOK'){
-    elSubL1.style.fontSize='21.5px'; elSubL2.style.fontSize='19.5px'; elSubL2.style.color='#38bdf8';
+    elSubL1.style.fontSize='22px'; elSubL2.style.fontSize='20px'; elSubL2.style.color='#38bdf8';
     elSubBox.style.borderColor='rgba(56,189,248,0.68)';
   } else {
-    elSubL1.style.fontSize='22.5px'; elSubL2.style.fontSize='20.5px';
+    elSubL1.style.fontSize='23px'; elSubL2.style.fontSize='21px';
     elSubL2.style.color = (seg.tag==='TARGETS') ? '#00e676' : ((seg.tag==='CHANNEL') ? '#4cc9f0' : '#ffd166');
     elSubBox.style.borderColor='rgba(76,201,240,0.48)';
   }
@@ -1483,25 +1486,37 @@ window.__renderFrame=function(fi){
   elM20.textContent=C.ma20[showIdx]?fmtReal(C.ma20[showIdx].value):'-';
   candleSeries.setMarkers(showIdx>=C.entryIdx?[{time:C.candles[C.entryIdx].time,position:'belowBar',color:'#00e676',shape:'arrowUp',text:'ENTRY',size:2}]:[]);
 
+  // 확정 8종 표정 자동 매핑 (wink · scan · spotted · happy · bullish · dollar · heart · star)
   let bMode='scan', bTag='SCANNING', bCol='transparent', tagCol='#00e5ff';
-  if(isThumb || t > C.arrowEnd){
+  if(isThumb){
     setTpArrowStage(3, 1.0);
-    if(isLoop){ bMode='scan'; bTag='READY'; tagCol='#00e5ff'; }
-    else if(seg.tag==='REASON'){ bMode='reason'; bTag='SIGNAL KEY'; tagCol='#00ff9d'; }
-    else { bMode='tp3'; bTag='TP3 TARGET'; tagCol='#ffd166'; }
-  } else if(isIntroHold || isCandle){
+    bMode='star'; bTag='LOCK-ON ★'; tagCol='#ffd166';
+  } else if(isLoop){
+    setTpArrowStage(3, 1.0);
+    bMode='scan'; bTag='READY'; tagCol='#00e5ff';
+  } else if(isIntroHold){
     setTpArrowStage(0, 0.0);
-    if(isCandle && showIdx>=C.entryIdx-2){ bMode='lock'; bTag='LOCK-ON'; tagCol='#00ff9d'; }
-  } else {
+    bMode='wink'; bTag='HELLO! ;)'; tagCol='#38bdf8';
+  } else if(isCandle){
+    setTpArrowStage(0, 0.0);
+    if(showIdx>=C.entryIdx-2){ bMode='spotted'; bTag='SPOTTED !'; tagCol='#67e8f9'; }
+    else { bMode='scan'; bTag='SCANNING'; tagCol='#00e5ff'; }
+  } else if(isArrow){
     const p=(t-C.arrowStart)/Math.max(0.1,C.arrowEnd-C.arrowStart);
-    if(p<0.333){setTpArrowStage(1,p/0.333);bMode='tp1';bTag='TP1 TARGET';bCol='#4cc9f0';tagCol='#4cc9f0';}
-    else if(p<0.666){setTpArrowStage(2,(p-0.333)/0.333);bMode='tp2';bTag='TP2 TARGET';bCol='#06d6a0';tagCol='#06d6a0';}
-    else{setTpArrowStage(3,(p-0.666)/0.334);bMode='tp3';bTag='TP3 TARGET';bCol='#ffd166';tagCol='#ffd166';}
+    if(p<0.333){ setTpArrowStage(1,p/0.333); bMode='happy'; bTag='TP1 ^_^'; bCol='#4cc9f0'; tagCol='#22d3ee'; }
+    else if(p<0.666){ setTpArrowStage(2,(p-0.333)/0.333); bMode='bullish'; bTag='TP2 BULLISH!'; bCol='#06d6a0'; tagCol='#00ff9d'; }
+    else { setTpArrowStage(3,(p-0.666)/0.334); bMode='dollar'; bTag='TP3 $$$'; bCol='#ffd166'; tagCol='#00f59b'; }
+  } else {
+    setTpArrowStage(3, 1.0);
+    if(seg.tag==='REASON'){ bMode='star'; bTag='SIGNAL KEY ★'; tagCol='#ffd166'; }
+    else if(seg.tag==='FOLLOW'){ bMode='heart'; bTag='THANK YOU ♥'; tagCol='#ff5c93'; }
+    else if(seg.tag==='CHANNEL'){ bMode='wink'; bTag='VISIT US ;)'; tagCol='#38bdf8'; }
+    else { bMode='dollar'; bTag='TP3 $$$'; tagCol='#00f59b'; }
   }
   cbox.style.borderColor=bCol;
 
   renderAIIntroOverlay(t);
-  window.renderCyberBull3D('bot-bull-cv', t, bMode, { phase: 0.0 });
+  window.renderCyberBull3D('bot-bull-cv', t, bMode, { phase: 0.0, showRing: true });
   const bt=document.getElementById('bot-mode-tag');
   if(bt){ bt.textContent=bTag; bt.style.color=tagCol; bt.style.borderColor=tagCol; }
   const spk = C.segs.some(s=>t>=s.a0 && t<=s.a1);
@@ -1521,11 +1536,16 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
             html_content = (
                 html_tpl
                 .replace("__LW_JS__", _get_lw_charts_script_tags())
+                .replace("__TOP_H__", str(TOPBAR_H))
+                .replace("__CHART_H__", str(CHART_BOX_H))
+                .replace("__CHART_INNER_H__", str(CHART_BOX_H - 8))
+                .replace("__BOT_H__", str(BOTTOM_PANEL_H))
+                .replace("__FOOT_H__", str(FOOTER_H))
                 .replace("__AI_INTRO_CSS__", AI_INTRO_CSS)
                 .replace("__AI_INTRO_HTML__", intro_html)
                 .replace("__AI_INTRO_JS__", get_ai_intro_js())
                 .replace("__BULL_3D_JS__", get_bull_3d_js())
-                .replace("__BULL_BOT_HTML__", build_bull_bot_html(184, canvas_id="bot-bull-cv", tag_id="bot-mode-tag", init_tag="SCANNING"))
+                .replace("__BULL_BOT_HTML__", build_bull_bot_html(274, canvas_id="bot-bull-cv", tag_id="bot-mode-tag", init_tag="SCANNING", height_px=292))
                 .replace("__SUB_JP_DISP__", sub_jp_display)
                 .replace("__SYM__", f"${base}USDT.P")
                 .replace("__TFLBL__", tf_label)
@@ -1535,7 +1555,6 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
                 .replace("__INIT_PHASE__", ui_phases["thumb"])
                 .replace("__T1S__", fmt_price(tp1_p)).replace("__T2S__", fmt_price(tp2_p)).replace("__T3S__", fmt_price(tp3_p))
                 .replace("__P1__", f"{p1:g}").replace("__P2__", f"{p2:g}").replace("__P3__", f"{p3:g}")
-                .replace("__UI_BADGE__", ui_badge)
                 .replace("__INIT_STEP__", ui_init_step)
                 .replace("__WAVE_BARS__", wave_bars)
                 .replace("__UI_FOOTER__", ui_footer)
@@ -1580,14 +1599,14 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
 
 
 # =============================================================================
-# 5. 실전 <익절 리플레이 영상> 엔진 (3D 황소+콧김 · AI 엔진 2초 · PROFIT 단일표기)
+# 5. 실전 <익절 리플레이 영상> 엔진 (상단 84px · 차트 820px · 대형 황소 274x292 / 우측 자막 344px)
 # =============================================================================
 def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="kr_jp"):
     """
-    [B.C.S 실전 익절 리플레이 영상 엔진 v14]
-    - 0~1s: ENTRY → EXIT 완성 아치 + 콜아웃 썸네일 보존
-    - 1~3s: AI 신경망 엔진(2초 · 3D 얼굴 황소+콧김 · 포착 실측 수치 10종 무작위 점화)
-    - 3~4s: 엔진 블러 페이드아웃되며 캔들 리플레이 즉시 시작 (레이더 제외 · 상단 PROFIT 단일표기)
+    [B.C.S 실전 익절 리플레이 영상 엔진 v15]
+    - 상단(84px) 슬림화 + 하단(344px) 확대 + 황소 위 브리핑 배지 삭제 + 자막 우측 이동 & 대형 황소(274x292px)
+    - 0~1s 완성 아치 썸네일 → 1~3s AI 신경망 엔진(2초) → 3~4s 블러 페이드 & 차트 리플레이 시작
+    - 확정 스노우화이트 3D 황소봇(코뚜레 ON) 8종 표정 자동 연동 + PROFIT 단일표기
     """
     global LAST_VIDEO_ERROR
     LAST_VIDEO_ERROR = ""
@@ -1720,7 +1739,6 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
     price_diff_prefix = "+" if exit_p >= entry_p else "-"
     exit_headline = f"+{total_realized_pct:.2f}% ({price_diff_prefix}{fmt_price(price_diff_abs)}) · {hold_str}"
 
-    ui_badge = f"🎙️ {BRAND_NAME} PROFIT REPLAY · EN" if is_en else f"🎙️ {BRAND_NAME} 익절 리플레이 · KR / JP"
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
     ui_init_step = "1 / 7" if is_en else "1 / 6"
     ui_stages = {
@@ -1806,55 +1824,56 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
 *{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
 body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans CJK JP','Segoe UI',-apple-system,Roboto,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}
 .tv-wrap{width:960px;height:1280px;background:#0b101d;display:flex;flex-direction:column}
-.tv-topbar{height:112px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}
+/* 상단 종목명 헤더 슬림화 (84px) */
+.tv-topbar{height:__TOP_H__px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 18px}
 .tb-row{display:flex;align-items:center;justify-content:space-between}
-.tv-left,.tv-right{display:flex;align-items:center;gap:10px}
-.tv-symbol{font-size:26px;font-weight:900;color:#fff}.tv-tf-badge{background:#233150;color:#e0e7f1;font-size:14px;font-weight:800;padding:4px 10px;border-radius:5px}
-.tv-replay-pill{background:linear-gradient(90deg,#059669,#00e676);color:#06121b;font-size:13px;font-weight:900;padding:5px 12px;border-radius:6px}
-.tv-handle-pill{background:rgba(255,255,255,0.08);border:1px solid #3d4862;color:#f0f6ff;font-size:14px;font-weight:800;padding:5px 12px;border-radius:6px}
-.tv-ohlc{display:flex;gap:12px;font-size:14px;font-weight:700;color:#94a3b8}.tv-val-up{color:#26a69a}.tv-val-dn{color:#ef5350}
-#chart-box{position:relative;width:960px;height:836px;overflow:hidden;border:4px solid transparent}
-.tv-ma-legend{position:absolute;top:10px;left:14px;z-index:20;display:flex;gap:12px;font-size:12.5px;font-weight:700;background:rgba(11,16,29,0.88);padding:5px 12px;border-radius:6px;border:1px solid #24304a}
-.live-hud{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
-.pnl-pill{background:rgba(10,16,28,0.92);border:2.5px solid #26a69a;border-radius:14px;padding:10px 30px;display:flex;flex-direction:column;align-items:center;min-width:236px;box-shadow:0 10px 28px rgba(0,0,0,0.55)}
+.tv-left,.tv-right{display:flex;align-items:center;gap:8px}
+.tv-symbol{font-size:23px;font-weight:900;color:#fff}.tv-tf-badge{background:#233150;color:#e0e7f1;font-size:12px;font-weight:800;padding:3px 8px;border-radius:5px}
+.tv-replay-pill{background:linear-gradient(90deg,#059669,#00e676);color:#06121b;font-size:12px;font-weight:900;padding:3px 10px;border-radius:6px}
+.tv-handle-pill{background:rgba(255,255,255,0.08);border:1px solid #3d4862;color:#f0f6ff;font-size:12px;font-weight:800;padding:3px 9px;border-radius:6px}
+.tv-ohlc{display:flex;gap:10px;font-size:12.5px;font-weight:700;color:#94a3b8}.tv-val-up{color:#26a69a}.tv-val-dn{color:#ef5350}
+/* 메인 차트 박스 (820px) */
+#chart-box{position:relative;width:960px;height:__CHART_H__px;overflow:hidden;border:4px solid transparent}
+.tv-ma-legend{position:absolute;top:10px;left:14px;z-index:20;display:flex;gap:12px;font-size:12px;font-weight:700;background:rgba(11,16,29,0.88);padding:5px 11px;border-radius:6px;border:1px solid #24304a}
+.live-hud{position:absolute;top:40px;left:50%;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.pnl-pill{background:rgba(10,16,28,0.92);border:2.5px solid #26a69a;border-radius:14px;padding:9px 28px;display:flex;flex-direction:column;align-items:center;min-width:232px;box-shadow:0 10px 28px rgba(0,0,0,0.55)}
 .pnl-label{font-size:13px;font-weight:900;color:#94a3b8;letter-spacing:2px}.pnl-val{font-size:44px;font-weight:900;color:#00e676;line-height:1.1;margin-top:2px}
-.stage-pill{background:rgba(41,98,255,0.28);border:1.5px solid #4cc9f0;color:#e0f7fa;font-size:15px;font-weight:800;padding:7px 16px;border-radius:999px;display:none;white-space:nowrap}
-#fx-canvas{position:absolute;inset:0;width:960px;height:836px;pointer-events:none;z-index:29}
+.stage-pill{background:rgba(41,98,255,0.28);border:1.5px solid #4cc9f0;color:#e0f7fa;font-size:15px;font-weight:800;padding:6px 16px;border-radius:999px;display:none;white-space:nowrap}
+#fx-canvas{position:absolute;inset:0;width:960px;height:__CHART_H__px;pointer-events:none;z-index:29}
 #result-overlay{position:absolute;inset:0;pointer-events:none;z-index:30;opacity:0}
-#arc-svg{position:absolute;inset:0;width:960px;height:836px;overflow:visible}
+#arc-svg{position:absolute;inset:0;width:960px;height:__CHART_H__px;overflow:visible}
 .tv-callout{position:absolute;background:linear-gradient(135deg,#2962ff 0%,#1d4ed8 100%);color:#fff;border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,0.62);white-space:nowrap}
 .tv-callout-exit{padding:11px 18px}.tv-callout-exit .co-main{font-size:23px;font-weight:900}.tv-callout-exit .co-sub{font-size:16px;font-weight:800;color:#e8f0ff;margin-top:4px;display:flex;gap:12px}
 .tv-callout-entry{padding:10px 16px}.tv-callout-entry .co-main{font-size:20px;font-weight:900}.tv-callout-entry .co-sub{font-size:15px;font-weight:700;color:#e0ecff;margin-top:3px}
 .co-caret-down{position:absolute;bottom:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:9px solid #1f52df}
 .co-caret-up{position:absolute;top:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:9px solid #2962ff}
-#bottom-panel{height:300px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:12px 20px;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.b-head{display:flex;align-items:center;justify-content:space-between}
-.b-head-l{display:flex;align-items:center;gap:8px}
-.sub-badge{background:#2563eb;color:#fff;font-size:13px;font-weight:800;padding:4px 13px;border-radius:999px}
-.sub-step{background:rgba(255,255,255,0.08);border:1px solid #3a4664;color:#cbd5e1;font-size:12.5px;font-weight:800;padding:3px 10px;border-radius:999px}
+/* 하단 대형 황소 + 우측 자막 영역 확대 (344px · 황소 위 브리핑 배지 삭제) */
+#bottom-panel{height:__BOT_H__px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:10px 18px 10px 10px;display:flex;align-items:center;gap:14px}
+.bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:278px;height:100%;flex-shrink:0}
+.bot-tag{margin-top:-10px;font-size:12.5px;font-weight:900;color:#00e5ff;background:rgba(6,12,24,0.92);border:1.4px solid rgba(0,229,255,0.60);padding:3px 14px;border-radius:999px;letter-spacing:0.6px;position:relative;z-index:2}
+.sub-col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:center;gap:8px;padding-left:6px}
+.sub-top-bar{display:flex;align-items:center;justify-content:space-between;padding:0 4px}
+.sub-step{background:rgba(255,255,255,0.08);border:1px solid #3a4664;color:#cbd5e1;font-size:13px;font-weight:800;padding:4px 12px;border-radius:999px}
 .wave-wrap{display:flex;align-items:center;gap:4px;height:26px;padding:4px 12px;background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.38);border-radius:999px}
 .wbar{width:4px;height:6px;border-radius:3px;background:linear-gradient(180deg,#00e5ff,#00e676)}
-.b-main{display:flex;align-items:center;gap:14px;flex:1}
-.bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:190px;flex-shrink:0}
-.bot-tag{margin-top:-6px;font-size:12px;font-weight:900;color:#00e5ff;background:rgba(0,229,255,0.12);border:1.2px solid rgba(0,229,255,0.55);padding:3px 12px;border-radius:999px;letter-spacing:0.6px}
-.sub-box{flex:1;margin-left:4px;background:rgba(20,28,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:16px;padding:15px 18px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:8px;justify-content:center;min-height:208px}
-.sub-l1{font-size:22.5px;font-weight:900;color:#fff;line-height:1.34;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
-.sub-l2{font-size:20.5px;font-weight:900;color:#ffd166;line-height:1.30;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
-.sub-jp{display:__SUB_JP_DISP__;font-size:14.8px;font-weight:700;color:#93c5fd;line-height:1.32;border-top:1px solid rgba(255,255,255,0.10);padding-top:7px;word-break:keep-all}
-.tv-footer{height:32px;background:#070a12;border-top:1px solid #1c2436;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}
+.sub-box{flex:1;background:rgba(20,28,46,0.96);border:2px solid rgba(76,201,240,0.48);border-radius:18px;padding:18px 20px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:10px;justify-content:center}
+.sub-l1{font-size:23px;font-weight:900;color:#fff;line-height:1.35;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
+.sub-l2{font-size:21px;font-weight:900;color:#ffd166;line-height:1.32;word-break:keep-all;text-shadow:0 2px 6px rgba(0,0,0,0.55)}
+.sub-jp{display:__SUB_JP_DISP__;font-size:15px;font-weight:700;color:#93c5fd;line-height:1.34;border-top:1px solid rgba(255,255,255,0.10);padding-top:8px;word-break:keep-all}
+.tv-footer{height:__FOOT_H__px;background:#070a12;border-top:1px solid #1c2436;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}
 .prog-wrap{width:150px;height:5px;background:#1e2638;border-radius:3px;overflow:hidden}.prog-fill{height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#00e676)}
 __AI_INTRO_CSS__
 </style></head><body><div class="tv-wrap">
   <div class="tv-topbar">
     <div class="tb-row"><div class="tv-left"><span class="tv-symbol">__SYM__</span><span class="tv-tf-badge">__TFLBL__ · REPLAY</span></div><div class="tv-right"><span class="tv-replay-pill">__POS_BADGE__</span><span class="tv-handle-pill">__HANDLE__</span></div></div>
-    <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">-</span></span><span>H <span id="oh-h" class="tv-val-up">-</span></span><span>L <span id="oh-l" class="tv-val-up">-</span></span><span>C <span id="oh-c" class="tv-val-up">-</span></span></div><span id="top-time" style="font-size:13px;font-weight:700;color:#b2b5be">-</span></div>
+    <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">-</span></span><span>H <span id="oh-h" class="tv-val-up">-</span></span><span>L <span id="oh-l" class="tv-val-up">-</span></span><span>C <span id="oh-c" class="tv-val-up">-</span></span></div><span id="top-time" style="font-size:12px;font-weight:700;color:#b2b5be">-</span></div>
   </div>
   <div id="chart-box">
     <div class="tv-ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span></div>
     <div class="live-hud" id="live-hud"><div class="pnl-pill" id="pnl-box"><span class="pnl-label">PROFIT</span><span class="pnl-val" id="pnl-val">+0.0%</span></div><div id="stage-pill" class="stage-pill"></div></div>
-    <canvas id="fx-canvas" width="960" height="836"></canvas>
+    <canvas id="fx-canvas" width="960" height="__CHART_H__"></canvas>
     <div id="result-overlay">
-      <svg id="arc-svg" viewBox="0 0 960 836">
+      <svg id="arc-svg" viewBox="0 0 960 __CHART_H__">
         <line id="exit-guide" x1="0" y1="0" x2="0" y2="0" stroke="#60a5fa" stroke-width="2.2" stroke-dasharray="5,4" opacity="0"/>
         <line id="entry-guide" x1="0" y1="0" x2="0" y2="0" stroke="#60a5fa" stroke-width="2.2" stroke-dasharray="5,4" opacity="0"/>
         <path id="arc-path" d="" fill="none" stroke="#2962ff" stroke-width="4.4" stroke-linecap="round"/>
@@ -1868,12 +1887,12 @@ __AI_INTRO_CSS__
     __AI_INTRO_HTML__
   </div>
   <div id="bottom-panel">
-    <div class="b-head">
-      <div class="b-head-l"><span class="sub-badge">__UI_BADGE__</span><span class="sub-step" id="sub-step">__INIT_STEP__</span></div>
-      <div class="wave-wrap">__WAVE_BARS__</div>
-    </div>
-    <div class="b-main">
-      __BULL_BOT_HTML__
+    __BULL_BOT_HTML__
+    <div class="sub-col">
+      <div class="sub-top-bar">
+        <span class="sub-step" id="sub-step">__INIT_STEP__</span>
+        <div class="wave-wrap">__WAVE_BARS__</div>
+      </div>
       <div class="sub-box" id="sub-box"><div class="sub-l1" id="sub-l1"></div><div class="sub-l2" id="sub-l2"></div><div class="sub-jp" id="sub-jp"></div></div>
     </div>
   </div>
@@ -1893,7 +1912,7 @@ function setTextWithIcons(el,txt){
 }
 
 const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
-  width:952,height:828,
+  width:952,height:__CHART_INNER_H__,
   layout:{background:{type:'solid',color:'#0b101d'},textColor:'#d1d4dc',fontSize:12},
   grid:{vertLines:{color:'#162033'},horzLines:{color:'#162033'}},
   watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},
@@ -1932,23 +1951,23 @@ function setupResultOverlayGeometry(){
   if(x1===null||!isFinite(x1))x1=32+(C.entryIdx/Math.max(1,totalSlots))*(plotRight-64);
   if(x2===null||!isFinite(x2))x2=32+(C.exitIdx/Math.max(1,totalSlots))*(plotRight-64);
   let y1=candleSeries.priceToCoordinate(C.entryP),y1Low=candleSeries.priceToCoordinate(C.candles[C.entryIdx].low),y2=candleSeries.priceToCoordinate(C.exitP),y2High=candleSeries.priceToCoordinate(C.candles[C.exitIdx].high);
-  if(y1===null||!isFinite(y1))y1=560;if(y1Low===null||!isFinite(y1Low))y1Low=y1;if(y2===null||!isFinite(y2))y2=260;if(y2High===null||!isFinite(y2High))y2High=y2;
-  y1=Math.max(110,Math.min(700,y1));y1Low=Math.max(y1,Math.min(710,y1Low));y2=Math.max(120,Math.min(640,y2));y2High=Math.max(95,Math.min(y2,y2High));
+  if(y1===null||!isFinite(y1))y1=550;if(y1Low===null||!isFinite(y1Low))y1Low=y1;if(y2===null||!isFinite(y2))y2=255;if(y2High===null||!isFinite(y2High))y2High=y2;
+  y1=Math.max(110,Math.min(685,y1));y1Low=Math.max(y1,Math.min(695,y1Low));y2=Math.max(115,Math.min(625,y2));y2High=Math.max(90,Math.min(y2,y2High));
   let peakY=y2High;for(let i=C.entryIdx;i<=C.exitIdx;i++){const hy=candleSeries.priceToCoordinate(C.candles[i].high);if(hy!==null&&isFinite(hy)&&hy<peakY)peakY=hy;}
   const dx=x2-x1,dy=y1-y2;
   const cx=(dx>=40)?Math.min(plotRight-14,x1+dx*0.90+14):Math.min(plotRight-14,Math.max(x1,x2)+64);
-  const cy=(dx>=40)?Math.min(740,y1-dy*0.04+14):Math.min(740,y1-dy*0.25+16);
+  const cy=(dx>=40)?Math.min(725,y1-dy*0.04+14):Math.min(725,y1-dy*0.25+16);
   elArcPath.setAttribute('d','M '+x1.toFixed(1)+' '+y1.toFixed(1)+' Q '+cx.toFixed(1)+' '+cy.toFixed(1)+' '+x2.toFixed(1)+' '+y2.toFixed(1));
   elDotEntry.setAttribute('cx',x1.toFixed(1));elDotEntry.setAttribute('cy',y1.toFixed(1));elDotExit.setAttribute('cx',x2.toFixed(1));elDotExit.setAttribute('cy',y2.toFixed(1));
   arcTotalLen=Math.max(1,elArcPath.getTotalLength());elArcPath.style.strokeDasharray=arcTotalLen.toFixed(1);
   const exitW=elCoExit.offsetWidth||360,exitH=elCoExit.offsetHeight||74;
-  let exitLeft=Math.max(14,Math.min(plotRight-exitW-10,x2-exitW*0.52)),exitTop=Math.max(48,Math.min(y2,y2High,peakY+10)-exitH-46);
+  let exitLeft=Math.max(14,Math.min(plotRight-exitW-10,x2-exitW*0.52)),exitTop=Math.max(46,Math.min(y2,y2High,peakY+10)-exitH-46);
   elCoExit.style.left=exitLeft.toFixed(1)+'px';elCoExit.style.top=exitTop.toFixed(1)+'px';
   const exitCaretX=Math.max(16,Math.min(exitW-30,x2-exitLeft-9));elCaretExit.style.left=exitCaretX.toFixed(1)+'px';
   const exitTipX=exitLeft+exitCaretX+9,exitTipY=exitTop+exitH+9;
   if((y2-exitTipY)>14){elExitGuide.setAttribute('x1',exitTipX.toFixed(1));elExitGuide.setAttribute('y1',exitTipY.toFixed(1));elExitGuide.setAttribute('x2',x2.toFixed(1));elExitGuide.setAttribute('y2',(y2-7).toFixed(1));showExitGuide=true;}
   const entryW=elCoEntry.offsetWidth||240,entryH=elCoEntry.offsetHeight||66;
-  let entryLeft=Math.max(14,Math.min(plotRight-entryW-10,x1-entryW*0.35)),entryTop=Math.min(798-entryH,Math.max(y1Low+46,exitTop+exitH+16));
+  let entryLeft=Math.max(14,Math.min(plotRight-entryW-10,x1-entryW*0.35)),entryTop=Math.min(782-entryH,Math.max(y1Low+44,exitTop+exitH+14));
   elCoEntry.style.left=entryLeft.toFixed(1)+'px';elCoEntry.style.top=entryTop.toFixed(1)+'px';
   const entryCaretX=Math.max(16,Math.min(entryW-30,x1-entryLeft-9));elCaretEntry.style.left=entryCaretX.toFixed(1)+'px';
   const entryTipX=entryLeft+entryCaretX+9,entryTipY=entryTop-9;
@@ -1970,9 +1989,9 @@ function setResultOverlayVisual(op,ap,sc){
 }
 
 function drawFX(t, showIdx, hit1, hit2, hit3){
-  fx.clearRect(0,0,960,836);
+  fx.clearRect(0,0,960,__CHART_H__);
   const cx=chart.timeScale().timeToCoordinate(C.candles[showIdx].time)||620;
-  const cy=candleSeries.priceToCoordinate(C.candles[showIdx].high)||240;
+  const cy=candleSeries.priceToCoordinate(C.candles[showIdx].high)||235;
   let borderCol='transparent', glowCss='none';
   const pulse=(hitT, col, radMax)=>{
     if(hitT < 0) return false;
@@ -1992,7 +2011,7 @@ function drawFX(t, showIdx, hit1, hit2, hit3){
       pulse(C.hit3T,'#00e676',180);
       const dt3=t-C.hit3T;
       if(C.hit3T > 0 && dt3>=0 && dt3<=2.6){
-        const bx=480, by=220;
+        const bx=480, by=215;
         parts.forEach(pt=>{
           const px=bx+Math.cos(pt.ang)*pt.spd*dt3, py=by+Math.sin(pt.ang)*pt.spd*dt3+115*dt3*dt3;
           fx.save();fx.globalAlpha=Math.max(0,1-dt3/2.6);fx.translate(px,py);fx.rotate(dt3*pt.spin);
@@ -2021,16 +2040,16 @@ window.__renderFrame=function(fi){
   setTextWithIcons(elSubL2, seg.l2);
   setTextWithIcons(elSubJp, seg.sub || '');
   if(seg.tag === 'SUPPORT'){
-    elSubL1.style.fontSize='19.5px'; elSubL2.style.fontSize='19px'; elSubJp.style.fontSize='13.5px';
+    elSubL1.style.fontSize='20px'; elSubL2.style.fontSize='19.5px'; elSubJp.style.fontSize='14px';
     elSubL2.style.color='#fde68a'; elSubBox.style.borderColor='rgba(253,230,138,0.62)';
   } else if(seg.tag === 'REASON'){
-    elSubL1.style.fontSize='20px'; elSubL2.style.fontSize='19.5px'; elSubJp.style.fontSize='14px';
+    elSubL1.style.fontSize='20.5px'; elSubL2.style.fontSize='20px'; elSubJp.style.fontSize='14.5px';
     elSubL2.style.color='#00ff9d'; elSubBox.style.borderColor='rgba(0,255,157,0.72)';
   } else if(seg.tag === 'HOOK'){
-    elSubL1.style.fontSize='21.5px'; elSubL2.style.fontSize='19.5px'; elSubJp.style.fontSize='14.5px';
+    elSubL1.style.fontSize='22px'; elSubL2.style.fontSize='20px'; elSubJp.style.fontSize='14.8px';
     elSubL2.style.color='#38bdf8'; elSubBox.style.borderColor='rgba(56,189,248,0.68)';
   } else {
-    elSubL1.style.fontSize='22.5px'; elSubL2.style.fontSize='20.5px'; elSubJp.style.fontSize='14.8px';
+    elSubL1.style.fontSize='23px'; elSubL2.style.fontSize='21px'; elSubJp.style.fontSize='15px';
     elSubL2.style.color = (seg.tag==='PROFIT') ? '#00e676' : ((seg.tag==='CHANNEL') ? '#4cc9f0' : '#ffd166');
     elSubBox.style.borderColor='rgba(76,201,240,0.48)';
   }
@@ -2110,16 +2129,22 @@ window.__renderFrame=function(fi){
     setResultOverlayVisual(1.0, Math.min(1.0, (t - C.playEnd) / 0.85), true);
   }
 
+  // 확정 8종 표정 자동 매핑 (dollar · wink · spotted · happy · bullish · heart · star · scan)
   let bMode='scan', bTag='SCANNING', tagCol='#00e5ff';
-  if(isLoop){ bMode='scan'; bTag='READY'; tagCol='#00e5ff'; }
-  else if(seg.tag==='REASON'){ bMode='reason'; bTag='SIGNAL KEY'; tagCol='#00ff9d'; }
-  else if(h3){ bMode='tp3'; bTag='TP3 HIT!'; tagCol='#ffd166'; }
-  else if(h2){ bMode='tp2'; bTag='TP2 SHIELD'; tagCol='#06d6a0'; }
-  else if(h1){ bMode='tp1'; bTag='TP1 HIT'; tagCol='#4cc9f0'; }
+  if(isThumb){ bMode='dollar'; bTag='PROFIT $$$'; tagCol='#00f59b'; }
+  else if(isLoop){ bMode='scan'; bTag='READY'; tagCol='#00e5ff'; }
+  else if(seg.tag==='INTRO'){ bMode='wink'; bTag='HELLO! ;)'; tagCol='#38bdf8'; }
+  else if(seg.tag==='REASON'){ bMode='star'; bTag='SIGNAL KEY ★'; tagCol='#ffd166'; }
+  else if(seg.tag==='SUPPORT' || seg.tag==='FOLLOW'){ bMode='heart'; bTag='THANK YOU ♥'; tagCol='#ff5c93'; }
+  else if(seg.tag==='CHANNEL'){ bMode='wink'; bTag='VISIT US ;)'; tagCol='#38bdf8'; }
+  else if(h3 || seg.tag==='PROFIT'){ bMode='dollar'; bTag='PROFIT $$$'; tagCol='#00f59b'; }
+  else if(h2){ bMode='bullish'; bTag='TP2 SHIELD'; tagCol='#00ff9d'; }
+  else if(h1){ bMode='happy'; bTag='TP1 ^_^'; tagCol='#22d3ee'; }
+  else if(isPlay && showIdx <= C.entryIdx + 2){ bMode='spotted'; bTag='ENTRY !'; tagCol='#67e8f9'; }
 
   drawFX(t, showIdx, h1, h2, h3);
   renderAIIntroOverlay(t);
-  window.renderCyberBull3D('bot-bull-cv', t, bMode, { phase: 0.0 });
+  window.renderCyberBull3D('bot-bull-cv', t, bMode, { phase: 0.0, showRing: true });
   const bt=document.getElementById('bot-mode-tag');
   if(bt){ bt.textContent=bTag; bt.style.color=tagCol; bt.style.borderColor=tagCol; }
   const spk = C.segs.some(s=>t>=s.a0 && t<=s.a1);
@@ -2139,11 +2164,16 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
             html_content = (
                 html_tpl
                 .replace("__LW_JS__", _get_lw_charts_script_tags())
+                .replace("__TOP_H__", str(TOPBAR_H))
+                .replace("__CHART_H__", str(CHART_BOX_H))
+                .replace("__CHART_INNER_H__", str(CHART_BOX_H - 8))
+                .replace("__BOT_H__", str(BOTTOM_PANEL_H))
+                .replace("__FOOT_H__", str(FOOTER_H))
                 .replace("__AI_INTRO_CSS__", AI_INTRO_CSS)
                 .replace("__AI_INTRO_HTML__", intro_html)
                 .replace("__AI_INTRO_JS__", get_ai_intro_js())
                 .replace("__BULL_3D_JS__", get_bull_3d_js())
-                .replace("__BULL_BOT_HTML__", build_bull_bot_html(184, canvas_id="bot-bull-cv", tag_id="bot-mode-tag", init_tag="SCANNING"))
+                .replace("__BULL_BOT_HTML__", build_bull_bot_html(274, canvas_id="bot-bull-cv", tag_id="bot-mode-tag", init_tag="SCANNING", height_px=292))
                 .replace("__SUB_JP_DISP__", sub_jp_display)
                 .replace("__SYM__", f"${base}USDT.P")
                 .replace("__TFLBL__", tf_label)
@@ -2154,7 +2184,6 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
                 .replace("__EXIT_DT__", exit_dt_str)
                 .replace("__ENTRY_P__", fmt_price(entry_p))
                 .replace("__ENTRY_DT__", entry_dt_str)
-                .replace("__UI_BADGE__", ui_badge)
                 .replace("__INIT_STEP__", ui_init_step)
                 .replace("__WAVE_BARS__", wave_bars)
                 .replace("__UI_FOOTER__", ui_footer)
@@ -2216,7 +2245,7 @@ def generate_profit_replay_video_bytes(close_info, lang="kr_jp"):
 
 
 # =============================================================================
-# 6. 정적 초고화질 PNG 폴백 렌더러 (1920x2560 · @BCS_scanner 리브랜딩)
+# 6. 정적 초고화질 PNG 폴백 렌더러 (1920x2560 · @BCS_scanner · 슬림 상단 84px 반영)
 # =============================================================================
 def _render_tradingview_lightweight_chart(df, res, chart_tf="60"):
     if not _ensure_playwright():
@@ -2285,21 +2314,21 @@ def _render_tradingview_lightweight_chart(df, res, chart_tf="60"):
 *{{box-sizing:border-box;margin:0;padding:0}}
 body{{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-system,sans-serif;color:#d1d4dc;width:960px;height:1280px;overflow:hidden}}
 .tv-wrap{{width:960px;height:1280px;display:flex;flex-direction:column}}
-.tv-topbar{{height:112px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 20px}}
+.tv-topbar{{height:{TOPBAR_H}px;background:#141b2c;border-bottom:1px solid #24304a;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 18px}}
 .tb-row{{display:flex;align-items:center;justify-content:space-between}}
-.tv-symbol{{font-size:26px;font-weight:900;color:#fff}}.tv-tf-badge{{background:#233150;color:#e0e7f1;font-size:13.5px;font-weight:800;padding:4px 10px;border-radius:5px;margin-left:8px}}
-.tv-score-pill{{background:#2563eb;color:#fff;font-size:13px;font-weight:800;padding:5px 12px;border-radius:6px}}
-#chart-box{{position:relative;width:960px;height:836px}}
-#bottom-panel{{height:300px;background:#0c1220;border-top:2px solid #24324f;padding:18px 24px;display:flex;flex-direction:column;justify-content:center;gap:14px}}
+.tv-symbol{{font-size:23px;font-weight:900;color:#fff}}.tv-tf-badge{{background:#233150;color:#e0e7f1;font-size:12px;font-weight:800;padding:3px 8px;border-radius:5px;margin-left:8px}}
+.tv-score-pill{{background:#2563eb;color:#fff;font-size:12px;font-weight:800;padding:3px 10px;border-radius:6px}}
+#chart-box{{position:relative;width:960px;height:{CHART_BOX_H}px}}
+#bottom-panel{{height:{BOTTOM_PANEL_H}px;background:#0c1220;border-top:2px solid #24324f;padding:18px 24px;display:flex;flex-direction:column;justify-content:center;gap:14px}}
 .cc-cta{{background:rgba(37,99,235,0.18);border:1.5px solid rgba(76,201,240,0.45);border-radius:12px;padding:14px 20px;font-size:23px;font-weight:900;color:#fff;text-align:center}}
 .cc-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}
 .cc-box{{background:#161e30;border:1px solid #2a344c;border-radius:12px;padding:15px 10px;text-align:center}}
 .cc-k{{font-size:13px;color:#94a3b8;display:block}}.cc-v{{font-size:21px;font-weight:900;color:#fff;display:block;margin-top:4px}}
-.tv-footer{{height:32px;background:#070a12;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}}
+.tv-footer{{height:{FOOTER_H}px;background:#070a12;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}}
 </style></head><body><div class="tv-wrap">
   <div class="tv-topbar">
     <div class="tb-row"><div><span class="tv-symbol">${base}USDT.P</span><span class="tv-tf-badge">{tf_label}</span></div><span class="tv-score-pill">{track_badge} · {score} pts</span></div>
-    <div class="tb-row"><span style="font-size:14px;color:#26a69a">O {fmt_price(open_last)} H {fmt_price(high_last)} L {fmt_price(low_last)} C {fmt_price(price)}</span><span style="font-size:13px;color:#b2b5be">{kst_str}</span></div>
+    <div class="tb-row"><span style="font-size:12.5px;color:#26a69a">O {fmt_price(open_last)} H {fmt_price(high_last)} L {fmt_price(low_last)} C {fmt_price(price)}</span><span style="font-size:12px;color:#b2b5be">{kst_str}</span></div>
   </div>
   <div id="chart-box"></div>
   <div id="bottom-panel">
@@ -2316,7 +2345,7 @@ body{{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-sy
 const lowPiv={low_piv},highPiv={high_piv},upComp={up_comp},downComp={down_comp},decimals={decimals};
 function invScale(y){{if(y>highPiv)return highPiv+(y-highPiv)/Math.max(upComp,1e-6);if(y<lowPiv)return lowPiv-(lowPiv-y)/Math.max(downComp,1e-6);return y;}}
 function fmtReal(val){{const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{{minimumFractionDigits:2,maximumFractionDigits:2}}):p.toFixed(decimals);}}
-const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:836,layout:{{background:{{type:'solid',color:'#0b101d'}},textColor:'#d1d4dc'}},grid:{{vertLines:{{color:'#162033'}},horzLines:{{color:'#162033'}}}},watermark:{{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#24304a'}},timeScale:{{borderColor:'#24304a',timeVisible:true}},localization:{{priceFormatter:fmtReal}}}});
+const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:{CHART_BOX_H},layout:{{background:{{type:'solid',color:'#0b101d'}},textColor:'#d1d4dc'}},grid:{{vertLines:{{color:'#162033'}},horzLines:{{color:'#162033'}}}},watermark:{{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#24304a'}},timeScale:{{borderColor:'#24304a',timeVisible:true}},localization:{{priceFormatter:fmtReal}}}});
 const cs=chart.addCandlestickSeries({{upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{{type:'custom',minMove:{min_move},formatter:fmtReal}}}});
 const cData={json.dumps(candles_js)};
 cs.setData([...cData,...{json.dumps(whitespace_js)}]);
