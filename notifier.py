@@ -99,6 +99,45 @@ def get_last_video_error():
     return LAST_VIDEO_ERROR
 
 
+def _safe_retry_after(resp, default_sec=3):
+    """HTTP 429 응답에서 retry_after 초를 예외 없이 안전 추출"""
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            return max(1, int(to_float((data.get("parameters") or {}).get("retry_after"), default_sec)))
+    except Exception:
+        pass
+    return default_sec
+
+
+def _safe_tp_triplet(tps, tp_pcts, ref_price, tp_labels=None):
+    """TP 3단 리스트 길이 부족 시 IndexError 없이 안전 보정"""
+    p = max(to_float(ref_price, 0.0), 1e-8)
+    def_tps = [p * 1.08, p * 1.15, p * 1.22]
+    def_pcts = [8.0, 15.0, 22.0]
+    def_lbls = ["단기 매물대 저항", "1H 주요 저항구간", "Fib 1.618 확장목표"]
+
+    raw_tps = list(tps) if isinstance(tps, (list, tuple)) else []
+    raw_pcts = list(tp_pcts) if isinstance(tp_pcts, (list, tuple)) else []
+    raw_lbls = list(tp_labels) if isinstance(tp_labels, (list, tuple)) else []
+
+    out_tps = [
+        to_float(raw_tps[i], def_tps[i]) if (i < len(raw_tps) and to_float(raw_tps[i], 0.0) > 0) else def_tps[i]
+        for i in range(3)
+    ]
+    out_pcts = [
+        round(to_float(raw_pcts[i], def_pcts[i]), 1)
+        if i < len(raw_pcts)
+        else round((out_tps[i] - p) / p * 100.0, 1)
+        for i in range(3)
+    ]
+    out_lbls = [
+        str(raw_lbls[i]) if (i < len(raw_lbls) and str(raw_lbls[i]).strip()) else def_lbls[i]
+        for i in range(3)
+    ]
+    return out_tps, out_pcts, out_lbls
+
+
 def _get_lw_charts_script_tags():
     """로컬 LightweightCharts JS 번들 우선 로드 + unpkg/jsdelivr 이중 CDN 폴백"""
     lw_unpkg = clean_url(f"{SCHEME}unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js")
@@ -318,9 +357,7 @@ def build_briefing_message(res, now_str):
     sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
     sl_note = res.get("sl_note", f"장기 고정손절(-{sl_pct}%)" if is_long else f"고정손절(-{sl_pct}%)")
 
-    tps = res.get("tps") or [price * 1.08, price * 1.15, price * 1.22]
-    tp_pcts = res.get("tp_pcts") or [8.0, 15.0, 22.0]
-    tp_labels = res.get("tp_labels") or ["단기 매물대 저항", "1H 주요 저항구간", "Fib 1.618 확장목표"]
+    tps, tp_pcts, tp_labels = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price, res.get("tp_labels"))
     reasons = res.get("reasons") or []
     trail_drop = 10 if is_long else 4
 
@@ -589,9 +626,8 @@ def build_x_post_message(res):
     sl_p = to_float(res.get("stop_price"))
     sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
 
-    tps = res.get("tps") or [price * 1.08, price * 1.15, price * 1.22]
-    tp_pcts = res.get("tp_pcts") or [8.0, 15.0, 22.0]
-    p1, p2, p3 = round(to_float(tp_pcts[0], 8.0), 1), round(to_float(tp_pcts[1], 15.0), 1), round(to_float(tp_pcts[2], 22.0), 1)
+    tps, tp_pcts, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price)
+    p1, p2, p3 = tp_pcts[0], tp_pcts[1], tp_pcts[2]
 
     jp_header = "上昇可能性の高いコインをスキャンしました\n#仮想通貨 #コインシグナル\n\n"
     footer_tags = "#코인시황 #코인신호 #코인 #재테크"
@@ -624,9 +660,8 @@ def build_rumble_signal_post_message(res):
     e_high = to_float(res.get("entry_high"), price * 1.0015)
     sl_p = to_float(res.get("stop_price"))
     sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
-    tps = res.get("tps") or [price * 1.08, price * 1.15, price * 1.22]
-    tp_pcts = res.get("tp_pcts") or [8.0, 15.0, 22.0]
-    p1, p2, p3 = round(to_float(tp_pcts[0], 8.0), 1), round(to_float(tp_pcts[1], 15.0), 1), round(to_float(tp_pcts[2], 22.0), 1)
+    tps, tp_pcts, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price)
+    p1, p2, p3 = tp_pcts[0], tp_pcts[1], tp_pcts[2]
 
     long_prefix = "【Long-Term Position】Expected Holding: 1+ Month\n" if is_long else ""
     title_prefix = "[Long-Term] " if is_long else ""
@@ -871,7 +906,26 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
         ends.append(ei)
         cursor = ei
 
-    final_total_sec = min(MAX_VIDEO_SEC, max(22.0, cursor + 1.00))
+    # 마지막 진입근거 음성이 절대 중도 절단되지 않도록 안전 확보
+    final_total_sec = max(22.0, cursor + 0.85)
+    if final_total_sec > MAX_VIDEO_SEC:
+        gap = 0.25
+        s1 = max(e0 + gap, 3.02)
+        e1 = s1 + durs[1]
+        arrow_start_sec = max(e1 + gap, 7.60)
+        s2 = arrow_start_sec
+        e2 = s2 + durs[2]
+        arrow_end_sec = max(e2 + 0.20, arrow_start_sec + 4.40)
+        s3 = max(e2 + gap, arrow_end_sec - 0.10)
+        e3 = s3 + durs[3]
+        starts, ends, cursor = [s0, s1, s2, s3], [e0, e1, e2, e3], e3
+        for i in range(4, len(raw_specs)):
+            si = cursor + gap
+            ei = si + durs[i]
+            starts.append(si)
+            ends.append(ei)
+            cursor = ei
+        final_total_sec = max(cursor + 0.70, min(MAX_VIDEO_SEC, cursor + 0.85))
 
     segments = []
     for i, sp in enumerate(raw_specs):
@@ -898,7 +952,7 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
 
 def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, created_at, tmpdir, lang="kr_jp"):
     """
-    [익절 리플레이 영상 나레이션 · AI 엔진 2초 오프닝 + 진입근거 맨 마지막 배치 (최대 45초 대응)]
+    [익절 리플레이 영상 나레이션 · AI 엔진 2초 오프닝 + 진입근거 맨 마지막 배치 (중도 절단 방지)]
     - kr_jp (X용 · 6단계): 1/6 오프닝 → 2/6 끝까지 확인 훅 → 3/6 수익마감 → 4/6 후원 → 5/6 팔로우 → 6/6 포착근거(마지막)
     - en (럼블 · 7단계): 1/7 오프닝 → 2/7 끝까지 확인 훅 → 3/7 수익마감 → 4/7 TIP후원 → 5/7 팔로우 → 6/7 채널방문 → 7/7 포착근거(마지막)
     """
@@ -1019,7 +1073,25 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
         ends.append(ei)
         cursor = ei
 
-    final_total_sec = min(MAX_VIDEO_SEC, max(30.0, cursor + 1.00))
+    # 전체 길이가 MAX_VIDEO_SEC을 넘으면 앞 구간 유휴 간격을 자동 압축하되, 마지막 진입근거 음성은 절대 자르지 않음
+    final_total_sec = max(30.0, cursor + 0.90)
+    if final_total_sec > MAX_VIDEO_SEC:
+        gap = 0.28
+        s1 = max(e0 + gap, 3.02)
+        e1 = s1 + durs[1]
+        s2 = max(e1 + 0.55, 9.60)
+        e2 = s2 + durs[2]
+        play_end_sec = max(14.50, e2 + 0.45)
+        s3 = max(e2 + gap, play_end_sec - 0.35)
+        e3 = s3 + durs[3]
+        starts, ends, cursor = [s0, s1, s2, s3], [e0, e1, e2, e3], e3
+        for i in range(4, len(raw_specs)):
+            si = cursor + gap
+            ei = si + durs[i]
+            starts.append(si)
+            ends.append(ei)
+            cursor = ei
+        final_total_sec = max(cursor + 0.75, min(MAX_VIDEO_SEC, cursor + 0.90))
 
     segments = []
     for i, sp in enumerate(raw_specs):
@@ -1063,7 +1135,7 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
         return None
 
     symbol = str(res.get("symbol", "")).upper().strip()
-    base = res.get("base_coin") or res.get("base") or symbol.replace("USDT", "")
+    base = str(res.get("base_coin") or res.get("base") or symbol.replace("USDT", "")).upper()
     orig_entry = to_float(res.get("price"))
     if not symbol or orig_entry <= 0:
         LAST_VIDEO_ERROR = f"유효하지 않은 포착 심볼/가격({symbol}, {orig_entry})"
@@ -1081,13 +1153,14 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
 
     latest_row = df.iloc[-1]
     price = to_float(latest_row["close"], orig_entry)
+    if price <= 0:
+        price = orig_entry
     ratio_adj = price / orig_entry if orig_entry > 0 else 1.0
     sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
-    sl_p = to_float(res.get("stop_price"), price * (1.0 - sl_pct / 100.0)) * ratio_adj
-    tps = res.get("tps") or [price * 1.08, price * 1.15, price * 1.22]
-    tp_pcts = res.get("tp_pcts") or [8.0, 15.0, 22.0]
-    tp1_p, tp2_p, tp3_p = to_float(tps[0], price * 1.08) * ratio_adj, to_float(tps[1], price * 1.15) * ratio_adj, to_float(tps[2], price * 1.22) * ratio_adj
-    p1, p2, p3 = round(to_float(tp_pcts[0], 8.0), 1), round(to_float(tp_pcts[1], 15.0), 1), round(to_float(tp_pcts[2], 22.0), 1)
+    sl_p = to_float(res.get("stop_price"), orig_entry * (1.0 - sl_pct / 100.0)) * ratio_adj
+    tps_safe, tp_pcts_safe, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), orig_entry)
+    tp1_p, tp2_p, tp3_p = tps_safe[0] * ratio_adj, tps_safe[1] * ratio_adj, tps_safe[2] * ratio_adj
+    p1, p2, p3 = tp_pcts_safe[0], tp_pcts_safe[1], tp_pcts_safe[2]
 
     candle_min_low, candle_max_high = to_float(df["low"].min(), price * 0.97), to_float(df["high"].max(), price * 1.02)
     low_piv, high_piv = min(candle_min_low, price * 0.988), max(candle_max_high, price * 1.010)
@@ -1127,7 +1200,7 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
 
     ws_tail = [{"time": candles_js[-1]["time"] + (i * step_sec)} for i in range(1, 31)]
     entry_idx = len(candles_js) - 1
-    replay_start_idx = max(12, int(len(candles_js) * 0.28))
+    replay_start_idx = min(max(0, entry_idx - 2), max(12, int(len(candles_js) * 0.28)))
 
     high_idx = int(df["high"].astype(float).idxmax())
     low_idx = int(df["low"].astype(float).idxmin())
@@ -1547,17 +1620,17 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
                 .replace("__BULL_3D_JS__", get_bull_3d_js())
                 .replace("__BULL_BOT_HTML__", build_bull_bot_html(274, canvas_id="bot-bull-cv", tag_id="bot-mode-tag", init_tag="SCANNING", height_px=292))
                 .replace("__SUB_JP_DISP__", sub_jp_display)
-                .replace("__SYM__", f"${base}USDT.P")
-                .replace("__TFLBL__", tf_label)
-                .replace("__TRK_BADGE__", f"{track_badge} · {score} pts")
-                .replace("__HANDLE__", WATERMARK_HANDLE)
-                .replace("__FIB_TAG__", fib_dir_tag)
-                .replace("__INIT_PHASE__", ui_phases["thumb"])
+                .replace("__SYM__", html.escape(f"${base}USDT.P"))
+                .replace("__TFLBL__", html.escape(tf_label))
+                .replace("__TRK_BADGE__", html.escape(f"{track_badge} · {score} pts"))
+                .replace("__HANDLE__", html.escape(WATERMARK_HANDLE))
+                .replace("__FIB_TAG__", html.escape(fib_dir_tag))
+                .replace("__INIT_PHASE__", html.escape(ui_phases["thumb"]))
                 .replace("__T1S__", fmt_price(tp1_p)).replace("__T2S__", fmt_price(tp2_p)).replace("__T3S__", fmt_price(tp3_p))
                 .replace("__P1__", f"{p1:g}").replace("__P2__", f"{p2:g}").replace("__P3__", f"{p3:g}")
-                .replace("__INIT_STEP__", ui_init_step)
+                .replace("__INIT_STEP__", html.escape(ui_init_step))
                 .replace("__WAVE_BARS__", wave_bars)
-                .replace("__UI_FOOTER__", ui_footer)
+                .replace("__UI_FOOTER__", html.escape(ui_footer))
                 .replace("__CFG_JSON__", json.dumps(cfg_obj, ensure_ascii=False))
             )
 
@@ -1620,7 +1693,7 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
         return None
 
     symbol = str(close_info.get("symbol", "")).upper().strip()
-    base = close_info.get("base_coin") or symbol.replace("USDT", "")
+    base = str(close_info.get("base_coin") or symbol.replace("USDT", "")).upper()
     entry_p = to_float(close_info.get("entry_price"))
     if not symbol or entry_p <= 0:
         LAST_VIDEO_ERROR = f"유효하지 않은 심볼/진입가({symbol}, {entry_p})"
@@ -1655,6 +1728,15 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
         return None
 
     df = df_raw.drop_duplicates(subset=["timestamp"], keep="last").sort_values("timestamp", ascending=True).reset_index(drop=True)
+    # 가격 단위 불일치 이상치 캔들 제거
+    try:
+        ratio_c = df["close"].astype(float) / entry_p
+        df_clean = df[(ratio_c >= 0.20) & (ratio_c <= 15.0)].reset_index(drop=True)
+        if len(df_clean) >= 6:
+            df = df_clean
+    except Exception:
+        pass
+
     df["ma5"] = df["close"].rolling(5, min_periods=2).mean()
     df["ma9"] = df["close"].rolling(9, min_periods=3).mean()
     df["ma20"] = df["close"].rolling(20, min_periods=5).mean()
@@ -1680,8 +1762,8 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
     close_type = str(close_info.get("close_type", "TP3_TRAILING"))
     sl_pct = int(round(to_float(close_info.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
     sl_p = to_float(close_info.get("initial_stop_price"), entry_p * (1.0 - sl_pct / 100.0))
-    tps = close_info.get("tps") or [entry_p * 1.08, entry_p * 1.15, entry_p * 1.22]
-    tp1_p, tp2_p, tp3_p = to_float(tps[0], entry_p * 1.08), to_float(tps[1], entry_p * 1.15), to_float(tps[2], entry_p * 1.22)
+    tps_safe, _, _ = _safe_tp_triplet(close_info.get("tps"), None, entry_p)
+    tp1_p, tp2_p, tp3_p = tps_safe[0], tps_safe[1], tps_safe[2]
     p1, p2, p3 = round((tp1_p - entry_p) / entry_p * 100.0, 1), round((tp2_p - entry_p) / entry_p * 100.0, 1), round((tp3_p - entry_p) / entry_p * 100.0, 1)
 
     max_high_val = max(to_float(close_info.get("max_high_price"), entry_p), to_float(df_win["high"].max(), entry_p))
@@ -2175,18 +2257,18 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
                 .replace("__BULL_3D_JS__", get_bull_3d_js())
                 .replace("__BULL_BOT_HTML__", build_bull_bot_html(274, canvas_id="bot-bull-cv", tag_id="bot-mode-tag", init_tag="SCANNING", height_px=292))
                 .replace("__SUB_JP_DISP__", sub_jp_display)
-                .replace("__SYM__", f"${base}USDT.P")
-                .replace("__TFLBL__", tf_label)
-                .replace("__POS_BADGE__", pos_badge)
-                .replace("__HANDLE__", WATERMARK_HANDLE)
+                .replace("__SYM__", html.escape(f"${base}USDT.P"))
+                .replace("__TFLBL__", html.escape(tf_label))
+                .replace("__POS_BADGE__", html.escape(pos_badge))
+                .replace("__HANDLE__", html.escape(WATERMARK_HANDLE))
                 .replace("__EXIT_HEAD__", html.escape(exit_headline))
                 .replace("__EXIT_P__", fmt_price(exit_p))
-                .replace("__EXIT_DT__", exit_dt_str)
+                .replace("__EXIT_DT__", html.escape(exit_dt_str))
                 .replace("__ENTRY_P__", fmt_price(entry_p))
-                .replace("__ENTRY_DT__", entry_dt_str)
-                .replace("__INIT_STEP__", ui_init_step)
+                .replace("__ENTRY_DT__", html.escape(entry_dt_str))
+                .replace("__INIT_STEP__", html.escape(ui_init_step))
                 .replace("__WAVE_BARS__", wave_bars)
-                .replace("__UI_FOOTER__", ui_footer)
+                .replace("__UI_FOOTER__", html.escape(ui_footer))
                 .replace("__CFG_JSON__", json.dumps(cfg_obj, ensure_ascii=False))
             )
 
@@ -2251,23 +2333,24 @@ def _render_tradingview_lightweight_chart(df, res, chart_tf="60"):
     if not _ensure_playwright():
         return None
     symbol = res.get("symbol", "")
-    base = res.get("base_coin") or res.get("base") or symbol.replace("USDT", "")
+    base = str(res.get("base_coin") or res.get("base") or symbol.replace("USDT", "")).upper()
     score = res.get("score", 88)
     track_type = res.get("track_type", "TRACK_A")
     is_long = bool(res.get("is_long_term") or track_type == "TRACK_D")
     sub_s = str(res.get("sub_strategy", "")).upper()
 
     latest_row = df.iloc[-1]
-    price = to_float(latest_row["close"], to_float(res.get("price")))
+    orig_entry = to_float(res.get("price"))
+    price = to_float(latest_row["close"], orig_entry)
+    if price <= 0:
+        price = orig_entry
     open_last, high_last, low_last = to_float(latest_row["open"], price), to_float(latest_row["high"], price), to_float(latest_row["low"], price)
-    orig_entry = to_float(res.get("price"), price)
     ratio_adj = price / orig_entry if orig_entry > 0 else 1.0
     sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
-    sl_p = to_float(res.get("stop_price"), price * (1.0 - sl_pct / 100.0)) * ratio_adj
-    tps = res.get("tps") or [price * 1.08, price * 1.15, price * 1.22]
-    tp_pcts = res.get("tp_pcts") or [8.0, 15.0, 22.0]
-    tp1_p, tp2_p, tp3_p = to_float(tps[0]) * ratio_adj, to_float(tps[1]) * ratio_adj, to_float(tps[2]) * ratio_adj
-    p1, p2, p3 = round(to_float(tp_pcts[0], 8.0), 1), round(to_float(tp_pcts[1], 15.0), 1), round(to_float(tp_pcts[2], 22.0), 1)
+    sl_p = to_float(res.get("stop_price"), orig_entry * (1.0 - sl_pct / 100.0)) * ratio_adj
+    tps_safe, tp_pcts_safe, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), orig_entry)
+    tp1_p, tp2_p, tp3_p = tps_safe[0] * ratio_adj, tps_safe[1] * ratio_adj, tps_safe[2] * ratio_adj
+    p1, p2, p3 = tp_pcts_safe[0], tp_pcts_safe[1], tp_pcts_safe[2]
 
     candle_min_low, candle_max_high = to_float(df["low"].min(), price * 0.97), to_float(df["high"].max(), price * 1.02)
     low_piv, high_piv = min(candle_min_low, price * 0.988), max(candle_max_high, price * 1.010)
@@ -2327,12 +2410,12 @@ body{{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-sy
 .tv-footer{{height:{FOOTER_H}px;background:#070a12;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11.5px;color:#8e94a4;font-weight:600}}
 </style></head><body><div class="tv-wrap">
   <div class="tv-topbar">
-    <div class="tb-row"><div><span class="tv-symbol">${base}USDT.P</span><span class="tv-tf-badge">{tf_label}</span></div><span class="tv-score-pill">{track_badge} · {score} pts</span></div>
+    <div class="tb-row"><div><span class="tv-symbol">${html.escape(base)}USDT.P</span><span class="tv-tf-badge">{html.escape(tf_label)}</span></div><span class="tv-score-pill">{html.escape(track_badge)} · {score} pts</span></div>
     <div class="tb-row"><span style="font-size:12.5px;color:#26a69a">O {fmt_price(open_last)} H {fmt_price(high_last)} L {fmt_price(low_last)} C {fmt_price(price)}</span><span style="font-size:12px;color:#b2b5be">{kst_str}</span></div>
   </div>
   <div id="chart-box"></div>
   <div id="bottom-panel">
-    <div class="cc-cta">{WATERMARK_HANDLE} ({BRAND_NAME}) 팔로우+알림설정 해주세요 ♥</div>
+    <div class="cc-cta">{html.escape(WATERMARK_HANDLE)} ({html.escape(BRAND_NAME)}) 팔로우+알림설정 해주세요 ♥</div>
     <div class="cc-grid">
       <div class="cc-box"><span class="cc-k">포착 현재가</span><span class="cc-v">${fmt_price(price)}</span></div>
       <div class="cc-box"><span class="cc-k">손절가 (SL)</span><span class="cc-v" style="color:#ef476f">${fmt_price(sl_p)}</span></div>
@@ -2340,7 +2423,7 @@ body{{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-sy
       <div class="cc-box"><span class="cc-k">최종 목표 (TP3)</span><span class="cc-v" style="color:#ffd166">${fmt_price(tp3_p)}</span></div>
     </div>
   </div>
-  <div class="tv-footer"><span>{VIDEO_FOOTER_NFA_KR}</span><span>{WATERMARK_HANDLE}</span></div>
+  <div class="tv-footer"><span>{html.escape(VIDEO_FOOTER_NFA_KR)}</span><span>{html.escape(WATERMARK_HANDLE)}</span></div>
 </div><script>
 const lowPiv={low_piv},highPiv={high_piv},upComp={up_comp},downComp={down_comp},decimals={decimals};
 function invScale(y){{if(y>highPiv)return highPiv+(y-highPiv)/Math.max(upComp,1e-6);if(y<lowPiv)return lowPiv-(lowPiv-y)/Math.max(downComp,1e-6);return y;}}
@@ -2415,8 +2498,7 @@ def send_telegram_single(text, reply_markup=None):
             if resp.status_code == 200:
                 return True
             if resp.status_code == 429:
-                wait_s = int(to_float((resp.json().get("parameters") or {}).get("retry_after"), 3))
-                time.sleep(wait_s + 0.5)
+                time.sleep(_safe_retry_after(resp, 3) + 0.5)
                 continue
             print(f"[sendMessage 오류 {attempt + 1}/3] HTTP {resp.status_code}: {resp.text[:160]}")
         except Exception as e:
@@ -2445,8 +2527,7 @@ def send_telegram_photo_with_caption(photo_bytes, caption_text="", reply_markup=
                 time.sleep(0.7)
                 return True
             if resp.status_code == 429:
-                wait_s = int(to_float((resp.json().get("parameters") or {}).get("retry_after"), 3))
-                time.sleep(wait_s + 0.5)
+                time.sleep(_safe_retry_after(resp, 3) + 0.5)
                 continue
             print(f"[sendDocument(HD차트) 오류 {attempt + 1}/3] HTTP {resp.status_code}: {resp.text[:160]}")
         except Exception as e:
@@ -2492,8 +2573,7 @@ def send_telegram_video_with_caption(
                 time.sleep(0.8)
                 return True
             if resp.status_code == 429:
-                wait_s = int(to_float((resp.json().get("parameters") or {}).get("retry_after"), 3))
-                time.sleep(wait_s + 0.5)
+                time.sleep(_safe_retry_after(resp, 3) + 0.5)
                 continue
             last_resp_err = f"Telegram HTTP {resp.status_code}: {resp.text[:160]}"
             print(f"[sendVideo 오류 {attempt + 1}/3] {last_resp_err}")
