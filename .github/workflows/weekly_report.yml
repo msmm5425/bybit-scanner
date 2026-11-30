@@ -1,32 +1,39 @@
 name: Weekly Performance Report
-​on:
-schedule:
-# 매주 일요일 23:50 KST (월요일 00:00 정각 스캐너 시작 10분 전 실행)
-- cron: '50 14 * * 0'
-workflow_dispatch:
-​concurrency:
-group: bybit-weekly-report
-cancel-in-progress: true
-​permissions:
-contents: read
-​jobs:
-report:
-runs-on: ubuntu-latest
-timeout-minutes: 10
-steps:
-- name: Checkout repository
-uses: actions/checkout@v4
-​- name: Set up Python
-uses: actions/setup-python@v5
-with:
-python-version: '3.11'
-​- name: Install dependencies
-run: pip install -q requests pandas numpy
-​- name: Run Weekly Report
-env:
-TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-CHAT_ID: ${{ secrets.CHAT_ID }}
-BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
-run: python weekly_report.py
+
+on:
+  schedule:
+    # 매주 일요일 23:50 KST (월요일 00:00 정각 스캐너 시작 10분 전 실행)
+    - cron: '50 14 * * 0'
+  workflow_dispatch:
+
+concurrency:
+  group: bybit-weekly-report
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -q requests pandas numpy
+
+      - name: Run Weekly Report
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+        run: python weekly_report.py
