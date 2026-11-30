@@ -149,10 +149,11 @@
       "btc_1h_pct": 0.01,
       "kst_block": "09-12",
       "cause": "비트 연동 급락 및 지지선 이탈",
-      "autopsy_done": false,
-      "autopsy_type": "",
-      "autopsy_post_high_pct": 0.0,
-      "autopsy_post_low_pct": 0.0
+      "autopsy_done": true,
+      "autopsy_type": "TOXIC_BREAKOUT",
+      "autopsy_post_high_pct": 1.2,
+      "autopsy_post_low_pct": -3.5,
+      "autopsy_rebound_from_entry_pct": -19.9
     },
     {
       "id": "BABYUSDT_1795727419",
@@ -1742,6 +1743,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796069160,
+  "updated_at": 1796069543,
   "engine_ver": "v3"
 }
