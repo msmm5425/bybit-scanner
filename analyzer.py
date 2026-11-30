@@ -375,11 +375,13 @@ def _evaluate_weekly_daily_pro_filter(
 ):
     """
     [전문 트레이더 주봉(1W) · 일봉(1D) 탑다운 + PPO + 상단 일봉 20MA 저항벽 검증]
-    - D6 스프링 obv1d_dead 예외 허용 (자체 4H OBV 반전 검증 신뢰)
+    - 바닥 반전 장기 전략(D4·D5·D6)은 자체 4H OBV 돌파·다이버전스 검증을 신뢰하여 obv1d_dead 예외 허용
     - 신규 상장 코인(1W < 4주)에 1D PPO·OBV 강세 최대 +2점 대체 인정
     """
     out = {"allow": True, "score_adj": 0, "htf_tag": "", "reasons": [], "block_reason": ""}
-    is_spring_d6 = "D6" in str(sub_strategy or "").upper()
+    sub_upper = str(sub_strategy or "").upper()
+    is_spring_d6 = "D6" in sub_upper
+    is_bottom_reversal_d = any(k in sub_upper for k in ("D4", "D5", "D6"))
 
     has_1d = df_1d is not None and not df_1d.empty and len(df_1d) >= 14
     dist_1d_ma20 = 0.0
@@ -483,17 +485,18 @@ def _evaluate_weekly_daily_pro_filter(
 
         weekly_spring_hammer = making_weekly_ll and (w_lwick >= 0.42) and (w_close >= prev_w_low * 1.002) and (w_close >= w_open * 0.995)
 
-        v1w_ma = to_float(v1w.iloc[-min(len(v1w), 12):-1].mean(), 1.0)
-        for idx in (-1, -2):
-            if abs(idx) <= len(df_1w):
-                bo_o, bo_h, bo_l, bo_c, bo_v = (
-                    to_float(o1w.iloc[idx]), to_float(h1w.iloc[idx]),
-                    to_float(l1w.iloc[idx]), to_float(c1w.iloc[idx]), to_float(v1w.iloc[idx]),
-                )
-                uwick = (bo_h - max(bo_o, bo_c)) / max(bo_h - bo_l, 1e-10)
-                if uwick >= 0.62 and bo_c < bo_o and bo_v >= v1w_ma * 2.2 and bo_h >= ma10_1w * 1.15:
-                    weekly_blowoff_top = True
-                    break
+        v1w_ma = to_float(v1w.iloc[-min(len(v1w), 12):-1].mean(), 0.0)
+        if v1w_ma > 0:
+            for idx in (-1, -2):
+                if abs(idx) <= len(df_1w):
+                    bo_o, bo_h, bo_l, bo_c, bo_v = (
+                        to_float(o1w.iloc[idx]), to_float(h1w.iloc[idx]),
+                        to_float(l1w.iloc[idx]), to_float(c1w.iloc[idx]), to_float(v1w.iloc[idx]),
+                    )
+                    uwick = (bo_h - max(bo_o, bo_c)) / max(bo_h - bo_l, 1e-10)
+                    if uwick >= 0.62 and bo_c < bo_o and bo_v >= v1w_ma * 2.2 and bo_h >= ma10_1w * 1.15:
+                        weekly_blowoff_top = True
+                        break
 
         if len(df_1w) >= 6:
             recent_2w_l = to_float(l1w.iloc[-2:].min(), w_low)
@@ -516,10 +519,10 @@ def _evaluate_weekly_daily_pro_filter(
             if (not is_spring_d6) and made_new_30d_low_recently and dd_30d_pct >= 45.0:
                 out.update({"allow": False, "block_reason": f"1D 신저가 폭락 진행형(-{dd_30d_pct:.0f}%)"})
                 return out
-            if obv1d_dead and (not is_spring_d6):
+            if obv1d_dead and (not is_bottom_reversal_d):
                 out.update({"allow": False, "block_reason": "1D OBV 하락 이탈(물량 떠넘기기 의심)"})
                 return out
-            ma20_cut = -15.0 if is_spring_d6 else -12.0
+            ma20_cut = -15.0 if is_bottom_reversal_d else -12.0
             if dist_1d_ma20 <= ma20_cut:
                 out.update({"allow": False, "block_reason": f"1D 20MA 극단 역배열({dist_1d_ma20:+.1f}%)"})
                 return out
@@ -1547,9 +1550,11 @@ def analyze_symbol(
                     vol_metric=bull_vol_2,
                 )
 
-        # [Track B] 🔥 24시간 스윙 구조 실제 돌파 / S-R Flip
+        # [Track B] 🔥 24시간 스윙 구조 실제 돌파 / S-R Flip (리테스트 기준 고점 슬라이스 분리)
         span_24h = min(len(highs) - 2, 96)
         high_24h = to_float(highs.iloc[-span_24h - 2 : -2].max(), price * 1.05)
+        span_24h_flip = min(len(highs) - 5, 96)
+        high_24h_flip = to_float(highs.iloc[-span_24h_flip - 5 : -5].max(), high_24h) if span_24h_flip >= 10 else high_24h
         b_candle_healthy = _is_healthy_bull_candle(curr_o, curr_h, curr_l, curr_c, max_uwick=0.40, min_clv=0.05, min_body_pct=0.15)
 
         close_confirmed_b = (
@@ -1559,13 +1564,13 @@ def analyze_symbol(
             and (bull_vol_2 >= 2.0)
         )
 
-        had_break_recent = to_float(highs.iloc[-5:-1].max(), 0.0) >= high_24h * 1.002
+        had_break_recent = to_float(highs.iloc[-5:-1].max(), 0.0) >= high_24h_flip * 1.002
         retest_red_vr = to_float(vol_ratios.iloc[-2], 0.0) if (prev_c < prev_o) else 0.0
         retest_dry_ok = (retest_red_vr <= bull_vol_5 * 0.85) or (retest_red_vr <= 1.6 and curr_bull_vol >= 1.5)
         sr_flip_retest_b = (
             had_break_recent
-            and (high_24h * 0.988 <= min(curr_l, prev_l) <= high_24h * 1.008)
-            and (high_24h * 1.001 <= curr_c <= high_24h * 1.032)
+            and (high_24h_flip * 0.988 <= min(curr_l, prev_l) <= high_24h_flip * 1.008)
+            and (high_24h_flip * 1.001 <= curr_c <= high_24h_flip * 1.032)
             and b_candle_healthy
             and (bull_vol_5 >= 2.0)
             and retest_dry_ok
@@ -1653,11 +1658,10 @@ def analyze_symbol(
                                         vol_metric=max(bull_vol_2, 1.0),
                                     )
 
-        # [Track A] 💎 TTM 스퀴즈 발사 & 델타 흡수
+        # [Track A] 💎 TTM 스퀴즈 발사 & 델타 흡수 (사전 배제 없이 최종 점수 경쟁)
         if (
             (-5.0 <= change_24h < 12.0)
             and htf_bull
-            and not is_breakout_b
             and (ppo15_turn_up or ppo15_bull)
             and bull_trigger_ok
             and bull_vol_2 >= 1.8
@@ -1689,7 +1693,7 @@ def analyze_symbol(
                     vol_metric=bull_vol_2,
                 )
 
-        # [Track H] 🧬 Top 5 급등 DNA 자동 적응 트랙 (사전 차단 해제 · 최종 정렬에서 본선 우선 채택)
+        # [Track H] 🧬 Top 5 급등 DNA 자동 적응 트랙 (최종 정렬에서 본선 우선 채택)
         if (
             htf_bull
             and curr_c >= ma20_15m_val
