@@ -2,6 +2,20 @@
   "samples": [
     {
       "dna_version": "v4_clean_launchpad",
+      "symbol": "EVAAUSDT",
+      "timestamp": 1795998447,
+      "change_24h": 229.16,
+      "caught_by_scanner": false,
+      "caught_track": "MISSED",
+      "pre_bb_width": 71.92,
+      "pre_vol_dry_ratio": 0.87,
+      "launch_vol_mult": 2.02,
+      "pre_rsi6": 50.0,
+      "pre_1h_ma20_dist": -28.3,
+      "pattern_tag": "과매도 바닥 급반전"
+    },
+    {
+      "dna_version": "v4_clean_launchpad",
       "symbol": "ELSAUSDT",
       "timestamp": 1795911704,
       "change_24h": 18.47,
@@ -58,11 +72,19 @@
     }
   ],
   "active_dna_formula": {
-    "enabled": false,
+    "enabled": true,
     "dna_version": "v4_clean_launchpad",
-    "sample_count": 4,
-    "missed_count": 4,
-    "updated_at": 1795911687
+    "sample_count": 5,
+    "missed_count": 5,
+    "dominant_tag": "초응축 돌파 폭발",
+    "bb_width_max": 7.3,
+    "vol_dry_max": 0.89,
+    "launch_vol_min": 2.2,
+    "pre_rsi_min": 31.3,
+    "pre_rsi_max": 62.9,
+    "ma20_1h_dist_min": -4.0,
+    "ma20_1h_dist_max": 2.87,
+    "updated_at": 1795998420
   },
-  "updated_at": 1795911687
+  "updated_at": 1795998420
 }
