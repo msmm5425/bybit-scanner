@@ -62,9 +62,11 @@ HEAVY_MAJOR_COINS = {
     "BCH", "LTC", "WBTC", "WETH", "STETH", "WSTETH",
 }
 
-# 타 프로젝트 시총 충돌 빈발 단글자·중복 티커 (시총 캐시·조회 중립 처리 대상)
+# 타 프로젝트 시총 충돌 빈발 단글자·중복 티커 (정상 메이저 알트 OP, AR, ZK, GT, 0G는 보존)
 AMBIGUOUS_MC_TICKERS = {
-    "H", "B", "M", "S", "Q", "W", "G", "T", "F", "C", "V", "K", "LIT", "RAIN",
+    "H", "B", "M", "S", "Q", "W", "G", "T", "F", "C", "V", "K",
+    "LIT", "RAIN",
+    "CC", "PI", "FF", "UB", "MX", "BR", "BC", "2Z", "WM", "AB",
 }
 
 # 정밀화된 TradFi / 주식 / ETF / 원자재 + 토큰화 주식(Ondo/Backed 등) 블랙리스트
