@@ -1403,7 +1403,7 @@ const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
   watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},
   rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:true},
   timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},
-  localization:{priceFormatter:fmtReal}
+  localization:{locale:'en-US',priceFormatter:fmtReal}
 });
 chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}).setData([{time:C.candles[0].time,value:C.yBot},{time:C.wsTail[C.wsTail.length-1].time,value:C.yTop}]);
 const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtReal}});
@@ -2004,7 +2004,7 @@ const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{
   watermark:{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'__HANDLE__',fontStyle:'bold'},
   rightPriceScale:{borderColor:'#24304a',scaleMargins:{top:0.06,bottom:0.09},entireTextOnly:true},
   timeScale:{borderColor:'#24304a',timeVisible:true,rightOffset:2},
-  localization:{priceFormatter:fmtP}
+  localization:{locale:'en-US',priceFormatter:fmtP}
 });
 chart.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}).setData([{time:C.candles[0].time,value:C.yMin},{time:C.wsTail[C.wsTail.length-1].time,value:C.yMax}]);
 const candleSeries=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtP}});
@@ -2158,7 +2158,7 @@ window.__renderFrame=function(fi){
     const src=C.candles[i];
     if(i===showIdx && i>C.entryIdx && isPlay && frac<0.999){
       const cN=src.open+(src.close-src.open)*frac;
-      dispC.push({time:src.time,open:src.open,high:Math.max(src.open,cN,src.open+(src.high-src.open)*frac),low:Math.min(src.open,cN,s.open+(s.low-s.open)*frac),close:cN});
+      dispC.push({time:src.time,open:src.open,high:Math.max(src.open,cN,src.open+(src.high-src.open)*frac),low:Math.min(src.open,cN,src.open+(src.low-src.open)*frac),close:cN});
     } else dispC.push(src);
   }
   for(let i=showIdx+1;i<C.candles.length;i++)dispC.push({time:C.candles[i].time});
@@ -2170,7 +2170,7 @@ window.__renderFrame=function(fi){
   ma20Series.setData(C.ma20.slice(0,showIdx+1).filter(Boolean));
 
   const lb=dispC[showIdx], cls=(lb.close>=lb.open)?'tv-val-up':'tv-val-dn';
-  elO.textContent=fmtP(lb.open);elO.className=cls;elH.textContent=fmtP(lb.high);elH.className=cls;
+  elO.textContent=fmtP(lb.open);elO.className=cls;elH.textContent=fmtReal?fmtP(lb.high):fmtP(lb.high);elH.className=cls;
   elL.textContent=fmtP(lb.low);elL.className=cls;elC.textContent=fmtP(lb.close);elC.className=cls;
   elTime.textContent=C.tAll[showIdx];
   elM5.textContent=C.ma5[showIdx]?fmtP(C.ma5[showIdx].value):'-';
@@ -2431,7 +2431,7 @@ body{{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR',-apple-sy
 const lowPiv={low_piv},highPiv={high_piv},upComp={up_comp},downComp={down_comp},decimals={decimals};
 function invScale(y){{if(y>highPiv)return highPiv+(y-highPiv)/Math.max(upComp,1e-6);if(y<lowPiv)return lowPiv-(lowPiv-y)/Math.max(downComp,1e-6);return y;}}
 function fmtReal(val){{const p=invScale(val);if(p<=0)return '0.0000';return p>=1000?p.toLocaleString('en-US',{{minimumFractionDigits:2,maximumFractionDigits:2}}):p.toFixed(decimals);}}
-const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:{CHART_BOX_H},layout:{{background:{{type:'solid',color:'#0b101d'}},textColor:'#d1d4dc'}},grid:{{vertLines:{{color:'#162033'}},horzLines:{{color:'#162033'}}}},watermark:{{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#24304a'}},timeScale:{{borderColor:'#24304a',timeVisible:true}},localization:{{priceFormatter:fmtReal}}}});
+const chart=LightweightCharts.createChart(document.getElementById('chart-box'),{{width:960,height:{CHART_BOX_H},layout:{{background:{{type:'solid',color:'#0b101d'}},textColor:'#d1d4dc'}},grid:{{vertLines:{{color:'#162033'}},horzLines:{{color:'#162033'}}}},watermark:{{visible:true,fontSize:60,horzAlign:'center',vertAlign:'center',color:'rgba(209,212,220,0.13)',text:'{WATERMARK_HANDLE}',fontStyle:'bold'}},rightPriceScale:{{borderColor:'#24304a'}},timeScale:{{borderColor:'#24304a',timeVisible:true}},localization:{{locale:'en-US',priceFormatter:fmtReal}}}});
 const cs=chart.addCandlestickSeries({{upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:false,lastValueVisible:false,priceFormat:{{type:'custom',minMove:{min_move},formatter:fmtReal}}}});
 const cData={json.dumps(candles_js)};
 cs.setData([...cData,...{json.dumps(whitespace_js)}]);
