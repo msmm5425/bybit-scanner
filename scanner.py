@@ -188,7 +188,7 @@ def _write_json_atomic(path, obj):
 
 
 def check_btc_market_regime():
-    """BTC 3단계 마켓 레짐 게이트 (BTCUSDT 1H limit=24 정상 수집)"""
+    """BTC 3단계 마켓 레짐 게이트 (BTCUSDT 1H limit=24 정상 수집 + 일시 장애 1회 재시도)"""
     regime = {
         "gate_mode": "OPEN",
         "gate_locked": False,
@@ -200,10 +200,16 @@ def check_btc_market_regime():
     }
     try:
         df15 = fetch_klines("BTCUSDT", interval="15", limit=24)
+        if df15 is None or df15.empty or len(df15) < 2:
+            time.sleep(0.5)
+            df15 = fetch_klines("BTCUSDT", interval="15", limit=24)
         df1h = fetch_klines("BTCUSDT", interval="60", limit=24)
+        if df1h is None or df1h.empty or len(df1h) < 2:
+            time.sleep(0.5)
+            df1h = fetch_klines("BTCUSDT", interval="60", limit=24)
 
         ok_15, ok_1h = False, False
-        if not df15.empty and len(df15) >= 2:
+        if df15 is not None and not df15.empty and len(df15) >= 2:
             c_now = to_float(df15["close"].iloc[-1])
             o_now = to_float(df15["open"].iloc[-1], c_now)
             c_prev = to_float(df15["close"].iloc[-2], c_now)
@@ -211,7 +217,7 @@ def check_btc_market_regime():
                 regime["btc_15m_pct"] = round(min((c_now - o_now) / o_now * 100.0, (c_now - c_prev) / c_prev * 100.0), 2)
                 ok_15 = True
 
-        if not df1h.empty and len(df1h) >= 2:
+        if df1h is not None and not df1h.empty and len(df1h) >= 2:
             c_now_h = to_float(df1h["close"].iloc[-1])
             o_now_h = to_float(df1h["open"].iloc[-1], c_now_h)
             c_prev_h = to_float(df1h["close"].iloc[-2], c_now_h)
@@ -384,6 +390,15 @@ def _apply_state_cleanup(state, now_ts, rwa_blocked=None):
 
         track_max_age = LONGTERM_TRACK_MAX_AGE_SEC if is_long_t else SHORT_TRACK_MAX_AGE_SEC
         if c_at > 0 and (now_ts - c_at) > track_max_age:
+            if not is_done:
+                t_item["expired_closed"] = True
+                t_item["closed_alerted"] = True
+                t_item["expired_at"] = now_ts
+                ep_exp_k = f"{sym}_{c_at}"
+                if ep_exp_k in signal_episodes and isinstance(signal_episodes[ep_exp_k], dict):
+                    signal_episodes[ep_exp_k]["expired_closed"] = True
+                    signal_episodes[ep_exp_k]["closed_alerted"] = True
+                    signal_episodes[ep_exp_k]["expired_at"] = now_ts
             _record_pruned_tracked(state, sym, c_at, now_ts)
             del tracked[sym]
             continue
@@ -620,27 +635,27 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         "sl_at": int(to_float(t_item.get("sl_at"), 0)),
         "expired_at": int(to_float(t_item.get("expired_at"), 0)),
         "last_checked_ts": int(to_float(t_item.get("last_checked_ts"), 0)),
-        **{fg: bool(t_item.get(fg, False)) for fg in ALL_LOCK_FLAGS},
+def _build_pm_win_payload(symbol, t_item, now_ts, max_fav):
+    return {
+        "symbol": symbol,
+        "track_type": t_item.get("track_type", "TRACK_A"),
+        "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)),
+        "created_at": int(t_item.get("created_at", now_ts)),
+        "win_at": now_ts,
+        "max_favorable_pct": max_fav,
+        "vol_mult": to_float(t_item.get("vol_mult", 1.0)),
+        "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
+        "oi_ratio": to_float(t_item.get("oi_ratio", 0.0)),
+        "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
+        "change_24h": to_float(t_item.get("change_24h", 0.0)),
+        "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
     }
 
 
 def _record_pm_win(symbol, t_item, now_ts, max_fav):
     if postmortem is not None and hasattr(postmortem, "record_win_postmortem"):
         try:
-            postmortem.record_win_postmortem({
-                "symbol": symbol,
-                "track_type": t_item.get("track_type", "TRACK_A"),
-                "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)),
-                "created_at": int(t_item.get("created_at", now_ts)),
-                "win_at": now_ts,
-                "max_favorable_pct": max_fav,
-                "vol_mult": to_float(t_item.get("vol_mult", 1.0)),
-                "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
-                "oi_ratio": to_float(t_item.get("oi_ratio", 0.0)),
-                "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
-                "change_24h": to_float(t_item.get("change_24h", 0.0)),
-                "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
-            })
+            postmortem.record_win_postmortem(_build_pm_win_payload(symbol, t_item, now_ts, max_fav))
         except Exception:
             pass
 
@@ -663,28 +678,9 @@ def _filter_valid_price_df(df_in, entry_ref_val):
         return df_in[mask].copy()
     except Exception:
         return df_in
-
-
-def _fetch_post_candles_no_gap(symbol, interval, created_ms, last_checked_ts, now_ms, fast_limit_sec, max_bars):
-    """보유 시간이 150봉 창구를 넘어도 fetch_klines_window 페이지네이션으로 누락 없이 추적"""
-    age_sec = max(0.0, (now_ms - created_ms) / 1000.0)
-    since_last_sec = max(0.0, (now_ms / 1000.0) - last_checked_ts) if last_checked_ts > 0 else age_sec
-    if age_sec <= fast_limit_sec:
-        return fetch_klines(symbol, interval, limit=150)
-
-    if last_checked_ts > 0 and since_last_sec <= fast_limit_sec:
-        return fetch_klines(symbol, interval, limit=150)
-
-    start_ms = created_ms if last_checked_ts <= 0 else max(created_ms, (last_checked_ts - 7200) * 1000)
-    df_win = fetch_klines_window(symbol, interval=interval, start_ms=start_ms, end_ms=now_ms, max_bars=max_bars)
-    if df_win is not None and not df_win.empty:
-        return df_win
-    return fetch_klines(symbol, interval, limit=150)
-
-
-def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
+def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=None):
     """
-    [전량 홀딩·고정 손절 철학 + 15m/1H 가격 교차검증 + TP2/TP3 전수 확정봉 순회 + AI 엔진 10종 실측수치 연동]
+    [전량 홀딩·고정 손절 철학 + 15m/1H 가격 교차검증 + 시계열 SL/TP 선후 판정 + 스레드 안전 사후기록]
     """
     if t_item.get("tp3_completed") or t_item.get("sl_alerted") or t_item.get("expired_closed") or t_item.get("closed_alerted"):
         return None
@@ -697,6 +693,24 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
     trail_drop_pct = 10 if is_long else 4
     trail_mult = 1.0 - (trail_drop_pct / 100.0)
     horizon_tag = "[장기 포지션] " if is_long else ""
+    base = symbol.replace("USDT", "")
+
+    # 상장폐지·거래중단 심볼 자동 만료 마감 (무한 API 폴링 및 고스트 활성 포지션 방지)
+    if valid_syms and symbol not in valid_syms:
+        t_item["expired_closed"] = True
+        t_item["closed_alerted"] = True
+        t_item["expired_at"] = now_ts
+        t_item["last_checked_ts"] = now_ts
+        return {
+            "messages": [
+                f"ℹ️ {horizon_tag}[상장폐지·거래종료 자동 마감] ${base} ({symbol})\n"
+                f"• 바이비트 선물 목록에서 제외되어 추적을 만료 마감합니다."
+            ],
+            "sl_record": None,
+            "video_payload": None,
+            "pm_win_payload": None,
+            "pm_sl_payload": None,
+        }
 
     confirm_tf_ms = 3600000 if is_long else 900000
     confirm_tf_lbl = "1H" if is_long else "15m"
@@ -712,6 +726,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
 
     hist_min_low, hist_min_close = None, None
     hist_last_close, hist_last_ts_ms = 0.0, 0
+    post_confirm = None
 
     if is_long:
         df_confirm = _fetch_post_candles_no_gap(
@@ -721,6 +736,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
         df_confirm = _filter_valid_price_df(df_confirm, entry_ref)
         if df_confirm is not None and not df_confirm.empty and "timestamp" in df_confirm.columns:
             post_1h = df_confirm[df_confirm["timestamp"] >= created_ms]
+            post_confirm = post_1h
             if not post_1h.empty:
                 p_idx_h = post_1h["high"].idxmax()
                 h_1h = to_float(post_1h.loc[p_idx_h, "high"], default=entry_ref)
@@ -739,6 +755,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
             df_15m = _filter_valid_price_df(df_15m, entry_ref)
         if df_15m is not None and not df_15m.empty and "timestamp" in df_15m.columns:
             post_15m = df_15m[df_15m["timestamp"] >= created_ms]
+            post_confirm = post_15m
             if not post_15m.empty:
                 p_idx = post_15m["high"].idxmax()
                 h_15m = to_float(post_15m.loc[p_idx, "high"], default=entry_ref)
@@ -765,7 +782,6 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
         df_1m = fetch_verified_1m_klines(symbol, entry_ref=entry_ref, limit=30)
     post_1m = df_1m[df_1m["timestamp"] >= created_ms].copy() if not df_1m.empty else df_1m
 
-    base = symbol.replace("USDT", "")
     has_live_price = False
     last_close, last_ts_ms = 0.0, 0
     min_1m_low, min_1m_close = None, None
@@ -843,6 +859,122 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
             "hold_minutes": hold_min,
         }
 
+    def _build_sl_result(trig_price):
+        actual_sl_pct = round(((trig_price - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+        t_item["sl_alerted"] = True
+        t_item["closed_alerted"] = True
+        t_item["sl_at"] = now_ts
+        t_item["exit_price"] = trig_price
+        t_item["realized_weighted_pct"] = actual_sl_pct
+        oi_r_val = to_float(t_item.get("oi_ratio"), 0.0)
+        if oi_r_val <= 0 and to_float(t_item.get("turnover_m"), 0.0) > 0:
+            oi_r_val = round(to_float(t_item.get("oi_m"), 0.0) / to_float(t_item.get("turnover_m"), 1.0) * 100.0, 1)
+        sl_payload = {
+            "symbol": symbol, "track_type": t_item.get("track_type", "TRACK_A"),
+            "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)), "entry_price": entry_ref,
+            "stop_price": init_stop_p, "sl_trigger_price": trig_price,
+            "sl_pct": sl_pct_use, "actual_sl_pct": actual_sl_pct,
+            "created_at": created_at, "sl_at": now_ts,
+            "hold_minutes": hold_min, "max_high_price": max_high, "max_favorable_pct": max_fav,
+            "vol_mult": to_float(t_item.get("vol_mult", 1.0)), "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
+            "oi_m": to_float(t_item.get("oi_m", 0.0)), "oi_ratio": oi_r_val,
+            "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
+            "change_24h": to_float(t_item.get("change_24h", 0.0)),
+            "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
+            "reasons": t_item.get("reasons", []),
+        }
+        sl_basis_txt = "1H 종가 이탈" if is_long else "이탈 확인가"
+        msgs.append(
+            f"⚠️ {horizon_tag}[손절 기준가 이탈] ${base} ({symbol})\n"
+            f"• {sl_basis_txt}: {fmt_price(trig_price)} USDT (손절선 {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
+            f"• 진입 후 최고 상승폭: +{max_fav:.1f}% (보유 {hold_min}분)"
+        )
+        return {
+            "messages": msgs,
+            "sl_record": (f"{symbol}_{created_at}", sl_payload),
+            "video_payload": None,
+            "pm_win_payload": None,
+            "pm_sl_payload": sl_payload,
+        }
+
+    # [시계열 선후 정밀 판정] TP2/TP3 미확정 상태에서 SL 최초 이탈 시점과 이탈가 산출
+    sl_triggered = False
+    sl_trig_price = 0.0
+    sl_first_ts_ms = 0
+    if not (t_item.get("tp2_alerted") or t_item.get("tp3_alerted")):
+        if is_long:
+            if has_closed_bar:
+                sl_1h_bars = closed_post_tf[closed_post_tf["close"].astype(float) <= init_stop_p]
+                if not sl_1h_bars.empty:
+                    sl_triggered = True
+                    sl_trig_price = to_float(sl_1h_bars["close"].iloc[0], last_closed_c)
+                    sl_first_ts_ms = int(to_float(sl_1h_bars["close_ts_ms"].iloc[0], now_ms))
+        else:
+            sl_candidates = []
+            if has_closed_bar:
+                sl_15m_bars = closed_post_tf[
+                    (closed_post_tf["low"].astype(float) <= init_stop_p)
+                    & (closed_post_tf["close"].astype(float) <= init_stop_p)
+                ]
+                if not sl_15m_bars.empty:
+                    sl_candidates.append((
+                        int(to_float(sl_15m_bars["close_ts_ms"].iloc[0], now_ms)),
+                        to_float(sl_15m_bars["close"].iloc[0], last_closed_c),
+                    ))
+            if post_1m is not None and not post_1m.empty:
+                sl_1m_bars = post_1m[
+                    (post_1m["low"].astype(float) <= init_stop_p)
+                    & (post_1m["close"].astype(float) <= init_stop_p)
+                ]
+                if not sl_1m_bars.empty:
+                    sl_candidates.append((
+                        int(to_float(sl_1m_bars["timestamp"].iloc[0], now_ms)) + 60000,
+                        to_float(sl_1m_bars["close"].iloc[0], last_close),
+                    ))
+            if sl_candidates:
+                sl_candidates.sort(key=lambda x: x[0])
+                sl_first_ts_ms, sl_trig_price = sl_candidates[0]
+                if sl_trig_price > 0:
+                    sl_triggered = True
+            else:
+                valid_lows = [v for v in (hist_min_low, min_1m_low) if v is not None and v > 0]
+                if has_live_price and valid_lows and min(valid_lows) <= init_stop_p and last_close > 0 and last_close <= init_stop_p:
+                    sl_triggered = True
+                    sl_trig_price = last_close
+                    sl_first_ts_ms = now_ms
+
+    # TP2 최초 종가 확정 시점 & TP3 최초 터치 시점 계산
+    tp2_confirmed = bool(t_item.get("tp2_hit") or t_item.get("tp2_alerted"))
+    tp2_confirm_close_ts = int(to_float(t_item.get("tp2_armed_ts_ms"), 0))
+    if (not tp2_confirmed) and has_closed_bar:
+        tp2_bars = closed_post_tf[closed_post_tf["close"].astype(float) >= tp2_p]
+        if not tp2_bars.empty:
+            tp2_confirmed = True
+            tp2_confirm_close_ts = int(to_float(tp2_bars["close_ts_ms"].iloc[0], now_ms))
+
+    tp3_first_ts_ms = 0
+    if max_high >= tp3_p and not t_item.get("tp3_hit"):
+        tp3_ts_cands = []
+        if post_confirm is not None and not post_confirm.empty:
+            tp3_c_bars = post_confirm[post_confirm["high"].astype(float) >= tp3_p]
+            if not tp3_c_bars.empty:
+                tp3_ts_cands.append(int(to_float(tp3_c_bars["timestamp"].iloc[0], now_ms)))
+        if post_1m is not None and not post_1m.empty:
+            tp3_1m_bars = post_1m[post_1m["high"].astype(float) >= tp3_p]
+            if not tp3_1m_bars.empty:
+                tp3_ts_cands.append(int(to_float(tp3_1m_bars["timestamp"].iloc[0], now_ms)))
+        if tp3_ts_cands:
+            tp3_first_ts_ms = min(tp3_ts_cands)
+
+    # TP2/TP3 미확정 상태에서 SL이 TP2·TP3보다 시간상 먼저 발생했다면 손절 최우선 확정
+    if sl_triggered and sl_trig_price > 0 and not (t_item.get("tp2_alerted") or t_item.get("tp3_alerted")):
+        sl_before_tp2 = (tp2_confirm_close_ts <= 0) or (sl_first_ts_ms < tp2_confirm_close_ts)
+        sl_before_tp3 = (tp3_first_ts_ms <= 0) or (sl_first_ts_ms < tp3_first_ts_ms)
+        if sl_before_tp2 and sl_before_tp3:
+            return _build_sl_result(sl_trig_price)
+
+    pm_win_payload = None
+
     # [3차 달성]: 50% 익절 확정 + 잔여 50% 트레일링 최종 익절 완료 시에만 영상 제작
     if max_high >= tp3_p or t_item.get("tp3_hit"):
         for fg in ("tp1_hit", "tp2_hit", "tp3_hit", "tp1_alerted", "tp2_alerted"):
@@ -856,7 +988,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
             t_item["tp3_alerted"] = True
             t_item["tp3_armed_ts_ms"] = max(peak_ts_ms, now_ms)
             just_armed_tp3 = True
-            _record_pm_win(symbol, t_item, now_ts, max_fav)
+            pm_win_payload = _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
             w3 = round(g3 * 0.50, 2)
             tr_pct = round((stop_p - entry_ref) / entry_ref * 100.0, 1)
             msgs.append(
@@ -894,18 +1026,12 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
                 )
                 if total_cum > 0:
                     video_payload = _make_video_payload("TP3_TRAILING", breach_c, total_cum)
-        return {"messages": msgs, "sl_record": None, "video_payload": video_payload}
+        return {
+            "messages": msgs, "sl_record": None, "video_payload": video_payload,
+            "pm_win_payload": pm_win_payload, "pm_sl_payload": None,
+        }
 
     # [2차 달성]: TP1 방어선 100% 전량 수익 익절 완료 시에만 영상 제작
-    tp2_confirmed = bool(t_item.get("tp2_hit") or t_item.get("tp2_alerted"))
-    tp2_confirm_close_ts = int(to_float(t_item.get("tp2_armed_ts_ms"), 0))
-
-    if (not tp2_confirmed) and has_closed_bar:
-        tp2_bars = closed_post_tf[closed_post_tf["close"].astype(float) >= tp2_p]
-        if not tp2_bars.empty:
-            tp2_confirmed = True
-            tp2_confirm_close_ts = int(to_float(tp2_bars["close_ts_ms"].iloc[0], now_ms))
-
     if tp2_confirmed:
         for fg in ("tp1_hit", "tp2_hit", "tp1_alerted"):
             t_item[fg] = True
@@ -917,12 +1043,12 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
             t_item["tp2_alerted"] = True
             t_item["tp2_armed_ts_ms"] = tp2_confirm_close_ts if tp2_confirm_close_ts > 0 else now_ms
             just_armed_tp2 = True
-            _record_pm_win(symbol, t_item, now_ts, max_fav)
+            pm_win_payload = _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
             msgs.append(
-                f"✅ {horizon_tag}[2차 목표가(TP2) 달성!] \n"
+                f"✅ {horizon_tag}[2차 목표가(TP2) 달성!]\n"
                 f"${base} ({symbol})\n"
                 f"• 진입가 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                f"• 🛡️ [방어선 상향 ]: {confirm_tf_lbl} 종가 돌파 확인 완료! 100% 전량 홀딩하며 방어선을 TP1({fmt_price(tp1_p)}, +{g1:.1f}%)로 상향 합니다. (이탈 판정: 이후 {confirm_tf_lbl} 종가 기준)"
+                f"• 🛡️ [방어선 상향]: {confirm_tf_lbl} 종가 돌파 확인 완료! 100% 전량 홀딩하며 방어선을 TP1({fmt_price(tp1_p)}, +{g1:.1f}%)로 상향합니다. (이탈 판정: 이후 {confirm_tf_lbl} 종가 기준)"
             )
 
         video_payload = None
@@ -943,13 +1069,16 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
                 exit_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
                 t_item["realized_weighted_pct"] = exit_g
                 msgs.append(
-                    f"🔒 {horizon_tag}[ 100% 전량 수익 익절 완료] ${base} ({symbol})\n"
+                    f"🔒 {horizon_tag}[100% 전량 수익 익절 완료] ${base} ({symbol})\n"
                     f"• 진입 후 최고 +{max_fav:.1f}% 도달 후 방어선 TP1({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 익절 마감합니다.\n"
                     f"• 💰 [최종 합산 확정 수익률]: {exit_g:+.2f}% 달성 (100% 전량 익절 · 비용반영)"
                 )
                 if exit_g > 0:
                     video_payload = _make_video_payload("TP1_DEFENSE", breach_c, exit_g)
-        return {"messages": msgs, "sl_record": None, "video_payload": video_payload}
+        return {
+            "messages": msgs, "sl_record": None, "video_payload": video_payload,
+            "pm_win_payload": pm_win_payload, "pm_sl_payload": None,
+        }
 
     # [1차 달성]: 익절·방어선 이동 없이 100% 홀딩 유지 (영상 제작 안 함)
     if max_high >= tp1_p or t_item.get("tp1_hit"):
@@ -957,53 +1086,19 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params):
         if not t_item.get("tp1_alerted"):
             t_item["tp1_alerted"] = True
             msgs.append(
-                f"✅ {horizon_tag}[1차 목표가(TP1) 달성! ] ${base} ({symbol})\n"
+                f"✅ {horizon_tag}[1차 목표가(TP1) 달성!] ${base} ({symbol})\n"
                 f"• 진입가 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                f"• 📈  100% 전량 홀딩하며 2차 목표가({fmt_price(tp2_p)}) 돌파를 기대합니다."
+                f"• 📈 100% 전량 홀딩하며 2차 목표가({fmt_price(tp2_p)}) 돌파를 기대합니다."
             )
 
     # [2차 확정 전]: 고정 손절선 이탈 감시
-    sl_triggered = False
-    trig = 0.0
-    if is_long:
-        if has_closed_bar:
-            sl_1h_bars = closed_post_tf[closed_post_tf["close"].astype(float) <= init_stop_p]
-            if not sl_1h_bars.empty:
-                sl_triggered = True
-                trig = to_float(sl_1h_bars["close"].iloc[0], last_closed_c)
-    else:
-        valid_lows = [v for v in (hist_min_low, min_1m_low) if v is not None and v > 0]
-        valid_closes = [v for v in (hist_min_close, min_1m_close) if v is not None and v > 0]
-        if has_live_price and valid_lows and valid_closes:
-            min_low, min_close = min(valid_lows), min(valid_closes)
-            if min_low <= init_stop_p and (min_close <= init_stop_p or (last_close > 0 and last_close <= init_stop_p)):
-                sl_triggered = True
-                trig = min(min_close, last_close) if last_close > 0 else min_close
+    if sl_triggered and sl_trig_price > 0:
+        return _build_sl_result(sl_trig_price)
 
-    if sl_triggered and trig > 0:
-        actual_sl_pct = round(((trig - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
-        t_item["sl_alerted"] = True
-        t_item["closed_alerted"] = True
-        t_item["sl_at"] = now_ts
-        t_item["exit_price"] = trig
-        t_item["realized_weighted_pct"] = actual_sl_pct
-        oi_r_val = to_float(t_item.get("oi_ratio"), 0.0)
-        if oi_r_val <= 0 and to_float(t_item.get("turnover_m"), 0.0) > 0:
-            oi_r_val = round(to_float(t_item.get("oi_m"), 0.0) / to_float(t_item.get("turnover_m"), 1.0) * 100.0, 1)
-        sl_payload = {
-            "symbol": symbol, "track_type": t_item.get("track_type", "TRACK_A"),
-            "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)), "entry_price": entry_ref,
-            "stop_price": init_stop_p, "sl_trigger_price": trig,
-            "sl_pct": sl_pct_use, "actual_sl_pct": actual_sl_pct,
-            "created_at": created_at, "sl_at": now_ts,
-            "hold_minutes": hold_min, "max_high_price": max_high, "max_favorable_pct": max_fav,
-            "vol_mult": to_float(t_item.get("vol_mult", 1.0)), "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
-            "oi_m": to_float(t_item.get("oi_m", 0.0)), "oi_ratio": oi_r_val,
-            "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
-            "change_24h": to_float(t_item.get("change_24h", 0.0)),
-            "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
-            "reasons": t_item.get("reasons", []),
-        }
+    return {
+        "messages": msgs, "sl_record": None, "video_payload": None,
+        "pm_win_payload": None, "pm_sl_payload": None,
+    }
         if postmortem is not None and hasattr(postmortem, "record_sl_postmortem"):
             try:
                 postmortem.record_sl_postmortem(sl_payload)
@@ -1279,11 +1374,13 @@ def run_latest_profit_video_test():
     saved_exit_p = to_float(target.get("exit_price"), 0.0)
     exit_p = saved_exit_p if saved_exit_p > 0 else to_float(target.get("stop_price"), to_float(tps[0], entry_p * 1.08))
     realized_pct = to_float(target.get("realized_weighted_pct"), round((exit_p - entry_p) / entry_p * 100.0, 2))
+    is_long_t = bool(target.get("is_long_term") or target.get("track_type") == "TRACK_D")
+    sl_pct_t = int(round(to_float(target.get("sl_pct"), DEFAULT_LONGTERM_SL_PCT if is_long_t else DEFAULT_FIXED_SL_PCT)))
     vp = {
         "symbol": sym,
         "base_coin": base,
         "track_type": target.get("track_type", "TRACK_A"),
-        "is_long_term": bool(target.get("is_long_term") or target.get("track_type") == "TRACK_D"),
+        "is_long_term": is_long_t,
         "sub_strategy": str(target.get("sub_strategy") or ""),
         "score": int(to_float(target.get("score"), ELITE_SCORE_THRESHOLD)),
         "oi_m": to_float(target.get("oi_m"), 0.0),
@@ -1300,8 +1397,8 @@ def run_latest_profit_video_test():
         "reasons": target.get("reasons") or [],
         "close_type": close_type,
         "entry_price": entry_p,
-        "initial_stop_price": to_float(target.get("initial_stop_price"), entry_p * 0.94),
-        "sl_pct": int(round(to_float(target.get("sl_pct"), 6))),
+        "initial_stop_price": to_float(target.get("initial_stop_price"), entry_p * (1.0 - sl_pct_t / 100.0)),
+        "sl_pct": sl_pct_t,
         "tps": tps,
         "max_high_price": max(to_float(target.get("max_high_price"), entry_p), exit_p),
         "max_favorable_pct": to_float(target.get("max_favorable_pct"), realized_pct),
@@ -1386,17 +1483,17 @@ def run_latest_signal_chart_test():
 
 def _git_sync_state():
     """
-    [Git .py 롤백 차단 + 삭제 심볼 부활 방지]
+    [Git .py 롤백 차단 + 삭제 심볼 부활 방지 + git 타임아웃 방어]
     """
     is_ci = os.getenv("GITHUB_ACTIONS", "").lower() == "true"
     if not is_ci:
         return True
 
     try:
-        subprocess.run(["git", "config", "--local", "user.email", "actions@github.com"], check=False)
-        subprocess.run(["git", "config", "--local", "user.name", "GitHub Actions"], check=False)
+        subprocess.run(["git", "config", "--local", "user.email", "actions@github.com"], check=False, timeout=15)
+        subprocess.run(["git", "config", "--local", "user.name", "GitHub Actions"], check=False, timeout=15)
         for attempt in range(4):
-            fetch_r = subprocess.run(["git", "fetch", "origin", "main"], check=False)
+            fetch_r = subprocess.run(["git", "fetch", "origin", "main"], check=False, timeout=45)
             if fetch_r.returncode != 0:
                 time.sleep(2.0)
                 continue
@@ -1404,7 +1501,7 @@ def _git_sync_state():
             now_sync = int(time.time())
             loc_dict = load_state()
             for rf in (STATE_FILE, LEGACY_DUPLICATE_STATE_FILE):
-                show_res = subprocess.run(["git", "show", f"origin/main:{rf}"], capture_output=True, text=True, check=False)
+                show_res = subprocess.run(["git", "show", f"origin/main:{rf}"], capture_output=True, text=True, check=False, timeout=20)
                 if show_res.returncode == 0 and show_res.stdout:
                     try:
                         loc_dict = _merge_state_dicts(loc_dict, json.loads(show_res.stdout))
@@ -1412,12 +1509,14 @@ def _git_sync_state():
                         pass
             _apply_state_cleanup(loc_dict, now_sync)
             _write_json_atomic(LOCAL_RUNTIME_CACHE, loc_dict)
-            _write_json_atomic(GIT_STATE_STAGE_TMP, _build_git_clean_state(loc_dict))
+            if not _write_json_atomic(GIT_STATE_STAGE_TMP, _build_git_clean_state(loc_dict)):
+                time.sleep(1.5)
+                continue
 
             pm_merged = None
             local_pm = _read_json(POSTMORTEM_DB_FILE)
             remote_pm = {}
-            show_pm = subprocess.run(["git", "show", f"origin/main:{POSTMORTEM_DB_FILE}"], capture_output=True, text=True, check=False)
+            show_pm = subprocess.run(["git", "show", f"origin/main:{POSTMORTEM_DB_FILE}"], capture_output=True, text=True, check=False, timeout=20)
             if show_pm.returncode == 0 and show_pm.stdout:
                 try:
                     parsed_rpm = json.loads(show_pm.stdout)
@@ -1435,32 +1534,35 @@ def _git_sync_state():
                     pm_merged = local_pm or remote_pm
                 _write_json_atomic(GIT_PM_STAGE_TMP, pm_merged)
 
-            reset_r = subprocess.run(["git", "reset", "--hard", "origin/main"], check=False)
+            reset_r = subprocess.run(["git", "reset", "--hard", "origin/main"], check=False, timeout=30)
             if reset_r.returncode != 0:
                 time.sleep(2.0)
                 continue
 
+            if not os.path.exists(GIT_STATE_STAGE_TMP):
+                time.sleep(1.5)
+                continue
             with open(GIT_STATE_STAGE_TMP, "r", encoding="utf-8") as s:
                 clean_state_txt = s.read()
             with open(STATE_FILE, "w", encoding="utf-8") as d:
                 d.write(clean_state_txt)
-            subprocess.run(["git", "add", STATE_FILE], check=False)
+            subprocess.run(["git", "add", STATE_FILE], check=False, timeout=20)
 
             if os.path.exists(LEGACY_DUPLICATE_STATE_FILE) and LEGACY_DUPLICATE_STATE_FILE != STATE_FILE:
-                subprocess.run(["git", "rm", "-f", "--ignore-unmatch", LEGACY_DUPLICATE_STATE_FILE], check=False)
+                subprocess.run(["git", "rm", "-f", "--ignore-unmatch", LEGACY_DUPLICATE_STATE_FILE], check=False, timeout=20)
 
             if pm_merged and os.path.exists(GIT_PM_STAGE_TMP):
                 with open(GIT_PM_STAGE_TMP, "r", encoding="utf-8") as ps:
                     pm_txt = ps.read()
                 with open(POSTMORTEM_DB_FILE, "w", encoding="utf-8") as pd_f:
                     pd_f.write(pm_txt)
-                subprocess.run(["git", "add", POSTMORTEM_DB_FILE], check=False)
+                subprocess.run(["git", "add", POSTMORTEM_DB_FILE], check=False, timeout=20)
                 if postmortem is not None and hasattr(postmortem, "invalidate_cache"):
                     postmortem.invalidate_cache()
 
-            if subprocess.run(["git", "diff", "--staged", "--quiet"], check=False).returncode != 0:
-                subprocess.run(["git", "commit", "-m", "chore: update scanner state [skip ci]"], check=False)
-                if subprocess.run(["git", "push", "origin", "HEAD:main"], check=False).returncode == 0:
+            if subprocess.run(["git", "diff", "--staged", "--quiet"], check=False, timeout=20).returncode != 0:
+                subprocess.run(["git", "commit", "-m", "chore: update scanner state [skip ci]"], check=False, timeout=30)
+                if subprocess.run(["git", "push", "origin", "HEAD:main"], check=False, timeout=45).returncode == 0:
                     return True
             else:
                 return True
@@ -1515,12 +1617,15 @@ def main(scan_long_term=True):
 
         pending_msgs = []
         pending_videos = []
+        pending_pm_wins = []
+        pending_pm_sls = []
         emitted_syms = []
         added_sl_keys = []
+        pre_pm_snapshot = _read_json(POSTMORTEM_DB_FILE)
 
         with ThreadPoolExecutor(max_workers=8) as ex:
             f_map = {
-                ex.submit(evaluate_single_tracked_1m, s, tracked[s], now_ts, tp_params): s
+                ex.submit(evaluate_single_tracked_1m, s, tracked[s], now_ts, tp_params, valid_syms): s
                 for s in active_syms
             }
             for fut in as_completed(f_map):
@@ -1531,6 +1636,10 @@ def main(scan_long_term=True):
                         k, v = out["sl_record"]
                         sl_history[k] = v
                         added_sl_keys.append(k)
+                    if out and out.get("pm_win_payload"):
+                        pending_pm_wins.append(out["pm_win_payload"])
+                    if out and out.get("pm_sl_payload"):
+                        pending_pm_sls.append(out["pm_sl_payload"])
                     sync_episode_ledger(signal_episodes, s, tracked[s], sl_history)
                     out_msgs = (out or {}).get("messages", [])
                     if out_msgs:
@@ -1540,6 +1649,22 @@ def main(scan_long_term=True):
                         pending_videos.append(out["video_payload"])
                 except Exception as e:
                     print(f"[1분봉 감시 예외] {s}: {e}")
+
+        # 메인 스레드에서 순차 기록하여 postmortem_db.json 동시 쓰기 경합 원천 차단
+        if postmortem is not None:
+            for pw in pending_pm_wins:
+                if hasattr(postmortem, "record_win_postmortem"):
+                    try:
+                        postmortem.record_win_postmortem(pw)
+                    except Exception as pe:
+                        print(f"[postmortem 승리 기록 예외] {pe}")
+            for ps in pending_pm_sls:
+                if hasattr(postmortem, "record_sl_postmortem"):
+                    try:
+                        postmortem.record_sl_postmortem(ps)
+                    except Exception as pe:
+                        print(f"[postmortem 손절 기록 예외] {pe}")
+
         save_state(state)
         if pending_msgs:
             if _ensure_synced_before_alert():
@@ -1560,6 +1685,10 @@ def main(scan_long_term=True):
                             signal_episodes.pop(ek_rb, None)
                 for sl_k_rb in added_sl_keys:
                     sl_history.pop(sl_k_rb, None)
+                if (pending_pm_wins or pending_pm_sls) and pre_pm_snapshot:
+                    _write_json_atomic(POSTMORTEM_DB_FILE, pre_pm_snapshot)
+                    if postmortem is not None and hasattr(postmortem, "invalidate_cache"):
+                        postmortem.invalidate_cache()
                 save_state(state)
                 print(f"[중복방지 보류·롤백완료] Git 동기화 실패로 추적 알림 {len(pending_msgs)}건 원복 (다음 회차 자동 재시도)")
 
@@ -1836,4 +1965,5 @@ if __name__ == "__main__":
         run_loop_mode()
     else:
         main(scan_long_term=True)
+        _git_sync_state()
 # === END OF FILE ===
