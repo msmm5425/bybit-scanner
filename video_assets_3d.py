@@ -44,11 +44,12 @@ def _write_stereo_wav(path, samples_l, samples_r=None, sr=48000):
     """NumPy 스테레오 오디오 배열을 16-bit PCM WAV 파일로 저장"""
     if samples_r is None:
         samples_r = samples_l
-    l_ch = np.clip(samples_l, -0.98, 0.98)
-    r_ch = np.clip(samples_r, -0.98, 0.98)
-    interleaved = np.empty(l_ch.size * 2, dtype=np.int16)
-    interleaved[0::2] = (l_ch * 32767.0).astype(np.int16)
-    interleaved[1::2] = (r_ch * 32767.0).astype(np.int16)
+    l_ch = np.clip(np.asarray(samples_l, dtype=np.float64), -0.98, 0.98)
+    r_ch = np.clip(np.asarray(samples_r, dtype=np.float64), -0.98, 0.98)
+    n = min(l_ch.size, r_ch.size)
+    interleaved = np.empty(n * 2, dtype=np.int16)
+    interleaved[0::2] = (l_ch[:n] * 32767.0).astype(np.int16)
+    interleaved[1::2] = (r_ch[:n] * 32767.0).astype(np.int16)
     with wave.open(path, "wb") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
@@ -167,8 +168,13 @@ def probe_audio_duration_sec(audio_path, default_sec=3.0):
 
 
 def synth_voice_segment(text, out_mp3, voice=JP_TTS_VOICE, rate=JP_TTS_RATE, gtts_lang="ja"):
-    """Edge Neural TTS (1.1배속) 전용 스레드 실행 + gTTS atempo=1.1 자동 폴백"""
+    """Edge Neural TTS (1.1배속) 전용 스레드 실행 + 파일 경합 방지 임시경로 + gTTS 자동 폴백"""
+    clean_text = str(text or "").strip()
+    if not clean_text:
+        return False, "빈 TTS 텍스트"
+
     err_box = []
+    edge_tmp = out_mp3 + ".edge.mp3"
 
     def _run_edge():
         loop = asyncio.new_event_loop()
@@ -177,8 +183,8 @@ def synth_voice_segment(text, out_mp3, voice=JP_TTS_VOICE, rate=JP_TTS_RATE, gtt
             import edge_tts
 
             async def _go():
-                comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-                await comm.save(out_mp3)
+                comm = edge_tts.Communicate(text=clean_text, voice=voice, rate=rate)
+                await comm.save(edge_tmp)
 
             loop.run_until_complete(_go())
         except Exception as e:
@@ -193,23 +199,31 @@ def synth_voice_segment(text, out_mp3, voice=JP_TTS_VOICE, rate=JP_TTS_RATE, gtt
     th.start()
     th.join(timeout=22.0)
 
-    if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 500:
-        return True, ""
+    if (not th.is_alive()) and os.path.exists(edge_tmp) and os.path.getsize(edge_tmp) > 500:
+        try:
+            os.replace(edge_tmp, out_mp3)
+            return True, ""
+        except Exception as re_e:
+            err_box.append(f"replace:{re_e}")
 
     try:
         from gtts import gTTS
         raw_mp3 = out_mp3 + ".raw.mp3"
-        gTTS(text=text, lang=gtts_lang).save(raw_mp3)
+        gTTS(text=clean_text, lang=gtts_lang).save(raw_mp3)
         if os.path.exists(raw_mp3) and os.path.getsize(raw_mp3) > 300:
-            r = subprocess.run(
-                ["ffmpeg", "-y", "-loglevel", "error", "-i", raw_mp3, "-filter:a", "atempo=1.1", "-b:a", "192k", out_mp3],
-                capture_output=True, text=True, timeout=20,
-            )
-            try:
-                os.remove(raw_mp3)
-            except Exception:
-                pass
-            if r.returncode == 0 and os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 300:
+            if shutil.which("ffmpeg"):
+                r = subprocess.run(
+                    ["ffmpeg", "-y", "-loglevel", "error", "-i", raw_mp3, "-filter:a", "atempo=1.1", "-b:a", "192k", out_mp3],
+                    capture_output=True, text=True, timeout=20,
+                )
+                try:
+                    os.remove(raw_mp3)
+                except Exception:
+                    pass
+                if r.returncode == 0 and os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 300:
+                    return True, ""
+            else:
+                os.replace(raw_mp3, out_mp3)
                 return True, ""
     except Exception as ge:
         err_box.append(f"gTTS:{ge}")
@@ -222,6 +236,10 @@ def encode_hd_mp4_with_sfx(img_pattern, out_mp4, total_sec, tts_tracks=None, sfx
     15fps PNG 시퀀스(1440x1920) -> X/Rumble 풀HD(1080x1440 · 30fps · CRF15 · BT.709)
     TTS 음성 + 하이테크 SFX를 normalize=0 멀티트랙으로 무왜곡 합성
     """
+    if not shutil.which("ffmpeg"):
+        return None, "ffmpeg 미설치"
+
+    safe_total_sec = max(1.0, float(to_float(total_sec, 20.0)))
     v_filter = f"scale={VIDEO_W}:{VIDEO_H}:flags=lanczos+accurate_rnd+full_chroma_int,unsharp=3:3:0.35:3:3:0.0"
     v_flags = [
         "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1",
@@ -234,14 +252,16 @@ def encode_hd_mp4_with_sfx(img_pattern, out_mp4, total_sec, tts_tracks=None, sfx
 
     valid_audio = []
     for path, start_s, vol in list(tts_tracks or []) + list(sfx_tracks or []):
-        if path and os.path.exists(path):
-            valid_audio.append((path, max(0.0, float(start_s)), float(vol)))
+        st_f = max(0.0, float(to_float(start_s, 0.0)))
+        vol_f = max(0.0, float(to_float(vol, 1.0)))
+        if path and os.path.exists(path) and vol_f > 0.0 and st_f < max(safe_total_sec - 0.05, 0.1):
+            valid_audio.append((path, st_f, vol_f))
 
     if valid_audio:
         a_inputs = []
         fc = [
             f"[0:v]{v_filter}[vout]",
-            f"aevalsrc=0:s=48000:c=stereo:d={total_sec:.3f}[abase]",
+            f"aevalsrc=0:s=48000:c=stereo:d={safe_total_sec:.3f}[abase]",
         ]
         mix_labels = ["[abase]"]
         for i, (apath, st_s, vol) in enumerate(valid_audio, start=1):
@@ -249,7 +269,7 @@ def encode_hd_mp4_with_sfx(img_pattern, out_mp4, total_sec, tts_tracks=None, sfx
             dms = int(round(st_s * 1000))
             fc.append(
                 f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,"
-                f"volume={vol:.2f},adelay={dms}|{dms},apad=whole_dur={total_sec:.3f}[a{i}]"
+                f"volume={vol:.2f},adelay={dms}|{dms},apad=whole_dur={safe_total_sec:.3f}[a{i}]"
             )
             mix_labels.append(f"[a{i}]")
         fc.append(
@@ -264,14 +284,16 @@ def encode_hd_mp4_with_sfx(img_pattern, out_mp4, total_sec, tts_tracks=None, sfx
             "-map", "[vout]", "-map", "[aout]",
             *v_flags,
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            "-t", f"{total_sec:.3f}",
+            "-t", f"{safe_total_sec:.3f}",
             out_mp4,
         ]
     else:
         cmd = [
             "ffmpeg", "-y", "-loglevel", "error",
             "-framerate", str(in_fps), "-i", img_pattern,
-            "-vf", v_filter, *v_flags, out_mp4,
+            "-vf", v_filter, *v_flags,
+            "-t", f"{safe_total_sec:.3f}",
+            out_mp4,
         ]
 
     try:
@@ -292,10 +314,11 @@ def build_coin_real_agent_nodes(coin, is_profit=False, tp3_pct=22.0, sl_pct=6, r
     종목의 포착 당시 실제 수치 10종을 추출하고,
     종목별 결정론적 무작위 시드로 점화 순서(order)·비동기 주파수·빛 패킷 방향을 셔플
     """
+    coin = coin if isinstance(coin, dict) else {}
     score = int(to_float(coin.get("score"), 90))
-    oi_m = to_float(coin.get("oi_m"), 0.0)
-    turn_m = to_float(coin.get("turnover_m"), 0.0)
-    oi_r = to_float(coin.get("oi_ratio"), 0.0)
+    oi_m = max(0.0, to_float(coin.get("oi_m"), 0.0))
+    turn_m = max(0.0, to_float(coin.get("turnover_m"), 0.0))
+    oi_r = max(0.0, to_float(coin.get("oi_ratio"), 0.0))
     if oi_r <= 0 and oi_m > 0 and turn_m > 0:
         oi_r = round((oi_m / turn_m) * 100.0, 1)
     if turn_m <= 0 and oi_m > 0 and oi_r > 0:
@@ -303,7 +326,7 @@ def build_coin_real_agent_nodes(coin, is_profit=False, tp3_pct=22.0, sl_pct=6, r
 
     fund = to_float(coin.get("funding_pct"), 0.0)
     rsi6 = to_float(coin.get("rsi6_15m"), 54.0)
-    vol_m = to_float(coin.get("vol_mult"), 2.4)
+    vol_m = max(0.0, to_float(coin.get("vol_mult"), 2.4))
     chg24 = to_float(coin.get("change_24h"), 0.0)
     btc1h = to_float(coin.get("btc_1h_pct"), 0.0)
     tk = str(coin.get("track_type") or "TRACK_A").upper().replace("_", " ")
@@ -319,16 +342,16 @@ def build_coin_real_agent_nodes(coin, is_profit=False, tp3_pct=22.0, sl_pct=6, r
 
     # 960x820 차트 박스 기준 좌/우 5개씩 정밀 아치 배치
     raw_nodes = [
-        {"side": "L", "x": 124, "y": 200, "name": "AI SCORE",     "val": f"{score} / 100",       "bar": min(100, score),                                 "col": "#00ff9d"},
-        {"side": "L", "x": 110, "y": 314, "name": "OI / VOL",     "val": oi_val_str,             "bar": int(np.clip(oi_r * 1.6, 38, 98)),              "col": "#00e5ff"},
-        {"side": "L", "x": 106, "y": 428, "name": "24H VOLUME",   "val": turn_val_str,           "bar": int(np.clip(38 + math.log1p(turn_m)*14, 42, 96)), "col": "#38bdf8"},
-        {"side": "L", "x": 110, "y": 542, "name": "FUNDING RATE", "val": f"{fund:+.4f}%",        "bar": int(np.clip(68 - fund * 1200, 32, 95)),        "col": "#f472b6"},
-        {"side": "L", "x": 124, "y": 656, "name": "BTC 1H GATE",  "val": btc_val_str,            "bar": int(np.clip(72 + btc1h * 18, 35, 96)),         "col": "#06d6a0"},
-        {"side": "R", "x": 836, "y": 200, "name": "15M RSI (6)",  "val": f"{rsi6:.1f}",          "bar": int(np.clip(rsi6, 20, 92)),                    "col": "#a78bfa"},
-        {"side": "R", "x": 850, "y": 314, "name": "VOL SURGE",    "val": f"{vol_m:.2f}x",        "bar": int(np.clip(vol_m * 24, 38, 98)),              "col": "#00e5ff"},
-        {"side": "R", "x": 854, "y": 428, "name": "24H CHANGE",   "val": f"{chg24:+.2f}%",       "bar": int(np.clip(50 + chg24 * 2.2, 25, 96)),        "col": "#00ff9d"},
-        {"side": "R", "x": 850, "y": 542, "name": "TRACK ENGINE", "val": f"{tk} {'(LT)' if is_long else ''}".strip(), "bar": 88,                           "col": "#60a5fa"},
-        {"side": "R", "x": 836, "y": 656, "name": target_name,    "val": target_val,             "bar": target_pct_bar,                                  "col": "#ffd166"},
+        {"side": "L", "x": 124, "y": 200, "name": "AI SCORE",     "val": f"{score} / 100",       "bar": min(100, max(0, score)),                                     "col": "#00ff9d"},
+        {"side": "L", "x": 110, "y": 314, "name": "OI / VOL",     "val": oi_val_str,             "bar": int(np.clip(oi_r * 1.6, 38, 98)),                          "col": "#00e5ff"},
+        {"side": "L", "x": 106, "y": 428, "name": "24H VOLUME",   "val": turn_val_str,           "bar": int(np.clip(38 + math.log1p(max(0.0, turn_m)) * 14, 42, 96)), "col": "#38bdf8"},
+        {"side": "L", "x": 110, "y": 542, "name": "FUNDING RATE", "val": f"{fund:+.4f}%",        "bar": int(np.clip(68 - fund * 1200, 32, 95)),                    "col": "#f472b6"},
+        {"side": "L", "x": 124, "y": 656, "name": "BTC 1H GATE",  "val": btc_val_str,            "bar": int(np.clip(72 + btc1h * 18, 35, 96)),                     "col": "#06d6a0"},
+        {"side": "R", "x": 836, "y": 200, "name": "15M RSI (6)",  "val": f"{rsi6:.1f}",          "bar": int(np.clip(rsi6, 20, 92)),                                "col": "#a78bfa"},
+        {"side": "R", "x": 850, "y": 314, "name": "VOL SURGE",    "val": f"{vol_m:.2f}x",        "bar": int(np.clip(vol_m * 24, 38, 98)),                          "col": "#00e5ff"},
+        {"side": "R", "x": 854, "y": 428, "name": "24H CHANGE",   "val": f"{chg24:+.2f}%",       "bar": int(np.clip(50 + chg24 * 2.2, 25, 96)),                    "col": "#00ff9d"},
+        {"side": "R", "x": 850, "y": 542, "name": "TRACK ENGINE", "val": f"{tk} {'(LT)' if is_long else ''}".strip(), "bar": 88,                                       "col": "#60a5fa"},
+        {"side": "R", "x": 836, "y": 656, "name": target_name,    "val": target_val,             "bar": target_pct_bar,                                              "col": "#ffd166"},
     ]
 
     sym_seed = sum(ord(ch) * (idx + 3) for idx, ch in enumerate(str(coin.get("symbol", "BTC"))))
@@ -1088,7 +1111,8 @@ def get_ai_intro_js():
     """AI 신경망 엔진 2초 표시(1~3s) → 블러 페이드아웃(3~4s) + 귀여운 3D 황소 코어 연동 JS"""
     return r"""
 const aiIntroEl = document.getElementById('ai-intro');
-const aiIntroCv = document.getElementById('ai-intro-cv').getContext('2d');
+const aiIntroCanvasEl = document.getElementById('ai-intro-cv');
+const aiIntroCv = aiIntroCanvasEl ? aiIntroCanvasEl.getContext('2d') : null;
 const aiKnot = [];
 for(let i=0;i<240;i++){
   const u=(i/240)*Math.PI*2;
@@ -1112,6 +1136,7 @@ function aiRoundRect(ctx, x, y, w, h, r){
 }
 
 function renderAIIntroOverlay(t){
+  if(!aiIntroEl || !aiIntroCv) return;
   if(t < 1.0 || t >= 4.02){
     aiIntroEl.style.opacity = '0';
     aiIntroEl.style.filter = 'none';
@@ -1131,7 +1156,9 @@ function renderAIIntroOverlay(t){
   aiIntroEl.style.filter = blurPx > 0.1 ? ('blur(' + blurPx.toFixed(1) + 'px)') : 'none';
   aiIntroEl.style.transform = 'scale(' + scVal.toFixed(3) + ')';
 
-  const W=960, H=820, cx=480, cy=432;
+  const W = aiIntroCanvasEl.width || 960;
+  const H = aiIntroCanvasEl.height || 820;
+  const cx = W * 0.5, cy = H * 0.527;
   aiIntroCv.clearRect(0,0,W,H);
 
   aiIntroCv.strokeStyle='rgba(0,229,255,0.06)'; aiIntroCv.lineWidth=1;
@@ -1183,7 +1210,7 @@ function renderAIIntroOverlay(t){
   });
   aiIntroCv.globalAlpha = 1.0;
 
-  const nodes = C.aiNodes || [];
+  const nodes = (typeof C !== 'undefined' && C && C.aiNodes) ? C.aiNodes : [];
   nodes.forEach((nd)=>{
     const isL = (nd.side === 'L');
     const bw = 206, bh = 64, bx = nd.x - bw/2, by = nd.y - bh/2;
