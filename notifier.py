@@ -75,9 +75,9 @@ SCHEME = "ht" + "tps://"
 VIDEO_FOOTER_NFA_KR = "*본 게시물은 단순 스캐너 데이터 참고용이며 투자 권유가 아닙니다. (NFA)"
 VIDEO_FOOTER_NFA_EN = "*For algorithmic scanner data reference only. Not financial advice. (NFA)"
 X_POST_DISCLAIMER = (
-    "본 계정의 모든 차트와 알림은 알고리즘 스캐너의 단순 데이터 기록이며, "
-    "특정 자산의 매수·매도를 권유하거나 수익을 보장하지 않습니다. "
-    "모든 투자 판단과 책임은 본인에게 있습니다."
+    "본 계정의 감지가격·SL·참고저항구간(TP)은 포착된 전략 조건에 따른 스캐너 단순 결과값이며, "
+    "특정 자산의 매수·매도 권유나 수익 보장이 아닙니다. "
+    "가상자산은 원금 손실 위험이 있으며, 모든 투자 판단과 책임은 본인에게 있습니다."
 )
 RUMBLE_DISCLAIMER_EN = (
     "All charts and alerts on this account are merely data logs from an algorithmic scanner "
@@ -616,35 +616,33 @@ def build_x_hook_line(res):
 
 
 def build_x_post_message(res):
-    """[X 포스팅 양식] 포착근거 제외 · 최하단 면책 문구 포함 (X 자동 입력 버튼용)"""
-    base = res.get("base_coin") or res.get("base") or ""
-    symbol = res.get("symbol", "")
+    """[X 포스팅 양식] 실시간 감지 중립화 양식 · 3안 일본어 헤더 · 감지가격/SL/참고저항구간(tp) · 강화 면책 문구"""
+    base = str(res.get("base_coin") or res.get("base") or str(res.get("symbol", "")).replace("USDT", "")).upper()
+    symbol = str(res.get("symbol", "")).upper()
     is_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
     price = to_float(res.get("price"))
     e_low = to_float(res.get("entry_low"), price * 0.9970)
     e_high = to_float(res.get("entry_high"), price * 1.0015)
     sl_p = to_float(res.get("stop_price"))
-    sl_pct = int(round(to_float(res.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
 
-    tps, tp_pcts, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price)
-    p1, p2, p3 = tp_pcts[0], tp_pcts[1], tp_pcts[2]
+    tps, _, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price)
 
-    jp_header = "上昇可能性の高いコインをスキャンしました\n#仮想通貨 #コインシグナル\n\n"
-    footer_tags = "#코인시황 #코인신호 #코인 #재테크"
-    long_line = "【장기 포지션】1개월이상 홀딩예상\n" if is_long else ""
+    jp_header = "リアルタイムコインスキャナー検出銘柄📊\n#仮想通貨 #アルトコイン\n\n"
+    footer_tags = f"#코인시황 #코인신호 #코인 #재테크 #{base}" if base else "#코인시황 #코인신호 #코인 #재테크"
+    long_line = "【장기전략감지】\n" if is_long else ""
 
     return (
         f"{jp_header}"
         f"{long_line}"
-        "🔺️상승 예상 코인 검색기에 포착된 종목😎\n\n"
+        "🔺️실시간 코인 검색기에 포착된 종목😎\n\n"
         f"${base} ({symbol})\n\n"
-        f"- 진입 구간: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT\n"
-        f"- SL: {fmt_price(sl_p)} (-{sl_pct}%)\n"
-        f"- tp1: {fmt_price(tps[0])}(+{p1:g}%)\n"
-        f"- tp2: {fmt_price(tps[1])}(+{p2:g}%)\n"
-        f"- tp3: {fmt_price(tps[2])}(+{p3:g}%)\n\n"
-        f"#{base} 어디까지 오를거 같나요?\n"
-        "보유중이신 분들 계신가요?\n\n"
+        f"- 감지가격: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT\n"
+        f"- SL: {fmt_price(sl_p)} (전략 무효화 기준)\n"
+        "- 참고저항구간(tp)\n"
+        f"- tp1: {fmt_price(tps[0])}\n"
+        f"- tp2: {fmt_price(tps[1])}\n"
+        f"- tp3: {fmt_price(tps[2])}\n\n"
+        "여러분은 어떤 코인에 관심이 있으신가요?\n\n"
         f"{footer_tags}\n\n"
         f"{X_POST_DISCLAIMER}"
     )
