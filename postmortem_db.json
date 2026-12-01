@@ -87,11 +87,11 @@
       "btc_1h_pct": 0.99,
       "kst_block": "06-09",
       "cause": "비트 연동 급락 및 지지선 이탈",
-      "autopsy_done": false,
-      "autopsy_type": "",
-      "autopsy_post_high_pct": 0.0,
-      "autopsy_post_low_pct": 0.0,
-      "autopsy_rebound_from_entry_pct": 0.0
+      "autopsy_done": true,
+      "autopsy_type": "EARLY_ENTRY",
+      "autopsy_post_high_pct": 10.8,
+      "autopsy_post_low_pct": -4.2,
+      "autopsy_rebound_from_entry_pct": 3.9
     },
     {
       "id": "ARBUSDT_1795740486",
@@ -1775,6 +1775,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796093677,
+  "updated_at": 1796094743,
   "engine_ver": "v3"
 }
