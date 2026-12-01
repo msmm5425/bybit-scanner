@@ -2,6 +2,7 @@ import importlib
 import inspect
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -12,6 +13,8 @@ import numpy as np
 import pandas as pd
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 class TestOfflineIntegrity(unittest.TestCase):
@@ -35,10 +38,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             "demo_video_preview",
             "scanner",
         ]
-        for mod_name in modules:
-            with self.subTest(module=mod_name):
-                mod = importlib.import_module(mod_name)
-                self.assertIsNotNone(mod)
+        with mock.patch.dict(os.environ, {"DEMO_OUTPUT_DIR": tempfile.gettempdir()}):
+            for mod_name in modules:
+                with self.subTest(module=mod_name):
+                    mod = importlib.import_module(mod_name)
+                    self.assertIsNotNone(mod)
 
     def test_live_split_state_json_files_consistent(self):
         import config
