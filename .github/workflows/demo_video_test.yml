@@ -37,7 +37,7 @@ jobs:
           if [ -f requirements.txt ]; then
             pip install -q -r requirements.txt
           else
-            pip install -q requests pandas numpy playwright edge-tts gTTS
+            pip install -q requests pandas numpy playwright==1.49.1 edge-tts gTTS
           fi
 
       - name: Cache Playwright Chromium browser
@@ -45,9 +45,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+          key: playwright-chromium-${{ runner.os }}-1.49.1-${{ hashFiles('requirements.txt') }}
           restore-keys: |
-            playwright-chromium-${{ runner.os }}-
+            playwright-chromium-${{ runner.os }}-1.49.1-
 
       - name: Install Chromium browser & system deps
         run: |
@@ -55,6 +55,7 @@ jobs:
             playwright install --with-deps chromium
           else
             playwright install-deps chromium
+            playwright install chromium
           fi
 
       - name: Cache lightweight-charts JS asset

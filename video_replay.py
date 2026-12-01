@@ -4,6 +4,7 @@ import time
 import json
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 from datetime import datetime, timezone
 import numpy as np
@@ -63,10 +64,23 @@ from video_signal import (
 )
 
 LAST_REPLAY_VIDEO_ERROR = ""
+_REPLAY_ERR_TLS = threading.local()
+_REPLAY_ERR_LOCK = threading.Lock()
+
+
+def _set_replay_video_error(msg=""):
+    global LAST_REPLAY_VIDEO_ERROR
+    val = str(msg or "")
+    _REPLAY_ERR_TLS.msg = val
+    with _REPLAY_ERR_LOCK:
+        LAST_REPLAY_VIDEO_ERROR = val
 
 
 def get_replay_video_error():
-    return LAST_REPLAY_VIDEO_ERROR
+    if hasattr(_REPLAY_ERR_TLS, "msg"):
+        return str(_REPLAY_ERR_TLS.msg or "")
+    with _REPLAY_ERR_LOCK:
+        return str(LAST_REPLAY_VIDEO_ERROR or "")
 
 
 # =============================================================================
@@ -239,22 +253,21 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
 #    - 3차 저항선 노란색(#ffd166) 통일 · 가로 저항선 가격만 표기 · 손절선 '전략무효화'
 # =============================================================================
 def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="kr_jp"):
-    global LAST_REPLAY_VIDEO_ERROR
-    LAST_REPLAY_VIDEO_ERROR = ""
+    _set_replay_video_error("")
     is_en = (str(lang).lower() == "en")
 
     if not shutil.which("ffmpeg"):
-        LAST_REPLAY_VIDEO_ERROR = "ffmpeg 미설치"
+        _set_replay_video_error("ffmpeg 미설치")
         return None
     if not _ensure_playwright():
-        LAST_REPLAY_VIDEO_ERROR = "Playwright 준비 실패"
+        _set_replay_video_error("Playwright 준비 실패")
         return None
 
     symbol = str(close_info.get("symbol", "")).upper().strip()
     base = str(close_info.get("base_coin") or symbol.replace("USDT", "")).upper()
     entry_p = to_float(close_info.get("entry_price"))
     if not symbol or entry_p <= 0:
-        LAST_REPLAY_VIDEO_ERROR = f"유효하지 않은 심볼/진입가({symbol}, {entry_p})"
+        _set_replay_video_error(f"유효하지 않은 심볼/진입가({symbol}, {entry_p})")
         return None
 
     created_at = int(to_float(close_info.get("created_at"), 0))
@@ -282,7 +295,7 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
     if df_raw.empty and best_fallback is not None:
         df_raw, tf_code, tf_label, step_sec = best_fallback
     if df_raw.empty:
-        LAST_REPLAY_VIDEO_ERROR = f"{symbol} {tf_label} 캔들 데이터 API 조회 실패"
+        _set_replay_video_error(f"{symbol} {tf_label} 캔들 데이터 API 조회 실패")
         return None
 
     df = df_raw.drop_duplicates(subset=["timestamp"], keep="last").sort_values("timestamp", ascending=True).reset_index(drop=True)
@@ -310,7 +323,7 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
     slice_start = max(0, entry_abs - pre_bars)
     df_win = df.iloc[slice_start : exit_abs + 1].reset_index(drop=True)
     if len(df_win) < 4:
-        LAST_REPLAY_VIDEO_ERROR = f"{symbol} 리플레이 구간 캔들 부족({len(df_win)}개)"
+        _set_replay_video_error(f"{symbol} 리플레이 구간 캔들 부족({len(df_win)}개)")
         return None
 
     entry_idx, exit_idx = max(0, entry_abs - slice_start), len(df_win) - 1
@@ -918,8 +931,9 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
             )
             voiced_error = v_err or (tts_err if not tts_ok else "")
             if not voiced_bytes:
-                LAST_REPLAY_VIDEO_ERROR = f"익절 리플레이({lang}) ffmpeg 오류: {voiced_error}"
-                print(f"[익절 리플레이 실패] {LAST_REPLAY_VIDEO_ERROR}")
+                err_r = f"익절 리플레이({lang}) ffmpeg 오류: {voiced_error}"
+                _set_replay_video_error(err_r)
+                print(f"[익절 리플레이 실패] {err_r}")
                 return None
 
             print(f"[B.C.S 익절 리플레이 완료({lang})] {symbol} ({tf_label}, {len(df_win)}봉 · {VIDEO_W}x{VIDEO_H} {IN_FPS}fps) | {len(segments)}단계 · {final_total_sec:.1f}초 · TTS={'OK' if tts_ok else 'OFF'}")
@@ -934,8 +948,9 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
             }
     except Exception as e:
         err_extra = f" | JS: {js_errors[0][:120]}" if js_errors else ""
-        LAST_REPLAY_VIDEO_ERROR = f"리플레이({lang}) 예외: {str(e)[:150]}{err_extra}"
-        print(f"[세로형 리플레이 예외] {symbol}: {LAST_REPLAY_VIDEO_ERROR}")
+        err_r = f"리플레이({lang}) 예외: {str(e)[:150]}{err_extra}"
+        _set_replay_video_error(err_r)
+        print(f"[세로형 리플레이 예외] {symbol}: {err_r}")
         return None
 
 

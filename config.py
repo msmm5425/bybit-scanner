@@ -7,7 +7,10 @@ from datetime import timedelta, timezone
 # =============================================================================
 KST = timezone(timedelta(hours=9))
 
+SHORT_STATE_FILE = "bot_state_short.json"
+LONGTERM_STATE_FILE = "bot_state_long.json"
 STATE_FILE = "bot_state.json"
+LEGACY_DUPLICATE_STATE_FILE = "scanner_state.json"
 ANALYZER_HISTORY_FILE = "analyzer_history.json"
 MARKET_CAP_CACHE_FILE = "market_cap_cache.json"
 DNA_PROFILE_FILE = "top5_dna_profile.json"

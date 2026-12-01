@@ -3,6 +3,7 @@ import html
 import time
 import json
 import tempfile
+import threading
 import requests
 from pathlib import Path
 from datetime import datetime
@@ -67,30 +68,45 @@ from video_replay import (  # noqa: F401
 )
 
 LAST_VIDEO_ERROR = ""
+_VIDEO_ERR_TLS = threading.local()
+_VIDEO_ERR_LOCK = threading.Lock()
+
+
+def _set_video_error(msg=""):
+    global LAST_VIDEO_ERROR
+    val = str(msg or "")
+    _VIDEO_ERR_TLS.msg = val
+    with _VIDEO_ERR_LOCK:
+        LAST_VIDEO_ERROR = val
 
 
 def get_last_video_error():
     """최근 영상 렌더링(포착/리플레이) 또는 텔레그램 전송 오류 메시지 반환"""
-    return LAST_VIDEO_ERROR or get_replay_video_error() or get_signal_video_error()
+    tls_err = str(getattr(_VIDEO_ERR_TLS, "msg", "") or "")
+    if tls_err:
+        return tls_err
+    if hasattr(_VIDEO_ERR_TLS, "msg"):
+        return get_replay_video_error() or get_signal_video_error()
+    with _VIDEO_ERR_LOCK:
+        g_err = LAST_VIDEO_ERROR
+    return g_err or get_replay_video_error() or get_signal_video_error()
 
 
 def generate_signal_chart_video_bytes(res, lang="kr_jp"):
-    """포착 차트 영상 생성 래퍼 (오류 상태 통합 동기화)"""
-    global LAST_VIDEO_ERROR
-    LAST_VIDEO_ERROR = ""
+    """포착 차트 영상 생성 래퍼 (스레드 안전 오류 상태 동기화)"""
+    _set_video_error("")
     out = _gen_signal_video_impl(res, lang=lang)
     if out is None:
-        LAST_VIDEO_ERROR = get_signal_video_error()
+        _set_video_error(get_signal_video_error())
     return out
 
 
 def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="kr_jp"):
-    """사후 추적 리플레이 영상 생성 래퍼 (오류 상태 통합 동기화)"""
-    global LAST_VIDEO_ERROR
-    LAST_VIDEO_ERROR = ""
+    """사후 추적 리플레이 영상 생성 래퍼 (스레드 안전 오류 상태 동기화)"""
+    _set_video_error("")
     out = _gen_replay_bundle_impl(close_info, include_clean=include_clean, lang=lang)
     if out is None:
-        LAST_VIDEO_ERROR = get_replay_video_error()
+        _set_video_error(get_replay_video_error())
     return out
 
 
@@ -323,11 +339,10 @@ def send_telegram_video_with_caption(
     duration=30,
 ):
     """세로형(1080x1440) 풀HD MP4 영상을 텔레그램 sendVideo로 전송"""
-    global LAST_VIDEO_ERROR
     token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
     chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
     if not video_bytes or not token or not chat_id:
-        LAST_VIDEO_ERROR = "영상 데이터 또는 텔레그램 토큰/챗ID 누락"
+        _set_video_error("영상 데이터 또는 텔레그램 토큰/챗ID 누락")
         return False
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendVideo")
     last_resp_err = ""
@@ -358,7 +373,8 @@ def send_telegram_video_with_caption(
             last_resp_err = f"Telegram 전송 예외: {str(e)[:150]}"
             print(f"[sendVideo 예외 {attempt + 1}/3] {last_resp_err}")
         time.sleep(1.5)
-    LAST_VIDEO_ERROR = last_resp_err or "Telegram sendVideo 3회 실패"
-    print(f"[sendVideo 실패] {LAST_VIDEO_ERROR}")
+    err_txt = last_resp_err or "Telegram sendVideo 3회 실패"
+    _set_video_error(err_txt)
+    print(f"[sendVideo 실패] {err_txt}")
     return False
 # === END OF FILE ===

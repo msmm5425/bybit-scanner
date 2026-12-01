@@ -35,8 +35,8 @@ except Exception:
 # 1. 전역 브랜드 및 출력 설정
 # =============================================================================
 BRAND_SHORT = "B.C.S"
-BRAND_FULL = "BULLISH COIN SCANNER"
-BRAND_HANDLE = "@BCS_scanner"
+BRAND_FULL = str(getattr(_va3d, "BRAND_NAME", "BULLISH COIN SCANNER")).upper() if _va3d else "BULLISH COIN SCANNER"
+BRAND_HANDLE = str(getattr(_va3d, "WATERMARK_HANDLE", "@BCS_scanner")) if _va3d else "@BCS_scanner"
 BRAND_JP = "ビーシーエス"
 RUMBLE_TIP_URL = "wallet.rumble.com/tip/c/c-7994484"
 
@@ -860,6 +860,16 @@ function drawChartScene(t) {
 
   const yOf = (p) => plotY + plotH - ((p - minP) / (maxP - minP)) * plotH;
 
+  const fmtPriceJS = (p) => {
+    const v = Number(p);
+    if (!isFinite(v) || v <= 0) return '0.0000';
+    if (v >= 1000) return v.toFixed(2);
+    if (v >= 10) return v.toFixed(3);
+    if (v >= 1) return v.toFixed(4);
+    if (v >= 0.01) return v.toFixed(5);
+    return v.toFixed(6);
+  };
+
   ctx.font = '600 20px monospace';
   for (let g = 0; g <= 5; g++) {
     const py = plotY + (plotH * g) / 5;
@@ -868,7 +878,7 @@ function drawChartScene(t) {
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(plotX, py); ctx.lineTo(plotX + plotW, py); ctx.stroke();
     ctx.fillStyle = '#6f8ea8';
-    ctx.fillText(pv.toFixed(4), plotX + plotW + 14, py + 7);
+    ctx.fillText(fmtPriceJS(pv), plotX + plotW + 14, py + 7);
   }
 
   const levels = [
@@ -898,12 +908,12 @@ function drawChartScene(t) {
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
 
-    roundRect(ctx, plotX + plotW + 8, ly - 15, 126, 30, 7);
+    roundRect(ctx, plotX + plotW + 8, ly - 15, 134, 30, 7);
     ctx.fillStyle = lv.color;
     ctx.fill();
     ctx.fillStyle = '#041018';
     ctx.font = '800 18px sans-serif';
-    ctx.fillText(`${lv.label} ${lv.price.toFixed(3)}`, plotX + plotW + 14, ly + 6);
+    ctx.fillText(`${lv.label} ${fmtPriceJS(lv.price)}`, plotX + plotW + 14, ly + 6);
     ctx.restore();
   });
 

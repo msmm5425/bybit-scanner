@@ -677,7 +677,7 @@ def analyze_symbol(
     if wave_engine is not None and hasattr(wave_engine, "evaluate_wave_bonus"):
         try:
             wb, wn = wave_engine.evaluate_wave_bonus(df_15m, df_1h)
-            wave_bonus, wave_note = int(np.clip(int(wb), -3, 2)), str(wn or "")
+            wave_bonus, wave_note = int(np.clip(int(wb), -3, 5)), str(wn or "")
         except Exception:
             pass
 

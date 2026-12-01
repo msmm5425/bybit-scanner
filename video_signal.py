@@ -5,6 +5,7 @@ import time
 import json
 import shutil
 import tempfile
+import threading
 import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
@@ -70,11 +71,25 @@ LOCAL_LW_CHARTS_JS = os.path.join(
     "lightweight-charts.standalone.production.js",
 )
 _PLAYWRIGHT_READY = False
+_PLAYWRIGHT_LOCK = threading.Lock()
 LAST_SIGNAL_VIDEO_ERROR = ""
+_SIGNAL_ERR_TLS = threading.local()
+_SIGNAL_ERR_LOCK = threading.Lock()
+
+
+def _set_signal_video_error(msg=""):
+    global LAST_SIGNAL_VIDEO_ERROR
+    val = str(msg or "")
+    _SIGNAL_ERR_TLS.msg = val
+    with _SIGNAL_ERR_LOCK:
+        LAST_SIGNAL_VIDEO_ERROR = val
 
 
 def get_signal_video_error():
-    return LAST_SIGNAL_VIDEO_ERROR
+    if hasattr(_SIGNAL_ERR_TLS, "msg"):
+        return str(_SIGNAL_ERR_TLS.msg or "")
+    with _SIGNAL_ERR_LOCK:
+        return str(LAST_SIGNAL_VIDEO_ERROR or "")
 
 
 def _get_lw_charts_script_tags():
@@ -94,22 +109,23 @@ def _get_lw_charts_script_tags():
 
 
 def _ensure_playwright():
-    """Playwright Chromium 런타임 준비 확인"""
+    """Playwright Chromium 런타임 준비 확인 (멀티스레드 직렬 가드)"""
     global _PLAYWRIGHT_READY
-    if _PLAYWRIGHT_READY:
-        return True
-    try:
-        import playwright  # noqa: F401
-        _PLAYWRIGHT_READY = True
-        return True
-    except ImportError:
+    with _PLAYWRIGHT_LOCK:
+        if _PLAYWRIGHT_READY:
+            return True
         try:
-            subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "playwright"])
-            subprocess.check_call([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"])
+            import playwright  # noqa: F401
             _PLAYWRIGHT_READY = True
             return True
-        except Exception:
-            return False
+        except ImportError:
+            try:
+                subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "playwright==1.49.1"])
+                subprocess.check_call([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"])
+                _PLAYWRIGHT_READY = True
+                return True
+            except Exception:
+                return False
 
 
 # =============================================================================
@@ -342,22 +358,21 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
 #    - 3차 저항선 노란색(#ffd166) 복원 · 로열 블루 측정 박스 3차 저항 우측 나란히 배치
 # =============================================================================
 def generate_signal_chart_video_bytes(res, lang="kr_jp"):
-    global LAST_SIGNAL_VIDEO_ERROR
-    LAST_SIGNAL_VIDEO_ERROR = ""
+    _set_signal_video_error("")
     is_en = (str(lang).lower() == "en")
 
     if not shutil.which("ffmpeg"):
-        LAST_SIGNAL_VIDEO_ERROR = "ffmpeg 미설치"
+        _set_signal_video_error("ffmpeg 미설치")
         return None
     if not _ensure_playwright():
-        LAST_SIGNAL_VIDEO_ERROR = "Playwright 준비 실패"
+        _set_signal_video_error("Playwright 준비 실패")
         return None
 
     symbol = str(res.get("symbol", "")).upper().strip()
     base = str(res.get("base_coin") or res.get("base") or symbol.replace("USDT", "")).upper()
     orig_entry = to_float(res.get("price"))
     if not symbol or orig_entry <= 0:
-        LAST_SIGNAL_VIDEO_ERROR = f"유효하지 않은 포착 심볼/가격({symbol}, {orig_entry})"
+        _set_signal_video_error(f"유효하지 않은 포착 심볼/가격({symbol}, {orig_entry})")
         return None
 
     track_type = str(res.get("track_type", "TRACK_A"))
@@ -367,7 +382,7 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
 
     df, chart_tf = _load_signal_chart_df(symbol, is_long)
     if df.empty or len(df) < 20:
-        LAST_SIGNAL_VIDEO_ERROR = f"{symbol} 포착 차트 캔들 데이터 부족"
+        _set_signal_video_error(f"{symbol} 포착 차트 캔들 데이터 부족")
         return None
 
     latest_row = df.iloc[-1]
@@ -920,15 +935,17 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
                 tts_tracks=tts_tracks, sfx_tracks=sfx_tracks, in_fps=IN_FPS, out_fps=OUT_FPS,
             )
             if not video_bytes:
-                LAST_SIGNAL_VIDEO_ERROR = f"포착 영상({lang}) ffmpeg 오류: {enc_err}"
-                print(f"[포착 차트 영상 실패] {LAST_SIGNAL_VIDEO_ERROR}")
+                err_s = f"포착 영상({lang}) ffmpeg 오류: {enc_err}"
+                _set_signal_video_error(err_s)
+                print(f"[포착 차트 영상 실패] {err_s}")
                 return None
 
             print(f"[B.C.S 포착 차트 영상 완료({lang})] {symbol} ({tf_name}, {len(df)}봉 · {VIDEO_W}x{VIDEO_H} {IN_FPS}fps) | {len(segments)}단계 · {total_sec:.1f}초 · TTS={'OK' if tts_ok else 'OFF'}")
             return {"video": video_bytes, "width": VIDEO_W, "height": VIDEO_H, "duration": round(total_sec, 1)}
     except Exception as e:
         err_extra = f" | JS: {js_errors[0][:120]}" if js_errors else ""
-        LAST_SIGNAL_VIDEO_ERROR = f"포착 영상({lang}) 예외: {str(e)[:150]}{err_extra}"
-        print(f"[포착 차트 영상 예외] {symbol}: {LAST_SIGNAL_VIDEO_ERROR}")
+        err_s = f"포착 영상({lang}) 예외: {str(e)[:150]}{err_extra}"
+        _set_signal_video_error(err_s)
+        print(f"[포착 차트 영상 예외] {symbol}: {err_s}")
         return None
 # === END OF FILE ===

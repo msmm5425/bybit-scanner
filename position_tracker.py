@@ -185,17 +185,28 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         if not closed_post_tf.empty:
             closed_post_tf["close_ts_ms"] = close_ts_series[mask_closed].values
 
-    df_1m = fetch_verified_1m_klines(symbol, entry_ref=entry_ref, limit=60)
-    if df_1m.empty:
-        time.sleep(0.4)
-        df_1m = fetch_verified_1m_klines(symbol, entry_ref=entry_ref, limit=30)
-    post_1m = df_1m[df_1m["timestamp"] >= created_ms].copy() if not df_1m.empty else df_1m
+    # 장기(TRACK_D)는 1H 확정 봉 기준 판정이므로 진입 이후 최신 1H 봉이 유효하면 불필요한 1m API 폴링 생략
+    skip_1m_poll = bool(
+        is_long
+        and hist_last_close > 0
+        and hist_last_ts_ms > 0
+        and (now_ms - hist_last_ts_ms) <= 3900000
+    )
+    if skip_1m_poll:
+        df_1m = df_confirm.iloc[0:0].copy() if df_confirm is not None else None
+        post_1m = df_1m
+    else:
+        df_1m = fetch_verified_1m_klines(symbol, entry_ref=entry_ref, limit=60)
+        if df_1m.empty:
+            time.sleep(0.4)
+            df_1m = fetch_verified_1m_klines(symbol, entry_ref=entry_ref, limit=30)
+        post_1m = df_1m[df_1m["timestamp"] >= created_ms].copy() if not df_1m.empty else df_1m
 
     has_live_price = False
     last_close, last_ts_ms = 0.0, 0
     min_1m_low, min_1m_close = None, None
 
-    if not post_1m.empty:
+    if post_1m is not None and not post_1m.empty:
         w_idx = post_1m["high"].idxmax()
         w_high = to_float(post_1m.loc[w_idx, "high"], default=entry_ref)
         w_ts = int(to_float(post_1m.loc[w_idx, "timestamp"], default=created_ms))

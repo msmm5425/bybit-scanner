@@ -4,6 +4,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import config as cfg
 from config import (
+    SHORT_STATE_FILE,
+    LONGTERM_STATE_FILE,
     STATE_FILE,
     KST,
     SCORE_THRESHOLD,
@@ -46,6 +48,8 @@ from state_manager import (  # noqa: F401
     LONGTERM_TRACK_MAX_AGE_SEC,
     LOCAL_RUNTIME_CACHE,
     GIT_STATE_STAGE_TMP,
+    GIT_SHORT_STAGE_TMP,
+    GIT_LONG_STAGE_TMP,
     GIT_PM_STAGE_TMP,
     LEGACY_DUPLICATE_STATE_FILE,
     READ_STATE_FILES,
@@ -310,9 +314,23 @@ def _send_video_compat(video_bytes, caption_text, filename, width=1080, height=1
         )
 
 
+def _render_signal_lang(res_payload, lang_code):
+    try:
+        return generate_signal_chart_video_bytes(dict(res_payload), lang=lang_code), ""
+    except TypeError:
+        if lang_code == "kr_jp":
+            try:
+                return generate_signal_chart_video_bytes(dict(res_payload)), ""
+            except Exception as ex:
+                return None, str(ex)
+        return None, ""
+    except Exception as ex:
+        return None, str(ex)
+
+
 def _send_signal_media_and_forms(res, is_test=False):
     """
-    B.C.S 포착 영상 & 양식 통합 발송 (실전 포착 / --test-chart 공용):
+    B.C.S 포착 영상 & 양식 통합 발송 (실전 포착 / --test-chart 공용, 한/일·영문 2종 병렬 렌더링):
     1) X용 포착 영상 (한/일 자막 · 일본어 음성) + X 자동 입력 버튼
     2) 럼블 전용 포착 영상 (100% 영문 자막 · 영어 음성)
     3) 럼블 업로드 1탭 복사 양식 알림 (Title · Description[해시태그 포함])
@@ -322,30 +340,34 @@ def _send_signal_media_and_forms(res, is_test=False):
     base = res.get("base_coin") or res.get("base") or ""
     sym = res.get("symbol", "")
 
-    x_sent = False
+    vid_res, krjp_err = None, ""
+    en_res, en_err = None, ""
     if callable(generate_signal_chart_video_bytes) and callable(send_telegram_video_with_caption):
-        try:
-            try:
-                vid_res = generate_signal_chart_video_bytes(res, lang="kr_jp")
-            except TypeError:
-                vid_res = generate_signal_chart_video_bytes(res)
-            v_bytes = vid_res.get("video") if isinstance(vid_res, dict) else vid_res
-            if v_bytes:
-                w_px = int(to_float(vid_res.get("width"), 1080)) if isinstance(vid_res, dict) else 1080
-                h_px = int(to_float(vid_res.get("height"), 1440)) if isinstance(vid_res, dict) else 1440
-                dur_s = int(round(to_float(vid_res.get("duration"), 24))) if isinstance(vid_res, dict) else 24
-                cap_x = f"🧪 [B.C.S X용 포착 영상 테스트] ${base} ({sym})" if is_test else ""
-                x_sent = _send_video_compat(
-                    v_bytes,
-                    caption_text=cap_x,
-                    filename=f"{base.lower()}_bcs_signal_x_krjp.mp4",
-                    width=w_px,
-                    height=h_px,
-                    duration=dur_s,
-                    reply_markup=markup,
-                )
-        except Exception as e:
-            print(f"[X 포착 차트 영상 예외 → PNG 폴백] {sym}: {e}")
+        with ThreadPoolExecutor(max_workers=2) as vid_ex:
+            fut_kr = vid_ex.submit(_render_signal_lang, res, "kr_jp")
+            fut_en = vid_ex.submit(_render_signal_lang, res, "en")
+            vid_res, krjp_err = fut_kr.result()
+            en_res, en_err = fut_en.result()
+
+    x_sent = False
+    if krjp_err:
+        print(f"[X 포착 차트 영상 예외 → PNG 폴백] {sym}: {krjp_err}")
+    elif vid_res is not None:
+        v_bytes = vid_res.get("video") if isinstance(vid_res, dict) else vid_res
+        if v_bytes:
+            w_px = int(to_float(vid_res.get("width"), 1080)) if isinstance(vid_res, dict) else 1080
+            h_px = int(to_float(vid_res.get("height"), 1440)) if isinstance(vid_res, dict) else 1440
+            dur_s = int(round(to_float(vid_res.get("duration"), 24))) if isinstance(vid_res, dict) else 24
+            cap_x = f"🧪 [B.C.S X용 포착 영상 테스트] ${base} ({sym})" if is_test else ""
+            x_sent = _send_video_compat(
+                v_bytes,
+                caption_text=cap_x,
+                filename=f"{base.lower()}_bcs_signal_x_krjp.mp4",
+                width=w_px,
+                height=h_px,
+                duration=dur_s,
+                reply_markup=markup,
+            )
 
     if not x_sent:
         chart_bytes = generate_signal_chart_bytes(res)
@@ -353,34 +375,29 @@ def _send_signal_media_and_forms(res, is_test=False):
         if not (chart_bytes and send_telegram_photo_with_caption(chart_bytes, caption_text=cap_fb, reply_markup=markup)):
             send_telegram_reliable(f"📲 ${base} ({sym}) X 포스팅 바로가기", reply_markup=markup)
 
-    if callable(generate_signal_chart_video_bytes) and callable(send_telegram_video_with_caption):
-        try:
-            en_res = generate_signal_chart_video_bytes(res, lang="en")
-            en_bytes = en_res.get("video") if isinstance(en_res, dict) else None
-            if en_bytes:
-                w_en = int(to_float(en_res.get("width"), 1080))
-                h_en = int(to_float(en_res.get("height"), 1440))
-                dur_en = int(round(to_float(en_res.get("duration"), 26)))
-                cap_en = (
-                    f"🇺🇸 [B.C.S Rumble 영문 포착 영상 테스트] ${base} ({sym})"
-                    if is_test
-                    else f"🇺🇸 [B.C.S Rumble 영문 포착 영상] ${base} ({sym})"
-                )
-                _send_video_compat(
-                    en_bytes,
-                    caption_text=cap_en,
-                    filename=f"{base.lower()}_bcs_signal_rumble_en.mp4",
-                    width=w_en,
-                    height=h_en,
-                    duration=dur_en,
-                    reply_markup=None,
-                )
-                if callable(build_rumble_signal_post_message):
-                    send_telegram_reliable(build_rumble_signal_post_message(res), parse_mode="HTML")
-        except TypeError:
-            pass
-        except Exception as e:
-            print(f"[Rumble 영문 포착 영상 예외] {sym}: {e}")
+    if en_err:
+        print(f"[Rumble 영문 포착 영상 예외] {sym}: {en_err}")
+    elif isinstance(en_res, dict) and en_res.get("video"):
+        en_bytes = en_res["video"]
+        w_en = int(to_float(en_res.get("width"), 1080))
+        h_en = int(to_float(en_res.get("height"), 1440))
+        dur_en = int(round(to_float(en_res.get("duration"), 26)))
+        cap_en = (
+            f"🇺🇸 [B.C.S Rumble 영문 포착 영상 테스트] ${base} ({sym})"
+            if is_test
+            else f"🇺🇸 [B.C.S Rumble 영문 포착 영상] ${base} ({sym})"
+        )
+        _send_video_compat(
+            en_bytes,
+            caption_text=cap_en,
+            filename=f"{base.lower()}_bcs_signal_rumble_en.mp4",
+            width=w_en,
+            height=h_en,
+            duration=dur_en,
+            reply_markup=None,
+        )
+        if callable(build_rumble_signal_post_message):
+            send_telegram_reliable(build_rumble_signal_post_message(res), parse_mode="HTML")
 
 
 def _send_signal_notifications(res, now_str):
@@ -388,9 +405,33 @@ def _send_signal_notifications(res, now_str):
     _send_signal_media_and_forms(res, is_test=False)
 
 
+def _render_replay_lang(vp_payload, lang_code):
+    try:
+        bundle = generate_profit_replay_videos_bundle(dict(vp_payload), include_clean=False, lang=lang_code)
+    except TypeError:
+        if lang_code != "kr_jp":
+            return None, ""
+        try:
+            bundle = generate_profit_replay_videos_bundle(dict(vp_payload), include_clean=False)
+        except TypeError:
+            try:
+                bundle = generate_profit_replay_videos_bundle(dict(vp_payload))
+            except Exception as ex:
+                return None, str(ex)
+        except Exception as ex:
+            return None, str(ex)
+    except Exception as ex:
+        return None, str(ex)
+
+    if not bundle:
+        err_msg = get_last_video_error() if callable(get_last_video_error) else ""
+        return None, err_msg
+    return bundle, ""
+
+
 def _send_profit_replay_video(vp, notify_error=True):
     """
-    전량 수익 마감 완료 시:
+    전량 수익 마감 완료 시 (한/일·영문 2종 병렬 렌더링):
     1) B.C.S X용 익절 리플레이 영상 (한/일 자막 · 일본어 음성)
     2) B.C.S 럼블 전용 영문 익절 리플레이 영상 (100% 영문) + 럼블 1탭 복사 양식
     """
@@ -411,13 +452,11 @@ def _send_profit_replay_video(vp, notify_error=True):
     sent_any = False
     try:
         if callable(generate_profit_replay_videos_bundle):
-            try:
-                bundle = generate_profit_replay_videos_bundle(vp, include_clean=False, lang="kr_jp")
-            except TypeError:
-                try:
-                    bundle = generate_profit_replay_videos_bundle(vp, include_clean=False)
-                except TypeError:
-                    bundle = generate_profit_replay_videos_bundle(vp)
+            with ThreadPoolExecutor(max_workers=2) as rep_ex:
+                fut_kr = rep_ex.submit(_render_replay_lang, vp, "kr_jp")
+                fut_en = rep_ex.submit(_render_replay_lang, vp, "en")
+                bundle, kr_err = fut_kr.result()
+                en_bundle, en_err = fut_en.result()
 
             if isinstance(bundle, dict) and (bundle.get("voiced") or bundle.get("clean")):
                 w_px = int(to_float(bundle.get("width"), 1080))
@@ -451,39 +490,34 @@ def _send_profit_replay_video(vp, notify_error=True):
                     ):
                         sent_any = True
             elif notify_error:
-                err_msg = get_last_video_error() if callable(get_last_video_error) else "X 리플레이 영상 생성 실패"
+                err_msg = kr_err or (get_last_video_error() if callable(get_last_video_error) else "X 리플레이 영상 생성 실패")
                 send_telegram_reliable(f"⚠️ [${base} 리플레이 영상 제작 실패 진단]: {err_msg}")
+
+            if isinstance(en_bundle, dict) and (en_bundle.get("voiced") or en_bundle.get("clean")):
+                w_en = int(to_float(en_bundle.get("width"), 1080))
+                h_en = int(to_float(en_bundle.get("height"), 1440))
+                en_bytes = en_bundle.get("voiced") or en_bundle.get("clean")
+                dur_en = int(round(to_float(en_bundle.get("voiced_duration") or en_bundle.get("clean_duration"), 36)))
+                cap_en = f"🇺🇸 [B.C.S Rumble 영문 익절 리플레이] ${base} | +{tot_pct:.2f}% (Peak +{max_fav:.1f}%)"
+                if _send_video_compat(
+                    en_bytes,
+                    caption_text=cap_en,
+                    filename=f"{base.lower()}_bcs_replay_rumble_en.mp4",
+                    width=w_en,
+                    height=h_en,
+                    duration=dur_en,
+                ):
+                    sent_any = True
+                    if callable(build_rumble_profit_post_message):
+                        send_telegram_reliable(build_rumble_profit_post_message(vp), parse_mode="HTML")
+            elif en_err:
+                print(f"[Rumble 영문 익절 리플레이 예외] {sym}: {en_err}")
         elif callable(generate_profit_replay_video_bytes):
             video_bytes = generate_profit_replay_video_bytes(vp)
             if video_bytes:
                 cap = f"🎬 [B.C.S] ${base} 최종 익절 리플레이 | 합산 +{tot_pct:.2f}% (최고 +{max_fav:.1f}%)"
                 if _send_video_compat(video_bytes, caption_text=cap, filename=f"{base.lower()}_bcs_profit_replay.mp4", width=1080, height=1440, duration=34):
                     sent_any = True
-
-        if callable(generate_profit_replay_videos_bundle):
-            try:
-                en_bundle = generate_profit_replay_videos_bundle(vp, include_clean=False, lang="en")
-                if isinstance(en_bundle, dict) and (en_bundle.get("voiced") or en_bundle.get("clean")):
-                    w_en = int(to_float(en_bundle.get("width"), 1080))
-                    h_en = int(to_float(en_bundle.get("height"), 1440))
-                    en_bytes = en_bundle.get("voiced") or en_bundle.get("clean")
-                    dur_en = int(round(to_float(en_bundle.get("voiced_duration") or en_bundle.get("clean_duration"), 36)))
-                    cap_en = f"🇺🇸 [B.C.S Rumble 영문 익절 리플레이] ${base} | +{tot_pct:.2f}% (Peak +{max_fav:.1f}%)"
-                    if _send_video_compat(
-                        en_bytes,
-                        caption_text=cap_en,
-                        filename=f"{base.lower()}_bcs_replay_rumble_en.mp4",
-                        width=w_en,
-                        height=h_en,
-                        duration=dur_en,
-                    ):
-                        sent_any = True
-                        if callable(build_rumble_profit_post_message):
-                            send_telegram_reliable(build_rumble_profit_post_message(vp), parse_mode="HTML")
-            except TypeError:
-                pass
-            except Exception as en_e:
-                print(f"[Rumble 영문 익절 리플레이 예외] {sym}: {en_e}")
 
         return sent_any
     except Exception as e:

@@ -6,7 +6,10 @@ import tempfile
 import subprocess
 
 from config import (
+    SHORT_STATE_FILE,
+    LONGTERM_STATE_FILE,
     STATE_FILE,
+    LEGACY_DUPLICATE_STATE_FILE,
     SCORE_THRESHOLD,
     FIXED_SL_PCT,
     POSTMORTEM_DB_FILE,
@@ -22,28 +25,79 @@ except Exception:
 
 HISTORY_RETENTION_SEC = 259200
 
-# 원장·추적 보존 기간: 단기 원장 35일(추적 안전상한 90일) / 장기(Track D) 원장·추적 모두 365일(1년)
-EPISODE_RETENTION_SEC = 35 * 86400
+# 원장·추적 보존 기간: 단기 원장 16일(분석기 14일+여유2일, 추적 30일) / 장기(TRACK_D) 365일(1년)
+EPISODE_RETENTION_SEC = 16 * 86400
 LONGTERM_EPISODE_RETENTION_SEC = 365 * 86400
-SHORT_TRACK_MAX_AGE_SEC = 90 * 86400
+SHORT_TRACK_MAX_AGE_SEC = 30 * 86400
 LONGTERM_TRACK_MAX_AGE_SEC = 365 * 86400
+CLOSED_UI_TRIM_AGE_SEC = 7 * 86400
+LONG_HEARTBEAT_SYNC_SEC = 6 * 3600
 
 ELITE_SCORE_THRESHOLD = int(SCORE_THRESHOLD)
 DEFAULT_FIXED_SL_PCT = int(FIXED_SL_PCT)
 
-# Windows / Linux OS 공용 임시 폴더 사용 (Git 저장 파일은 STATE_FILE 단일화)
+# Windows / Linux OS 공용 임시 폴더 사용 (Git 저장 파일은 단기/장기 2종으로 분리)
 _TMP_DIR = tempfile.gettempdir()
 LOCAL_RUNTIME_CACHE = os.path.join(_TMP_DIR, "scanner_runtime_state.json")
 GIT_STATE_STAGE_TMP = os.path.join(_TMP_DIR, "scanner_git_state_clean.json")
+GIT_SHORT_STAGE_TMP = os.path.join(_TMP_DIR, "scanner_git_short_clean.json")
+GIT_LONG_STAGE_TMP = os.path.join(_TMP_DIR, "scanner_git_long_clean.json")
 GIT_PM_STAGE_TMP = os.path.join(_TMP_DIR, "postmortem_git_merged.json")
-LEGACY_DUPLICATE_STATE_FILE = "scanner_state.json"
-READ_STATE_FILES = list(dict.fromkeys([STATE_FILE, LEGACY_DUPLICATE_STATE_FILE, LOCAL_RUNTIME_CACHE]))
+READ_STATE_FILES = list(dict.fromkeys([
+    SHORT_STATE_FILE,
+    LONGTERM_STATE_FILE,
+    STATE_FILE,
+    LEGACY_DUPLICATE_STATE_FILE,
+    LOCAL_RUNTIME_CACHE,
+]))
 
 ALL_LOCK_FLAGS = (
     "tp1_hit", "tp2_hit", "tp3_hit",
     "tp1_alerted", "tp2_alerted", "tp3_alerted",
     "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
 )
+_TS_MERGE_FIELDS = (
+    "tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts", "peak_ts_ms",
+)
+_CLOSED_UI_TRIM_FIELDS = frozenset({
+    "x_hook_ko", "x_hook_jp", "x_hook_en", "reasons", "entry_low", "entry_high", "swing_high_line",
+})
+_OPTIONAL_ZERO_FIELDS = frozenset({
+    "exit_price", "realized_weighted_pct", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
+    "tp3_at", "sl_at", "expired_at", "last_checked_ts",
+    "entry_low", "entry_high", "swing_high_line",
+    "oi_m", "oi_ratio", "turnover_m", "hold_minutes",
+})
+
+
+def is_long_record(rec):
+    """단기(TRACK_A/B/C 등) vs 장기(TRACK_D) 레코드 판별"""
+    if not isinstance(rec, dict):
+        return False
+    return bool(rec.get("is_long_term") or str(rec.get("track_type", "")).upper() == "TRACK_D")
+
+
+def _is_closed_record(rec):
+    if not isinstance(rec, dict):
+        return False
+    return bool(
+        rec.get("sl_alerted")
+        or rec.get("tp3_completed")
+        or rec.get("trailing_closed")
+        or rec.get("expired_closed")
+        or rec.get("closed_alerted")
+    )
+
+
+def _get_record_anchor_ts(rec):
+    if not isinstance(rec, dict):
+        return 0
+    return max(
+        int(to_float(rec.get("created_at"), 0)),
+        int(to_float(rec.get("sl_at"), 0)),
+        int(to_float(rec.get("tp3_at"), 0)),
+        int(to_float(rec.get("expired_at"), 0)),
+    )
 
 
 def _read_json(path):
@@ -57,17 +111,64 @@ def _read_json(path):
     return {}
 
 
-def _write_json_atomic(path, obj):
+def serialize_compact_state_lines(state_obj):
+    """엔트리당 1줄 압축 직렬화 (표준 JSON 100% 호환 + Git diff·용량 최소화)"""
+    sections = ("tracked", "alert_history", "sl_history", "signal_episodes")
+    extra_keys = [k for k in state_obj.keys() if k not in sections]
+    ordered_keys = list(sections) + extra_keys
+
+    lines = ["{"]
+    for idx, sec_key in enumerate(ordered_keys):
+        sec_val = state_obj.get(sec_key)
+        comma = "," if idx < len(ordered_keys) - 1 else ""
+        if not isinstance(sec_val, dict) or not sec_val:
+            lines.append(f'  {json.dumps(sec_key, ensure_ascii=False)}: {json.dumps(sec_val or {}, ensure_ascii=False, separators=(",", ":"))}{comma}')
+            continue
+
+        if sec_key in ("signal_episodes", "sl_history"):
+            items_sorted = sorted(
+                sec_val.items(),
+                key=lambda kv: (
+                    int(to_float((kv[1] or {}).get("created_at") if isinstance(kv[1], dict) else 0, 0)),
+                    str(kv[0]),
+                ),
+            )
+        else:
+            items_sorted = sorted(sec_val.items(), key=lambda kv: str(kv[0]))
+
+        lines.append(f'  {json.dumps(sec_key, ensure_ascii=False)}: {{')
+        total_items = len(items_sorted)
+        for item_idx, (ik, iv) in enumerate(items_sorted):
+            item_comma = "," if item_idx < total_items - 1 else ""
+            k_json = json.dumps(str(ik), ensure_ascii=False)
+            v_json = json.dumps(iv, ensure_ascii=False, separators=(",", ":"))
+            lines.append(f"    {k_json}: {v_json}{item_comma}")
+        lines.append(f"  }}{comma}")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def _write_text_atomic(path, text):
     tmp = f"{path}.tmp"
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=2)
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
         return True
     except Exception:
         return False
+
+
+def _write_json_atomic(path, obj, compact_lines=False):
+    if compact_lines and isinstance(obj, dict):
+        return _write_text_atomic(path, serialize_compact_state_lines(obj))
+    try:
+        payload = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        return False
+    return _write_text_atomic(path, payload)
 
 
 def sanitize_flags_by_mfe(item):
@@ -105,7 +206,7 @@ def _record_pruned_tracked(state, sym, created_at, now_ts):
 def _apply_state_cleanup(state, now_ts, rwa_blocked=None):
     """
     - 장기 포지션(Track D): tracked 최대 추적 365일(1년) + 원장 보존 마감일 기준 365일(1년)
-    - 단기 포지션: tracked 안전상한 90일 + 원장 보존 마감일 기준 35일
+    - 단기 포지션: tracked 안전상한 30일 + 원장 보존 마감일 기준 16일 (분석기 14일 + 주간리포트 7일 커버)
     - tracked에 살아 있는 에피소드 키는 기간과 무관하게 signal_episodes 선삭제 원천 차단
     """
     rwa_set = set(rwa_blocked or ())
@@ -136,7 +237,7 @@ def _apply_state_cleanup(state, now_ts, rwa_blocked=None):
             continue
         base_c = sym[:-4].upper() if sym.endswith("USDT") else sym
         c_at = int(to_float(t_item.get("created_at"), 0))
-        is_long_t = bool(t_item.get("is_long_term") or t_item.get("track_type") == "TRACK_D")
+        is_long_t = is_long_record(t_item)
 
         p_rec = pruned.get(sym)
         if isinstance(p_rec, dict) and c_at <= int(to_float(p_rec.get("created_at"), 0)):
@@ -148,12 +249,7 @@ def _apply_state_cleanup(state, now_ts, rwa_blocked=None):
             del tracked[sym]
             continue
 
-        is_done = bool(
-            t_item.get("sl_alerted")
-            or t_item.get("tp3_completed")
-            or t_item.get("expired_closed")
-            or t_item.get("closed_alerted")
-        )
+        is_done = _is_closed_record(t_item)
         done_ts = int(to_float(t_item.get("sl_at") or t_item.get("tp3_at") or t_item.get("expired_at") or c_at, c_at))
         if is_done and (now_ts - done_ts) > 86400:
             _record_pruned_tracked(state, sym, c_at, now_ts)
@@ -190,20 +286,55 @@ def _apply_state_cleanup(state, now_ts, rwa_blocked=None):
             del signal_episodes[ep_k]
             continue
         if ep_k not in active_tracked_ep_keys:
-            is_long_ep = bool(ep.get("is_long_term") or ep.get("track_type") == "TRACK_D")
-            ret_limit = LONGTERM_EPISODE_RETENTION_SEC if is_long_ep else EPISODE_RETENTION_SEC
-            anchor_ts = max(
-                c_at,
-                int(to_float(ep.get("sl_at"), 0)),
-                int(to_float(ep.get("tp3_at"), 0)),
-                int(to_float(ep.get("expired_at"), 0)),
-            )
+            ret_limit = LONGTERM_EPISODE_RETENTION_SEC if is_long_record(ep) else EPISODE_RETENTION_SEC
+            anchor_ts = _get_record_anchor_ts(ep)
             if anchor_ts > 0 and (now_ts - anchor_ts) > ret_limit:
                 del signal_episodes[ep_k]
                 continue
         signal_episodes[ep_k] = sanitize_flags_by_mfe(ep)
         if sym_ep and c_at > int(to_float(alert_history.get(sym_ep), 0)) and (now_ts - c_at) <= 172800:
             alert_history[sym_ep] = c_at
+
+
+def _merge_position_record(dst, src):
+    """tracked / signal_episodes 레코드 공용 무손실 단방향 병합"""
+    dst["max_high_price"] = max(to_float(dst.get("max_high_price")), to_float(src.get("max_high_price")))
+    dst["max_favorable_pct"] = max(to_float(dst.get("max_favorable_pct")), to_float(src.get("max_favorable_pct")))
+    dst["stop_price"] = max(to_float(dst.get("stop_price")), to_float(src.get("stop_price")))
+    if is_long_record(src):
+        dst["is_long_term"] = True
+
+    dst_close_ts = max(int(to_float(dst.get(k), 0)) for k in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+    src_close_ts = max(int(to_float(src.get(k), 0)) for k in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+
+    src_exit = to_float(src.get("exit_price"), 0.0)
+    dst_exit = to_float(dst.get("exit_price"), 0.0)
+    if src_exit > 0 and (dst_exit <= 0 or src_close_ts >= dst_close_ts):
+        dst["exit_price"] = src_exit
+
+    src_rw = to_float(src.get("realized_weighted_pct"), 0.0)
+    dst_rw = to_float(dst.get("realized_weighted_pct"), 0.0)
+    if abs(src_rw) > 0 and (abs(dst_rw) == 0 or src_close_ts >= dst_close_ts):
+        dst["realized_weighted_pct"] = src_rw
+
+    for num_k in ("turnover_m", "oi_m", "oi_ratio"):
+        if to_float(src.get(num_k), 0.0) > 0 and to_float(dst.get(num_k), 0.0) <= 0:
+            dst[num_k] = to_float(src.get(num_k))
+    for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy"):
+        if src.get(str_k) and not dst.get(str_k):
+            dst[str_k] = src.get(str_k)
+    if src.get("reasons") and not dst.get("reasons"):
+        dst["reasons"] = src.get("reasons")
+    for tk_ts in _TS_MERGE_FIELDS:
+        m_ts = max(int(to_float(dst.get(tk_ts), 0)), int(to_float(src.get(tk_ts), 0)))
+        if m_ts > 0:
+            dst[tk_ts] = m_ts
+    for fg in ALL_LOCK_FLAGS:
+        if src.get(fg) or dst.get(fg):
+            dst[fg] = True
+    if int(to_float(src.get("hold_minutes"), 0)) > int(to_float(dst.get("hold_minutes"), 0)):
+        dst["hold_minutes"] = int(to_float(src.get("hold_minutes"), 0))
+    return sanitize_flags_by_mfe(dst)
 
 
 def _merge_state_dicts(base_state, incoming_state):
@@ -222,104 +353,51 @@ def _merge_state_dicts(base_state, incoming_state):
             base_state["alert_history"][s] = max(int(base_state["alert_history"].get(s, 0)), int(to_float(ts_v, 0)))
     for k, v in (incoming_state.get("sl_history") or {}).items():
         if isinstance(v, dict) and not is_stock_or_tradfi_symbol(v.get("symbol", "")):
-            base_state["sl_history"][k] = v
+            base_state["sl_history"][k] = dict(v)
     for s, h_list in (incoming_state.get("oi_snapshot") or {}).items():
         if not is_stock_or_tradfi_symbol(s) and isinstance(h_list, list):
             cur_list = base_state.setdefault("oi_snapshot", {}).get(s, [])
             by_ts = {int(x[0]): x for x in cur_list + h_list if isinstance(x, list) and len(x) == 3}
             base_state["oi_snapshot"][s] = [by_ts[t] for t in sorted(by_ts.keys())][-8:]
+
     for ek, ev in (incoming_state.get("signal_episodes") or {}).items():
         if not isinstance(ev, dict) or is_stock_or_tradfi_symbol(ev.get("symbol", "")):
             continue
-        ev = sanitize_flags_by_mfe(dict(ev))
-        sym_e = str(ev.get("symbol", "")).upper()
-        c_e = int(ev.get("created_at", 0))
+        ev_c = sanitize_flags_by_mfe(dict(ev))
+        sym_e = str(ev_c.get("symbol", "")).upper()
+        c_e = int(to_float(ev_c.get("created_at"), 0))
         if sym_e and c_e > 0:
             base_state["alert_history"][sym_e] = max(int(base_state["alert_history"].get(sym_e, 0)), c_e)
-        p = base_state["signal_episodes"].get(ek, {})
-        if not p:
-            base_state["signal_episodes"][ek] = ev
+        p = base_state["signal_episodes"].get(ek)
+        if not isinstance(p, dict):
+            base_state["signal_episodes"][ek] = ev_c
         else:
-            p["max_high_price"] = max(to_float(p.get("max_high_price")), to_float(ev.get("max_high_price")))
-            p["max_favorable_pct"] = max(to_float(p.get("max_favorable_pct")), to_float(ev.get("max_favorable_pct")))
-            p["stop_price"] = max(to_float(p.get("stop_price")), to_float(ev.get("stop_price")))
-            if to_float(ev.get("exit_price"), 0.0) > 0:
-                p["exit_price"] = to_float(ev.get("exit_price"))
-            if abs(to_float(ev.get("realized_weighted_pct"), 0.0)) > 0 and abs(to_float(p.get("realized_weighted_pct"), 0.0)) == 0:
-                p["realized_weighted_pct"] = to_float(ev.get("realized_weighted_pct"))
-            for num_k in ("turnover_m", "oi_m", "oi_ratio"):
-                if to_float(ev.get(num_k), 0.0) > 0 and to_float(p.get(num_k), 0.0) <= 0:
-                    p[num_k] = to_float(ev.get(num_k))
-            for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy"):
-                if ev.get(str_k) and not p.get(str_k):
-                    p[str_k] = ev.get(str_k)
-            if ev.get("reasons") and not p.get("reasons"):
-                p["reasons"] = ev.get("reasons")
-            for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts"):
-                p[tk_ts] = max(int(to_float(p.get(tk_ts), 0)), int(to_float(ev.get(tk_ts), 0)))
-            for fg in ALL_LOCK_FLAGS:
-                if ev.get(fg) or p.get(fg):
-                    p[fg] = True
-            base_state["signal_episodes"][ek] = sanitize_flags_by_mfe(p)
+            base_state["signal_episodes"][ek] = _merge_position_record(p, ev_c)
+
     for s, tv in (incoming_state.get("tracked") or {}).items():
         if not isinstance(tv, dict) or is_stock_or_tradfi_symbol(s):
             continue
-        tv = sanitize_flags_by_mfe(dict(tv))
-        c_t = int(tv.get("created_at", 0))
+        tv_c = sanitize_flags_by_mfe(dict(tv))
+        c_t = int(to_float(tv_c.get("created_at"), 0))
         p_rec = pruned.get(s)
         if isinstance(p_rec, dict) and c_t <= int(to_float(p_rec.get("created_at"), 0)):
             continue
         if c_t > 0:
             base_state["alert_history"][s] = max(int(base_state["alert_history"].get(s, 0)), c_t)
         pt = base_state["tracked"].get(s)
-        if not pt or c_t > int(pt.get("created_at", 0)):
-            base_state["tracked"][s] = tv
-        elif c_t == int(pt.get("created_at", 0)):
-            pt["max_high_price"] = max(to_float(pt.get("max_high_price")), to_float(tv.get("max_high_price")))
-            pt["max_favorable_pct"] = max(to_float(pt.get("max_favorable_pct")), to_float(tv.get("max_favorable_pct")))
-            pt["stop_price"] = max(to_float(pt.get("stop_price")), to_float(tv.get("stop_price")))
-            if to_float(tv.get("exit_price"), 0.0) > 0:
-                pt["exit_price"] = to_float(tv.get("exit_price"))
-            if abs(to_float(tv.get("realized_weighted_pct"), 0.0)) > 0 and abs(to_float(pt.get("realized_weighted_pct"), 0.0)) == 0:
-                pt["realized_weighted_pct"] = to_float(tv.get("realized_weighted_pct"))
-            for num_k in ("turnover_m", "oi_m", "oi_ratio"):
-                if to_float(tv.get(num_k), 0.0) > 0 and to_float(pt.get(num_k), 0.0) <= 0:
-                    pt[num_k] = to_float(tv.get(num_k))
-            for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy"):
-                if tv.get(str_k) and not pt.get(str_k):
-                    pt[str_k] = tv.get(str_k)
-            if tv.get("reasons") and not pt.get("reasons"):
-                pt["reasons"] = tv.get("reasons")
-            for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts"):
-                pt[tk_ts] = max(int(to_float(pt.get(tk_ts), 0)), int(to_float(tv.get(tk_ts), 0)))
-            for fg in ALL_LOCK_FLAGS:
-                if tv.get(fg) or pt.get(fg):
-                    pt[fg] = True
-            base_state["tracked"][s] = sanitize_flags_by_mfe(pt)
+        if not isinstance(pt, dict) or c_t > int(to_float(pt.get("created_at"), 0)):
+            base_state["tracked"][s] = tv_c
+        elif c_t == int(to_float(pt.get("created_at"), 0)):
+            base_state["tracked"][s] = _merge_position_record(pt, tv_c)
 
-        cur_t = base_state["tracked"].get(s)
-        if isinstance(cur_t, dict):
-            ep_ref = base_state["signal_episodes"].get(f"{s}_{int(cur_t.get('created_at', 0))}")
-            if isinstance(ep_ref, dict):
-                for fg in ALL_LOCK_FLAGS:
-                    if ep_ref.get(fg) or cur_t.get(fg):
-                        cur_t[fg] = True
-                        ep_ref[fg] = True
-                for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy"):
-                    if cur_t.get(str_k) and not ep_ref.get(str_k):
-                        ep_ref[str_k] = cur_t.get(str_k)
-                    elif ep_ref.get(str_k) and not cur_t.get(str_k):
-                        cur_t[str_k] = ep_ref.get(str_k)
-                for num_k in ("turnover_m", "oi_m", "oi_ratio"):
-                    if to_float(cur_t.get(num_k), 0.0) > 0 and to_float(ep_ref.get(num_k), 0.0) <= 0:
-                        ep_ref[num_k] = to_float(cur_t.get(num_k))
-                    elif to_float(ep_ref.get(num_k), 0.0) > 0 and to_float(cur_t.get(num_k), 0.0) <= 0:
-                        cur_t[num_k] = to_float(ep_ref.get(num_k))
-                for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts"):
-                    m_ts = max(int(to_float(cur_t.get(tk_ts), 0)), int(to_float(ep_ref.get(tk_ts), 0)))
-                    if m_ts > 0:
-                        cur_t[tk_ts] = m_ts
-                        ep_ref[tk_ts] = m_ts
+    # tracked <-> signal_episodes 간 잠금 플래그·타임스탬프 상호 보완 동기화
+    for s, cur_t in (base_state.get("tracked") or {}).items():
+        if not isinstance(cur_t, dict):
+            continue
+        ep_ref = base_state["signal_episodes"].get(f"{s}_{int(to_float(cur_t.get('created_at'), 0))}")
+        if isinstance(ep_ref, dict):
+            _merge_position_record(cur_t, ep_ref)
+            _merge_position_record(ep_ref, cur_t)
     return base_state
 
 
@@ -335,6 +413,103 @@ def _sync_memory_state_in_place(target_state, fresh_state):
             sub_t.update(copy.deepcopy(sub_f))
 
 
+def _compact_state_record(rec, trim_closed_ui=False):
+    """불필요한 False·빈문자열·빈배열·0 기본값 제거 (모든 .get() 소비자 무손실 호환)"""
+    if not isinstance(rec, dict):
+        return rec
+    out = {}
+    for k, v in rec.items():
+        if trim_closed_ui and k in _CLOSED_UI_TRIM_FIELDS:
+            continue
+        if v is None or v is False:
+            continue
+        if isinstance(v, str) and not v:
+            continue
+        if isinstance(v, (list, dict)) and not v:
+            continue
+        if not isinstance(v, bool) and k in _OPTIONAL_ZERO_FIELDS and isinstance(v, (int, float)) and v == 0:
+            continue
+        out[k] = v
+    return out
+
+
+def split_and_compact_state(state, now_ts=None):
+    """단기/장기(TRACK_D) 분리 + 무손실 경량화"""
+    if now_ts is None:
+        now_ts = int(time.time())
+    short_s = {"tracked": {}, "alert_history": {}, "sl_history": {}, "signal_episodes": {}}
+    long_s = {"tracked": {}, "alert_history": {}, "sl_history": {}, "signal_episodes": {}}
+
+    tracked = state.get("tracked") or {}
+    episodes = state.get("signal_episodes") or {}
+    sl_history = state.get("sl_history") or {}
+    alert_history = state.get("alert_history") or {}
+
+    active_ep_keys = set()
+    long_syms_recent = set()
+    for sym, tv in tracked.items():
+        if not isinstance(tv, dict):
+            continue
+        c_v = int(to_float(tv.get("created_at"), 0))
+        if c_v > 0:
+            active_ep_keys.add(f"{sym}_{c_v}")
+        comp_t = _compact_state_record(tv, trim_closed_ui=False)
+        if is_long_record(tv):
+            long_s["tracked"][sym] = comp_t
+            long_syms_recent.add(str(sym).upper())
+        else:
+            short_s["tracked"][sym] = comp_t
+
+    # 최근 포착/영상 테스트(--test-chart/--test-video)용 최신 3건은 UI 문구 보존
+    ranked_eps = sorted(
+        [(ek, ev) for ek, ev in episodes.items() if isinstance(ev, dict)],
+        key=lambda kv: int(to_float(kv[1].get("created_at"), 0)),
+        reverse=True,
+    )
+    protected_recent_keys = {ek for ek, _ in ranked_eps[:3]}
+
+    long_ep_keys = set()
+    for ek, ev in episodes.items():
+        if not isinstance(ev, dict):
+            continue
+        is_long_ep = is_long_record(ev)
+        if is_long_ep:
+            long_ep_keys.add(ek)
+            sym_up = str(ev.get("symbol", "")).upper()
+            c_e = int(to_float(ev.get("created_at"), 0))
+            if sym_up and (now_ts - c_e) <= 172800:
+                long_syms_recent.add(sym_up)
+
+        anchor_ts = _get_record_anchor_ts(ev)
+        can_trim_ui = (
+            ek not in active_ep_keys
+            and ek not in protected_recent_keys
+            and _is_closed_record(ev)
+            and anchor_ts > 0
+            and (now_ts - anchor_ts) > CLOSED_UI_TRIM_AGE_SEC
+        )
+        comp_e = _compact_state_record(ev, trim_closed_ui=can_trim_ui)
+        target_eps = long_s["signal_episodes"] if is_long_ep else short_s["signal_episodes"]
+        target_eps[ek] = comp_e
+
+    for sl_k, sl_v in sl_history.items():
+        if not isinstance(sl_v, dict):
+            continue
+        is_long_sl = is_long_record(sl_v) or (sl_k in long_ep_keys)
+        comp_sl = _compact_state_record(sl_v, trim_closed_ui=False)
+        target_sl = long_s["sl_history"] if is_long_sl else short_s["sl_history"]
+        target_sl[sl_k] = comp_sl
+
+    for h_sym, h_ts in alert_history.items():
+        sym_up = str(h_sym).upper()
+        if sym_up in long_syms_recent:
+            long_s["alert_history"][h_sym] = h_ts
+        else:
+            short_s["alert_history"][h_sym] = h_ts
+
+    return short_s, long_s
+
+
 def _build_git_clean_state(state):
     """Git 저장용 경량 상태 생성 (휘발성 oi_snapshot·런타임 툼스톤 제외)"""
     return {
@@ -343,6 +518,50 @@ def _build_git_clean_state(state):
         "sl_history": state.get("sl_history") or {},
         "signal_episodes": state.get("signal_episodes") or {},
     }
+
+
+def _without_heartbeat(rec):
+    return {k: v for k, v in rec.items() if k not in ("last_checked_ts", "hold_minutes")}
+
+
+def _should_sync_long_state(new_long_clean, remote_long_raw, now_ts):
+    """
+    장기 추적(TRACK_D) 포지션이 단지 5분 폴링 시각(last_checked_ts/hold_minutes)만 바뀐 경우
+    불필요한 5분 주기 Git 커밋을 생략하고 6시간 하트비트 또는 실제 지표·플래그 변동 시에만 동기화
+    """
+    if not isinstance(remote_long_raw, dict) or not remote_long_raw:
+        return True
+    for sec in ("alert_history", "sl_history"):
+        if (new_long_clean.get(sec) or {}) != (remote_long_raw.get(sec) or {}):
+            return True
+
+    new_eps = new_long_clean.get("signal_episodes") or {}
+    rem_eps = remote_long_raw.get("signal_episodes") or {}
+    if set(new_eps.keys()) != set(rem_eps.keys()):
+        return True
+    for ek, nv in new_eps.items():
+        rv = rem_eps.get(ek)
+        if not isinstance(nv, dict) or not isinstance(rv, dict):
+            return True
+        if _without_heartbeat(nv) != _without_heartbeat(rv):
+            return True
+
+    new_tr = new_long_clean.get("tracked") or {}
+    rem_tr = remote_long_raw.get("tracked") or {}
+    if set(new_tr.keys()) != set(rem_tr.keys()):
+        return True
+
+    for sym, nv in new_tr.items():
+        rv = rem_tr.get(sym)
+        if not isinstance(nv, dict) or not isinstance(rv, dict):
+            return True
+        nv_last = int(to_float(nv.get("last_checked_ts"), 0))
+        rv_last = int(to_float(rv.get("last_checked_ts"), 0))
+        if rv_last <= 0 or (now_ts - rv_last) >= LONG_HEARTBEAT_SYNC_SEC or nv_last <= 0:
+            return True
+        if _without_heartbeat(nv) != _without_heartbeat(rv):
+            return True
+    return False
 
 
 def load_state():
@@ -358,9 +577,11 @@ def load_state():
 
 
 def save_state(state):
-    """전체 런타임 상태는 OS 임시 캐시에, Git용 단일 상태(bot_state.json)는 경량본으로 저장"""
+    """전체 런타임 상태는 OS 임시 캐시에, Git용 상태는 단기/장기 분리 파일로 저장"""
     _write_json_atomic(LOCAL_RUNTIME_CACHE, state)
-    _write_json_atomic(STATE_FILE, _build_git_clean_state(state))
+    short_s, long_s = split_and_compact_state(state, now_ts=int(time.time()))
+    _write_json_atomic(SHORT_STATE_FILE, short_s, compact_lines=True)
+    _write_json_atomic(LONGTERM_STATE_FILE, long_s, compact_lines=True)
 
 
 def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
@@ -373,7 +594,7 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
     max_fav = max(to_float(prev.get("max_favorable_pct")), to_float(t_item.get("max_favorable_pct")))
     t_item["max_high_price"] = max_h
     t_item["max_favorable_pct"] = max_fav
-    for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts"):
+    for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts", "peak_ts_ms"):
         m_ts = max(int(to_float(prev.get(tk_ts), 0)), int(to_float(t_item.get(tk_ts), 0)))
         if m_ts > 0:
             t_item[tk_ts] = m_ts
@@ -425,7 +646,7 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
 
 def _git_sync_state(state_ref=None):
     """
-    [Git .py 롤백 차단 + 삭제 심볼 부활 방지 + git 타임아웃 방어 + 메모리 state 제자리 재동기화]
+    [단기/장기 분리 Git 동기화 + 레거시 bot_state.json 자동 흡수·정리 + 메모리 state 제자리 재동기화]
     """
     is_ci = os.getenv("GITHUB_ACTIONS", "").lower() == "true"
     if not is_ci:
@@ -442,16 +663,29 @@ def _git_sync_state(state_ref=None):
 
             now_sync = int(time.time())
             loc_dict = load_state()
-            for rf in (STATE_FILE, LEGACY_DUPLICATE_STATE_FILE):
+            remote_long_parsed = None
+            for rf in (SHORT_STATE_FILE, LONGTERM_STATE_FILE, STATE_FILE, LEGACY_DUPLICATE_STATE_FILE):
                 show_res = subprocess.run(["git", "show", f"origin/main:{rf}"], capture_output=True, text=True, check=False, timeout=20)
                 if show_res.returncode == 0 and show_res.stdout:
                     try:
-                        loc_dict = _merge_state_dicts(loc_dict, json.loads(show_res.stdout))
+                        parsed_rf = json.loads(show_res.stdout)
+                        if isinstance(parsed_rf, dict):
+                            if rf == LONGTERM_STATE_FILE:
+                                remote_long_parsed = parsed_rf
+                            loc_dict = _merge_state_dicts(loc_dict, parsed_rf)
                     except Exception:
                         pass
+
             _apply_state_cleanup(loc_dict, now_sync)
             _write_json_atomic(LOCAL_RUNTIME_CACHE, loc_dict)
-            if not _write_json_atomic(GIT_STATE_STAGE_TMP, _build_git_clean_state(loc_dict)):
+
+            short_clean, long_clean = split_and_compact_state(loc_dict, now_ts=now_sync)
+            sync_long = _should_sync_long_state(long_clean, remote_long_parsed, now_sync)
+
+            if not _write_json_atomic(GIT_SHORT_STAGE_TMP, short_clean, compact_lines=True):
+                time.sleep(1.5)
+                continue
+            if sync_long and not _write_json_atomic(GIT_LONG_STAGE_TMP, long_clean, compact_lines=True):
                 time.sleep(1.5)
                 continue
 
@@ -481,17 +715,27 @@ def _git_sync_state(state_ref=None):
                 time.sleep(2.0)
                 continue
 
-            if not os.path.exists(GIT_STATE_STAGE_TMP):
+            if not os.path.exists(GIT_SHORT_STAGE_TMP):
                 time.sleep(1.5)
                 continue
-            with open(GIT_STATE_STAGE_TMP, "r", encoding="utf-8") as s:
-                clean_state_txt = s.read()
-            with open(STATE_FILE, "w", encoding="utf-8") as d:
-                d.write(clean_state_txt)
-            subprocess.run(["git", "add", STATE_FILE], check=False, timeout=20)
+            with open(GIT_SHORT_STAGE_TMP, "r", encoding="utf-8") as s_short:
+                short_txt = s_short.read()
+            if not _write_text_atomic(SHORT_STATE_FILE, short_txt):
+                time.sleep(1.5)
+                continue
+            subprocess.run(["git", "add", SHORT_STATE_FILE], check=False, timeout=20)
 
-            if os.path.exists(LEGACY_DUPLICATE_STATE_FILE) and LEGACY_DUPLICATE_STATE_FILE != STATE_FILE:
-                subprocess.run(["git", "rm", "-f", "--ignore-unmatch", LEGACY_DUPLICATE_STATE_FILE], check=False, timeout=20)
+            if sync_long and os.path.exists(GIT_LONG_STAGE_TMP):
+                with open(GIT_LONG_STAGE_TMP, "r", encoding="utf-8") as s_long:
+                    long_txt = s_long.read()
+                if not _write_text_atomic(LONGTERM_STATE_FILE, long_txt):
+                    time.sleep(1.5)
+                    continue
+                subprocess.run(["git", "add", LONGTERM_STATE_FILE], check=False, timeout=20)
+
+            for legacy_f in (STATE_FILE, LEGACY_DUPLICATE_STATE_FILE):
+                if legacy_f not in (SHORT_STATE_FILE, LONGTERM_STATE_FILE) and os.path.exists(legacy_f):
+                    subprocess.run(["git", "rm", "-f", "--ignore-unmatch", legacy_f], check=False, timeout=20)
 
             if pm_merged and os.path.exists(GIT_PM_STAGE_TMP):
                 with open(GIT_PM_STAGE_TMP, "r", encoding="utf-8") as ps:

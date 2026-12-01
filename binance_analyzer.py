@@ -6,7 +6,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import config as cfg
 from config import (
+    SHORT_STATE_FILE,
+    LONGTERM_STATE_FILE,
     STATE_FILE,
+    LEGACY_DUPLICATE_STATE_FILE,
     ANALYZER_HISTORY_FILE,
     DNA_PROFILE_FILE,
     MARKET_CAP_CACHE_FILE,
@@ -22,6 +25,7 @@ from api import (
     is_stock_or_tradfi_symbol,
     clean_url,
 )
+from state_manager import _merge_position_record
 
 AMBIGUOUS_MC_TICKERS = set(
     getattr(
@@ -35,7 +39,9 @@ SCHEME = "ht" + "tps://"
 HISTORY_FILE = ANALYZER_HISTORY_FILE
 DNA_RETENTION_SEC = 14 * 86400
 DNA_VERSION = "v4_clean_launchpad"
-STATE_CANDIDATE_FILES = list(dict.fromkeys([STATE_FILE, "bot_state.json"]))
+STATE_CANDIDATE_FILES = list(dict.fromkeys([
+    SHORT_STATE_FILE, LONGTERM_STATE_FILE, STATE_FILE, LEGACY_DUPLICATE_STATE_FILE,
+]))
 
 # [백그라운드 자동 학습 전용 모드] 일간 텔레그램 알림 OFF
 SEND_DAILY_TELEGRAM = False
@@ -246,12 +252,16 @@ def load_merged_state():
                             continue
                         prev_sv = merged[k].get(sk)
                         if prev_sv is None:
-                            merged[k][sk] = sv
+                            merged[k][sk] = dict(sv) if isinstance(sv, dict) else sv
                         elif isinstance(sv, dict) and isinstance(prev_sv, dict):
-                            if sv.get("closed_alerted") and not prev_sv.get("closed_alerted"):
-                                merged[k][sk] = sv
+                            if k in ("tracked", "signal_episodes"):
+                                merged[k][sk] = _merge_position_record(prev_sv, sv)
+                            elif sv.get("closed_alerted") and not prev_sv.get("closed_alerted"):
+                                merged[k][sk] = dict(sv)
                             elif to_float(sv.get("max_favorable_pct")) > to_float(prev_sv.get("max_favorable_pct")):
-                                merged[k][sk] = sv
+                                merged[k][sk] = dict(sv)
+                        elif isinstance(sv, (int, float)) and isinstance(prev_sv, (int, float)):
+                            merged[k][sk] = max(prev_sv, sv)
         except Exception:
             pass
     return merged

@@ -6,7 +6,6 @@ import pandas as pd
 import config as cfg
 from config import (
     BROWSER_HEADERS,
-    STATE_FILE,
     MARKET_CAP_CACHE_FILE,
     AMBIGUOUS_MC_TICKERS,
     to_float,
@@ -107,6 +106,7 @@ _ON_DEMAND_MC_CACHE = {}
 _LS_RATIO_MEM_CACHE = {}
 _BYBIT_DIRECT_BLOCKED = False
 _BINANCE_FAPI_DIRECT_BLOCKED = False
+_BINANCE_FAPI_BLOCK_HITS = 0
 
 
 def clean_url(raw_url):
@@ -135,9 +135,11 @@ def _is_binance_fapi_blocked():
 
 
 def _set_binance_fapi_blocked(val=True):
-    global _BINANCE_FAPI_DIRECT_BLOCKED
+    global _BINANCE_FAPI_DIRECT_BLOCKED, _BINANCE_FAPI_BLOCK_HITS
     with _CACHE_LOCK:
         _BINANCE_FAPI_DIRECT_BLOCKED = bool(val)
+        if not val:
+            _BINANCE_FAPI_BLOCK_HITS = 0
 
 
 def _prune_mem_cache(cache_dict, max_size=500):
@@ -382,17 +384,31 @@ def _fetch_bybit_json_via_proxy(path_and_query, timeout=4.5):
     return None
 
 
+def _record_binance_fapi_result(blocked_hit=0):
+    """단일 일시 오류로 영구 차단되지 않도록 연속 403/451·예외 누적 시에만 직접 호출 차단"""
+    global _BINANCE_FAPI_DIRECT_BLOCKED, _BINANCE_FAPI_BLOCK_HITS
+    with _CACHE_LOCK:
+        if blocked_hit <= 0:
+            _BINANCE_FAPI_BLOCK_HITS = 0
+            _BINANCE_FAPI_DIRECT_BLOCKED = False
+        else:
+            _BINANCE_FAPI_BLOCK_HITS += int(blocked_hit)
+            if _BINANCE_FAPI_BLOCK_HITS >= 3:
+                _BINANCE_FAPI_DIRECT_BLOCKED = True
+
+
 def _fetch_binance_fapi_json(path_and_query, timeout=3.0):
     full_url = clean_url(f"{SCHEME}fapi.binance.com{path_and_query}")
     if not _is_binance_fapi_blocked():
         try:
             resp = requests.get(full_url, headers=BROWSER_HEADERS, timeout=timeout)
             if resp.status_code == 200:
+                _record_binance_fapi_result(0)
                 return resp.json()
             if resp.status_code in (403, 451):
-                _set_binance_fapi_blocked(True)
+                _record_binance_fapi_result(2)
         except Exception:
-            _set_binance_fapi_blocked(True)
+            _record_binance_fapi_result(1)
 
     return _fetch_json_via_proxy(full_url, timeout=max(3.5, timeout))
 

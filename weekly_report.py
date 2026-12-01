@@ -5,7 +5,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import config as cfg
 from config import (
+    SHORT_STATE_FILE,
+    LONGTERM_STATE_FILE,
     STATE_FILE,
+    LEGACY_DUPLICATE_STATE_FILE,
     KST,
     FIXED_SL_PCT,
     LONGTERM_SL_PCT,
@@ -27,7 +30,9 @@ except Exception:
 
 SCHEME = "ht" + "tps://"
 FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
-STATE_CANDIDATE_FILES = list(dict.fromkeys([STATE_FILE, "bot_state.json"]))
+STATE_CANDIDATE_FILES = list(dict.fromkeys([
+    SHORT_STATE_FILE, LONGTERM_STATE_FILE, STATE_FILE, LEGACY_DUPLICATE_STATE_FILE,
+]))
 
 LOCK_FLAGS = (
     "tp1_hit", "tp2_hit", "tp3_hit",
