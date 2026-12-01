@@ -49,7 +49,6 @@
   },
   "alert_history": {
     "1000BONKUSDT": 1796049419,
-    "AEROUSDT": 1795996459,
     "ALGOUSDT": 1796125503,
     "APTUSDT": 1796026006,
     "ARBUSDT": 1796136634,
@@ -72,8 +71,7 @@
     "SPACEUSDT": 1796075018,
     "SSVUSDT": 1796055099,
     "TAOUSDT": 1796007286,
-    "TRUMPUSDT": 1796121408,
-    "VVVUSDT": 1795996459
+    "TRUMPUSDT": 1796121408
   },
   "sl_history": {
     "QUSDT_1795493553": {"symbol":"QUSDT","track_type":"TRACK_E","score":99,"entry_price":0.02546,"stop_price":0.023932,"sl_trigger_price":0.023792,"sl_pct":6,"actual_sl_pct":-6.7,"created_at":1795493553,"sl_at":1795947891,"hold_minutes":7572,"max_high_price":0.027955,"max_favorable_pct":9.8,"vol_mult":2.71,"rsi6_15m":38.6,"oi_m":1.0,"oi_ratio":27.1,"funding_pct":0.005,"change_24h":-1.36,"btc_1h_pct":0.0,"reasons":["스탑헌팅 바닥 확인 후 비과열 V자 재탈환","24H 저점 유동성 스윕 후 지지선 탈환(아래꼬리 71%)","바닥 반전 거래량 2.7배 폭발 + KDJ 바닥 급반전","OI 집중도 최상(27%)"]},
