@@ -118,11 +118,11 @@
       "btc_1h_pct": 0.19,
       "kst_block": "09-12",
       "cause": "+5.4% 반등 후 차익 매물 출회",
-      "autopsy_done": false,
-      "autopsy_type": "",
-      "autopsy_post_high_pct": 0.0,
-      "autopsy_post_low_pct": 0.0,
-      "autopsy_rebound_from_entry_pct": 0.0
+      "autopsy_done": true,
+      "autopsy_type": "EARLY_ENTRY",
+      "autopsy_post_high_pct": 10.2,
+      "autopsy_post_low_pct": -1.1,
+      "autopsy_rebound_from_entry_pct": 3.6
     },
     {
       "id": "INJUSDT_1795740826",
@@ -1775,6 +1775,6 @@
       "kst_block": "12-15"
     }
   ],
-  "updated_at": 1796075732,
+  "updated_at": 1796093677,
   "engine_ver": "v3"
 }
