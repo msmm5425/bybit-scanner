@@ -75,60 +75,100 @@
   ],
   "dynamic_tp_tuning": {
     "source": "own_episodes_mfe_unbiased",
-    "sample_count": 294,
-    "tp1_min_pct": 7.4,
-    "tp2_min_pct": 13.4,
-    "tp3_min_pct": 20.7,
-    "updated_at": 1796085613
+    "sample_count": 303,
+    "tp1_min_pct": 7.9,
+    "tp2_min_pct": 13.6,
+    "tp3_min_pct": 20.8,
+    "updated_at": 1796174371
   },
   "updated_at": "2026-11-16 14:23 KST",
   "records": [
     {
+      "symbol": "WLFIUSDT",
+      "price": 0.01468,
+      "change_24h": 12.86,
+      "max_high_48h": 0.01468,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796174371
+    },
+    {
+      "symbol": "BTWUSDT",
+      "price": 2.30413,
+      "change_24h": 15.1,
+      "max_high_48h": 2.30413,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796174371
+    },
+    {
+      "symbol": "VANAUSDT",
+      "price": 0.6971,
+      "change_24h": 16.12,
+      "max_high_48h": 0.6971,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796174371
+    },
+    {
+      "symbol": "STONKUSDT",
+      "price": 0.03991,
+      "change_24h": 22.45,
+      "max_high_48h": 0.03991,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796174371
+    },
+    {
+      "symbol": "FIGHTUSDT",
+      "price": 0.026689,
+      "change_24h": 35.97,
+      "max_high_48h": 0.026689,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796174371
+    },
+    {
       "symbol": "BTWUSDT",
       "price": 1.98954,
       "change_24h": 31.07,
-      "max_high_48h": 1.98954,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 2.48918,
+      "max_gain_pct": 25.1,
       "timestamp": 1796085613
     },
     {
       "symbol": "FIGHTUSDT",
       "price": 0.020859,
       "change_24h": 53.91,
-      "max_high_48h": 0.020859,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 0.02962,
+      "max_gain_pct": 42.0,
       "timestamp": 1796085613
     },
     {
       "symbol": "RIVERUSDT",
       "price": 0.812,
       "change_24h": 57.03,
-      "max_high_48h": 0.812,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 1.351,
+      "max_gain_pct": 66.4,
       "timestamp": 1796085613
     },
     {
       "symbol": "EULUSDT",
       "price": 1.062,
       "change_24h": 59.42,
-      "max_high_48h": 1.062,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 1.382,
+      "max_gain_pct": 30.1,
       "timestamp": 1796085613
     },
     {
       "symbol": "EVAAUSDT",
       "price": 15.6749,
       "change_24h": 83.01,
-      "max_high_48h": 15.6749,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 16.3707,
+      "max_gain_pct": 4.4,
       "timestamp": 1796085613
     },
     {
       "symbol": "SPACEUSDT",
       "price": 0.005339,
       "change_24h": 28.93,
-      "max_high_48h": 0.006234,
-      "max_gain_pct": 16.8,
+      "max_high_48h": 0.006393,
+      "max_gain_pct": 19.7,
       "timestamp": 1796028723
     },
     {
@@ -151,8 +191,8 @@
       "symbol": "FIGHTUSDT",
       "price": 0.012209,
       "change_24h": 304.45,
-      "max_high_48h": 0.025296,
-      "max_gain_pct": 107.2,
+      "max_high_48h": 0.027,
+      "max_gain_pct": 121.1,
       "timestamp": 1796028723
     },
     {
@@ -199,8 +239,8 @@
       "symbol": "FIGHTUSDT",
       "price": 0.014097,
       "change_24h": 342.23,
-      "max_high_48h": 0.021,
-      "max_gain_pct": 49.0,
+      "max_high_48h": 0.027,
+      "max_gain_pct": 91.5,
       "timestamp": 1795998420
     },
     {
@@ -242,54 +282,14 @@
       "max_high_48h": 15.13,
       "max_gain_pct": 459.8,
       "timestamp": 1795911687
-    },
-    {
-      "symbol": "PONSUSDT",
-      "price": 0.10104,
-      "change_24h": 16.69,
-      "max_high_48h": 0.12317,
-      "max_gain_pct": 21.9,
-      "timestamp": 1795825758
-    },
-    {
-      "symbol": "BTWUSDT",
-      "price": 1.19078,
-      "change_24h": 18.52,
-      "max_high_48h": 1.972,
-      "max_gain_pct": 65.6,
-      "timestamp": 1795825758
-    },
-    {
-      "symbol": "HAEDALUSDT",
-      "price": 0.02257,
-      "change_24h": 25.79,
-      "max_high_48h": 0.02366,
-      "max_gain_pct": 4.8,
-      "timestamp": 1795825758
-    },
-    {
-      "symbol": "VELVETUSDT",
-      "price": 0.11136,
-      "change_24h": 26.94,
-      "max_high_48h": 0.11273,
-      "max_gain_pct": 1.2,
-      "timestamp": 1795825758
-    },
-    {
-      "symbol": "THEUSDT",
-      "price": 0.03126,
-      "change_24h": 28.36,
-      "max_high_48h": 0.03182,
-      "max_gain_pct": 1.8,
-      "timestamp": 1795825758
     }
   ],
   "learned_tp_params": {
     "source": "own_episodes_mfe_unbiased",
-    "sample_count": 294,
-    "tp1_min_pct": 7.4,
-    "tp2_min_pct": 13.4,
-    "tp3_min_pct": 20.7,
-    "updated_at": 1796085613
+    "sample_count": 303,
+    "tp1_min_pct": 7.9,
+    "tp2_min_pct": 13.6,
+    "tp3_min_pct": 20.8,
+    "updated_at": 1796174371
   }
 }
