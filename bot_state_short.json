@@ -54,7 +54,6 @@
     "XLMUSDT": {"created_at":1795792315,"last_checked_ts":1796222147,"track_type":"TRACK_E","x_hook_ko":"24H 저점 유동성 스윕(개미털기) 직후 강한 반전 매수세 유입중","x_hook_jp":"24時間安値の流動性スイープ直後に強い反転買いが流入したシグナル","score":90,"entry_price":0.12563,"swing_high_line":0.13073,"entry_low":0.125253,"entry_high":0.125818,"initial_stop_price":0.118092,"stop_price":0.118092,"sl_pct":6,"tps":[0.134801,0.142716,0.151887],"tp_pcts":[7.3,13.6,20.9],"vol_mult":3.93,"rsi6_15m":18.6,"oi_m":9.9,"oi_ratio":104.0,"turnover_m":9.5,"change_24h":-1.89,"funding_pct":0.0036,"btc_1h_pct":0.62,"reasons":["24H 저점 -0.9% 스윕 후 지지선 탈환(아래꼬리 58%)","최근 2봉 건전 양봉 거래량 3.9배 폭발 + KDJ 바닥 급반전","⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)","OI 집중도 최상(104%)"],"max_high_price":0.12769,"peak_ts_ms":1795797000000,"max_favorable_pct":1.64,"hold_minutes":7163}
   },
   "alert_history": {
-    "1000BONKUSDT": 1796049419,
     "ACEUSDT": 1796176632,
     "ALGOUSDT": 1796125503,
     "ARBUSDT": 1796136634,
