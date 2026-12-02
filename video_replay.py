@@ -117,9 +117,9 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
             {
                 "step": "3 / 7", "tag": "PROFIT",
                 "l1": f"Detected ${entry_str} · Reference Move +{pct_str}%",
-                "l2": "Scanner tracking completed ❤️",
+                "l2": "Detected & captured on scanner ❤️",
                 "sub": "",
-                "tts_text": f"Detected price {entry_num} dollars. Scanner tracking completed with a plus {pct_spoken} percent move.",
+                "tts_text": f"Detected price {entry_num} dollars. Detected and captured on the scanner with a plus {pct_spoken} percent move.",
             },
             {
                 "step": "4 / 7", "tag": "SUPPORT",
@@ -148,9 +148,9 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
             {
                 "step": "3 / 6", "tag": "PROFIT",
                 "l1": f"감지가격 {entry_str} 달러 · 기준가 대비 +{pct_str}%",
-                "l2": "스캐너 추적 완료되었습니다 ❤️",
-                "sub": f"検出価格 ${entry_str} · 基準価格比 +{pct_str}% を記録しました ❤️",
-                "tts_text": f"検出価格、{entry_num}ドル。基準価格比、プラス{pct_spoken}パーセントを記録しました。",
+                "l2": "스캐너 감지후 포착 완료❤️",
+                "sub": f"検出価格 ${entry_str} · 基準価格比 +{pct_str}% · スキャナー捕捉完了 ❤️",
+                "tts_text": f"検出価格、{entry_num}ドル。基準価格比、プラス{pct_spoken}パーセント。スキャナー捕捉完了しました。",
             },
             {
                 "step": "4 / 6", "tag": "SUPPORT",
@@ -184,17 +184,17 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
         durs = [2.0, 3.8, 4.8, 5.2, 2.6, 2.8, 4.8] if lang == "en" else [2.0, 3.8, 4.8, 5.2, 2.6, 4.8]
         paths = [""] * len(raw_specs)
 
-    play_start_sec = 3.0
+    play_start_sec = 4.0
     s0 = 0.35
     e0 = s0 + durs[0]
 
-    s1 = max(e0 + 0.35, 3.05)
+    s1 = max(e0 + 0.35, 2.50)
     e1 = s1 + durs[1]
 
-    s2 = max(e1 + 1.10, 12.20)
+    s2 = max(e1 + 1.10, 12.80)
     e2 = s2 + durs[2]
 
-    play_end_sec = max(17.50, e2 + 0.70)
+    play_end_sec = max(18.50, e2 + 0.70)
 
     s3 = max(e2 + 0.55, play_end_sec - 0.50)
     e3 = s3 + durs[3]
@@ -212,11 +212,11 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
     final_total_sec = max(30.0, cursor + 0.90)
     if final_total_sec > MAX_VIDEO_SEC:
         gap = 0.28
-        s1 = max(e0 + gap, 3.02)
+        s1 = max(e0 + gap, 2.40)
         e1 = s1 + durs[1]
-        s2 = max(e1 + 0.55, 9.60)
+        s2 = max(e1 + 0.55, 10.40)
         e2 = s2 + durs[2]
-        play_end_sec = max(14.50, e2 + 0.45)
+        play_end_sec = max(15.50, e2 + 0.45)
         s3 = max(e2 + gap, play_end_sec - 0.35)
         e3 = s3 + durs[3]
         starts, ends, cursor = [s0, s1, s2, s3], [e0, e1, e2, e3], e3
@@ -227,6 +227,9 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
             ends.append(ei)
             cursor = ei
         final_total_sec = max(cursor + 0.75, min(MAX_VIDEO_SEC, cursor + 0.90))
+
+    ai_end_sec = play_start_sec
+    ai_start_sec = max(2.0, ai_end_sec - 2.0)
 
     segments = []
     for i, sp in enumerate(raw_specs):
@@ -241,6 +244,8 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
 
     return {
         "segments": segments,
+        "ai_start_sec": round(ai_start_sec, 3),
+        "ai_end_sec": round(ai_end_sec, 3),
         "play_start_sec": round(play_start_sec, 3),
         "play_end_sec": round(play_end_sec, 3),
         "reason_start_sec": round(starts[-1], 3),
@@ -395,8 +400,8 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
     ui_init_step = "1 / 7" if is_en else "1 / 6"
     ui_stages = {
-        "tp3": "🚀 3rd Resistance Reached · Tracking" if is_en else "🚀 3차 저항선 돌파 · 추세 추적",
-        "tp2": "📊 2nd Resistance Confirmed" if is_en else "📊 2차 저항선 돌파 · 안착",
+        "tp3": "🚀 3rd Resistance Reached · Trend Tracking" if is_en else "🚀 3차 저항선 도달 · 추세 추적",
+        "tp2": "📊 2nd Resistance Reached · Breakout" if is_en else "📊 2차 저항선 도달 · 돌파",
         "tp1": "✅ 1st Resistance Reached" if is_en else "✅ 1차 저항선 도달",
     }
     line_titles = {
@@ -417,6 +422,8 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
             )
 
             segments = plan["segments"]
+            ai_start_sec = plan["ai_start_sec"]
+            ai_end_sec = plan["ai_end_sec"]
             play_start_sec = plan["play_start_sec"]
             play_end_sec = plan["play_end_sec"]
             reason_start_sec = plan["reason_start_sec"]
@@ -431,10 +438,10 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
 
             tts_tracks = [(s["audio_path"], s["audio_start"], 1.22) for s in segments if s.get("audio_path")] if tts_ok else []
             sfx_tracks = [
-                (sfx["whoosh"], 1.00, 0.28),
-                (sfx["tick"], 1.45, 0.22),
-                (sfx["tick"], 2.05, 0.20),
-                (sfx["lock"], 2.45, 0.30),
+                (sfx["whoosh"], ai_start_sec, 0.28),
+                (sfx["tick"], ai_start_sec + 0.35, 0.22),
+                (sfx["tick"], ai_start_sec + 0.85, 0.20),
+                (sfx["lock"], ai_start_sec + 1.15, 0.30),
                 (sfx["lock"], reason_start_sec, 0.24),
             ]
             for k, bi, vol in (("tp1", hit1_i, 0.30), ("tp2", hit2_i, 0.32), ("tp3", hit3_i, 0.38)):
@@ -461,6 +468,7 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
                 "hit3T": _bar_to_sec(hit3_i) if hit3_i is not None else -99.0,
                 "yMin": y_min_anchor, "yMax": y_max_anchor, "decimals": decimals,
                 "inFps": IN_FPS, "totalFrames": total_frames,
+                "aiStart": ai_start_sec, "aiEnd": ai_end_sec,
                 "playStart": play_start_sec, "playEnd": play_end_sec,
                 "segs": sub_meta_js, "uiS": ui_stages, "lineT": line_titles, "aiNodes": ai_nodes,
             }
@@ -743,8 +751,8 @@ __AI_INTRO_JS__
 window.__renderFrame=function(fi){
   const t = fi / C.inFps;
   const totalSec = C.totalFrames / C.inFps;
-  const isThumb = (t < 1.0);
-  const isIntroHold = (t >= 1.0 && t < C.playStart);
+  const isThumb = (t < 2.0);
+  const isIntroHold = (t >= 2.0 && t < C.playStart);
   const isPlay = (t >= C.playStart && t <= C.playEnd);
   const isLoop = (t > totalSec - 0.65);
 
@@ -857,7 +865,7 @@ window.__renderFrame=function(fi){
   else if(isPlay && showIdx <= C.entryIdx + 2){ bMode='spotted'; bTag='DETECT !'; tagCol='#67e8f9'; }
 
   drawFX(t, showIdx, h1, h2, h3);
-  renderAIIntroOverlay(t);
+  renderAIIntroOverlay(t, C.aiStart, C.aiEnd);
   window.renderCyberBull3D('bot-bull-cv', t, bMode, { phase: 0.0, showRing: true });
   const bt=document.getElementById('bot-mode-tag');
   if(bt){ bt.textContent=bTag; bt.style.color=tagCol; bt.style.borderColor=tagCol; }

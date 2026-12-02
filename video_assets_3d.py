@@ -1108,7 +1108,7 @@ def build_ai_intro_html(sym_title, badge_txt, is_profit=False, footer_stat=""):
 
 
 def get_ai_intro_js():
-    """AI 신경망 엔진 2초 표시(1~3s) → 블러 페이드아웃(3~4s) + 귀여운 3D 황소 코어 연동 JS"""
+    """AI 신경망 엔진 오버레이 (기본 1~4s 또는 startSec~endSec 동적 윈도우 · 감지 포착 2초전 전환 지원)"""
     return r"""
 const aiIntroEl = document.getElementById('ai-intro');
 const aiIntroCanvasEl = document.getElementById('ai-intro-cv');
@@ -1135,18 +1135,24 @@ function aiRoundRect(ctx, x, y, w, h, r){
   ctx.closePath();
 }
 
-function renderAIIntroOverlay(t){
+function renderAIIntroOverlay(t, startSec, endSec){
   if(!aiIntroEl || !aiIntroCv) return;
-  if(t < 1.0 || t >= 4.02){
+  const sT = (typeof startSec === 'number' && isFinite(startSec)) ? startSec : 1.0;
+  const eT = (typeof endSec === 'number' && isFinite(endSec)) ? endSec : (sT + 3.0);
+  if(t < sT || t >= eT + 0.02){
     aiIntroEl.style.opacity = '0';
     aiIntroEl.style.filter = 'none';
     aiIntroEl.style.transform = 'scale(1)';
     return;
   }
-  const dt = t - 1.0;
+  const span = Math.max(1.0, eT - sT);
+  const dt = t - sT;
+  const isCompactWin = (span <= 2.35);
+  const holdEnd = isCompactWin ? (span * 0.72) : 2.0;
+  const fadeDur = isCompactWin ? Math.max(0.25, span - holdEnd) : 1.0;
   let op = 1.0, blurPx = 0.0, scVal = 1.0;
-  if(dt > 2.0){
-    const fp = Math.min(1.0, (dt - 2.0) / 1.0);
+  if(dt > holdEnd){
+    const fp = Math.min(1.0, (dt - holdEnd) / fadeDur);
     const ease = fp * fp * (3 - 2 * fp);
     op = Math.max(0.0, 1.0 - ease);
     blurPx = ease * 14.0;
@@ -1219,7 +1225,8 @@ function renderAIIntroOverlay(t){
     const midX = isL ? (ax + cx)*0.52 : (ax + cx)*0.48;
     const midY = ay * 0.62 + cy * 0.38;
 
-    const popAt = nd.order * 0.11;
+    const popDelay = isCompactWin ? 0.075 : 0.11;
+    const popAt = nd.order * popDelay;
     const popA = Math.max(0, Math.min(1, (dt - popAt) / 0.22));
     const wave = 0.5 + 0.5 * Math.sin(dt * nd.freq + nd.phase);
     const isHot = (popA >= 0.9 && wave > 0.60);
@@ -1285,14 +1292,15 @@ function renderAIIntroOverlay(t){
     aiIntroCv.restore();
   });
 
-  const hubMode = dt > 1.25 ? 'star' : 'scan';
+  const lockAt = isCompactWin ? (span * 0.52) : 1.25;
+  const hubMode = dt > lockAt ? 'star' : 'scan';
   if(window.renderCyberBull3D){
-    window.renderCyberBull3D('hub-bull-cv', t, hubMode, { phase: 0.5, steamBoost: dt > 1.0, showRing: true });
+    window.renderCyberBull3D('hub-bull-cv', t, hubMode, { phase: 0.5, steamBoost: dt > (lockAt * 0.8), showRing: true });
   }
   const hp = document.getElementById('ai-hub-pill');
   if(hp){
-    hp.style.borderColor = dt > 1.25 ? '#ffd166' : '#00e5ff';
-    hp.textContent = dt > 1.25 ? 'AI LOCK-ON VERIFIED ★' : 'NEURAL SCANNING...';
+    hp.style.borderColor = dt > lockAt ? '#ffd166' : '#00e5ff';
+    hp.textContent = dt > lockAt ? 'AI LOCK-ON VERIFIED ★' : 'NEURAL SCANNING...';
   }
 }
 """

@@ -412,9 +412,9 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             w3 = round(g3 * 0.50, 2)
             tr_pct = round((stop_p - entry_ref) / entry_ref * 100.0, 1)
             msgs.append(
-                f"🚀 {horizon_tag}[3차 목표가(TP3) 달성!] ${base} ({symbol})\n"
-                f"• 진입가 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                f"• 📊 [3차 분할 익절(비중 50%)]: +{g3:.1f}% 확정 (기여 +{w3:.2f}%)\n"
+                f"🚀 {horizon_tag}[3차 저항선(TP3) 도달!] ${base} ({symbol})\n"
+                f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                f"• 📊 [3차 익절(비중 50%)]: +{g3:.1f}% 확정 (기여 +{w3:.2f}%)\n"
                 f"• 🎯 남은 50% 물량은 바닥 방어선 TP2({fmt_price(tp2_p)}, +{g2:.1f}%) + 고점 대비 -{trail_drop_pct}% 자동 트레일링({fmt_price(stop_p)}, +{tr_pct:.1f}% · {confirm_tf_lbl} 종가 이탈 시 마감)으로 추적합니다!"
             )
 
@@ -439,10 +439,10 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 total_cum = round((w3 + w_rem) - FEE_SLIPPAGE_PCT, 2)
                 t_item["realized_weighted_pct"] = total_cum
                 msgs.append(
-                    f"🎯 {horizon_tag}[3차 달성 후 잔여 50% 트레일링 스탑({confirm_tf_lbl} 종가) 최종 익절 완료] ${base} ({symbol})\n"
-                    f"• 진입가 {fmt_price(entry_ref)} → 최고가 {fmt_price(max_high)} (+{max_fav:.1f}%) → {confirm_tf_lbl} 종가 마감 {fmt_price(breach_c)} (트레일링선 {fmt_price(stop_p)})\n"
+                    f"🎯 {horizon_tag}[3차 저항선 도달 후 잔여 50% 트레일링 스탑({confirm_tf_lbl} 종가) 최종 익절 완료] ${base} ({symbol})\n"
+                    f"• 포착금액 {fmt_price(entry_ref)} → 최고가 {fmt_price(max_high)} (+{max_fav:.1f}%) → {confirm_tf_lbl} 종가 마감 {fmt_price(breach_c)} (트레일링선 {fmt_price(stop_p)})\n"
                     f"• 📊 [최종 익절 내역]: 3차(50%) +{g3:.1f}%(+{w3:.2f}%) + 잔여(50%) {exit_g:+.1f}%({w_rem:+.2f}%)\n"
-                    f"• 💰 [최종 합산 확정 수익률]: {total_cum:+.2f}% 달성 (비중 100% 합산 · 비용반영)"
+                    f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산 · 비용반영)"
                 )
                 if total_cum > 0:
                     video_payload = _make_video_payload("TP3_TRAILING", breach_c, total_cum)
@@ -465,9 +465,9 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             just_armed_tp2 = True
             pm_win_payload = _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
             msgs.append(
-                f"✅ {horizon_tag}[2차 목표가(TP2) 달성!]\n"
+                f"✅ {horizon_tag}[2차 저항선(TP2) 도달!]\n"
                 f"${base} ({symbol})\n"
-                f"• 진입가 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
                 f"• 🛡️ [방어선 상향]: {confirm_tf_lbl} 종가 돌파 확인 완료! 100% 전량 홀딩하며 방어선을 TP1({fmt_price(tp1_p)}, +{g1:.1f}%)로 상향합니다. (이탈 판정: 이후 {confirm_tf_lbl} 종가 기준)"
             )
 
@@ -490,8 +490,8 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 t_item["realized_weighted_pct"] = exit_g
                 msgs.append(
                     f"🔒 {horizon_tag}[100% 전량 수익 익절 완료] ${base} ({symbol})\n"
-                    f"• 진입 후 최고 +{max_fav:.1f}% 도달 후 방어선 TP1({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 익절 마감합니다.\n"
-                    f"• 💰 [최종 합산 확정 수익률]: {exit_g:+.2f}% 달성 (100% 전량 익절 · 비용반영)"
+                    f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선 TP1({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 익절 마감합니다.\n"
+                    f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% 달성 (100% 전량 익절 · 비용반영)"
                 )
                 if exit_g > 0:
                     video_payload = _make_video_payload("TP1_DEFENSE", breach_c, exit_g)
@@ -506,8 +506,8 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         if not t_item.get("tp1_alerted"):
             t_item["tp1_alerted"] = True
             msgs.append(
-                f"✅ {horizon_tag}[1차 목표가(TP1) 달성!] ${base} ({symbol})\n"
-                f"• 진입가 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                f"✅ {horizon_tag}[1차 저항선(TP1) 도달!] ${base} ({symbol})\n"
+                f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
                 f"• 📈 100% 전량 홀딩하며 2차 목표가({fmt_price(tp2_p)}) 돌파를 기대합니다."
             )
 

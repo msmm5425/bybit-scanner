@@ -241,9 +241,9 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
             {
                 "step": "6 / 6", "tag": "REASON",
                 "l1": f'${base} detected on "{hook_en}"',
-                "l2": "Detected strategy reason on the scanner 🎯",
+                "l2": "Detected on the scanner for the strategy reason above 🎯",
                 "sub": "",
-                "tts_text": f"Here is the detected strategy reason. {base} was detected on the scanner based on {hook_en}.",
+                "tts_text": f"Here is the strategy reason above. {base} was detected on the scanner based on {hook_en}.",
             },
         ]
     else:
@@ -262,9 +262,9 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
             {
                 "step": "5 / 5", "tag": "REASON",
                 "l1": f'${base} 종목은 "{hook_ko}"',
-                "l2": "포착된 전략사유로 검색기에 감지되었습니다 🎯",
+                "l2": "위 전략사유로 검색기에 감지되었습니다 🎯",
                 "sub": f"【検出戦略理由】{base}：{hook_jp}",
-                "tts_text": f"検出された戦略理由です。{base}は、{hook_jp}の理由で、スキャナーに検出されました。",
+                "tts_text": f"上記の戦略理由により、{base}がスキャナーに検出されました。",
             },
         ]
 
@@ -283,11 +283,11 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
         durs = [2.0, 3.8, 5.4, 2.6, 2.8, 4.8] if lang == "en" else [2.0, 3.8, 5.4, 2.6, 4.8]
         paths = [""] * len(raw_specs)
 
-    candle_start_sec = 3.0
+    candle_start_sec = 2.0
     s0 = 0.35
     e0 = s0 + durs[0]
 
-    s1 = max(e0 + 0.35, 3.05)
+    s1 = max(e0 + 0.35, 2.25)
     e1 = s1 + durs[1]
 
     arrow_start_sec = max(e1 + 0.45, 9.20)
@@ -311,7 +311,7 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
     final_total_sec = max(22.0, cursor + 0.85)
     if final_total_sec > MAX_VIDEO_SEC:
         gap = 0.25
-        s1 = max(e0 + gap, 3.02)
+        s1 = max(e0 + gap, 2.15)
         e1 = s1 + durs[1]
         arrow_start_sec = max(e1 + gap, 7.60)
         s2 = arrow_start_sec
@@ -328,6 +328,9 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
             cursor = ei
         final_total_sec = max(cursor + 0.70, min(MAX_VIDEO_SEC, cursor + 0.85))
 
+    ai_end_sec = arrow_start_sec
+    ai_start_sec = max(candle_start_sec, ai_end_sec - 2.0)
+
     segments = []
     for i, sp in enumerate(raw_specs):
         segments.append({
@@ -342,6 +345,8 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
     return {
         "segments": segments,
         "candle_start_sec": round(candle_start_sec, 3),
+        "ai_start_sec": round(ai_start_sec, 3),
+        "ai_end_sec": round(ai_end_sec, 3),
         "arrow_start_sec": round(arrow_start_sec, 3),
         "arrow_end_sec": round(arrow_end_sec, 3),
         "reason_start_sec": round(starts[-1], 3),
@@ -463,11 +468,11 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
     ui_init_step = "1 / 6" if is_en else "1 / 5"
     ui_phases = {
         "thumb": "📊 Detected → 1st · 2nd · 3rd Resistance" if is_en else "📊 감지가격 → 1차 · 2차 · 3차 저항구간",
-        "scan": "📈 Bullish Setup Chart Unfolding..." if is_en else "📈 불리쉬 타점 실시간 차트 전개 중...",
-        "entry": "🟢 DETECT Trigger Locked!" if is_en else "🟢 전략 조건 감지 구간 도달!",
-        "tp1": "📊 1st Resistance Level" if is_en else "📊 1차 저항선 구간",
-        "tp2": "📊 2nd Resistance Level" if is_en else "📊 2차 저항선 구간",
-        "tp3": "📊 3rd Resistance Level" if is_en else "📊 3차 저항선 구간",
+        "scan": "📈 Scanning in real time..." if is_en else "📈 실시간 스캔중...",
+        "entry": "🟢 Strategy Condition Detected & Captured!" if is_en else "🟢 전략 조건 감지 포착 완료!",
+        "tp1": "📊 1st Resistance Level (Output)" if is_en else "📊 1차 저항선 구간(결과값)",
+        "tp2": "📊 2nd Resistance Level (Output)" if is_en else "📊 2차 저항선 구간(결과값)",
+        "tp3": "📊 3rd Resistance Level (Output)" if is_en else "📊 3차 저항선 구간(결과값)",
         "reason": f"🔍 Detected Strategy Reason! · {WATERMARK_HANDLE}" if is_en else f"🔍 포착된 전략사유 공개! · {WATERMARK_HANDLE}",
         "outro": f"🔔 Follow + Notifications · {WATERMARK_HANDLE}" if is_en else f"🔔 팔로우 + 알림설정 · {WATERMARK_HANDLE}",
     }
@@ -487,6 +492,8 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
             segments = plan["segments"]
             total_sec = plan["total_sec"]
             candle_start_sec = plan["candle_start_sec"]
+            ai_start_sec = plan["ai_start_sec"]
+            ai_end_sec = plan["ai_end_sec"]
             arrow_start_sec = plan["arrow_start_sec"]
             arrow_end_sec = plan["arrow_end_sec"]
             reason_start_sec = plan["reason_start_sec"]
@@ -496,10 +503,10 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
             tts_tracks = [(seg["audio_path"], seg["audio_start"], 1.22) for seg in segments if seg.get("audio_path")] if tts_ok else []
             tp_span = max(0.5, arrow_end_sec - arrow_start_sec)
             sfx_tracks = [
-                (sfx["whoosh"], 1.00, 0.28),
-                (sfx["tick"], 1.45, 0.22),
-                (sfx["tick"], 2.05, 0.20),
-                (sfx["lock"], 2.45, 0.32),
+                (sfx["whoosh"], ai_start_sec, 0.28),
+                (sfx["tick"], ai_start_sec + 0.35, 0.22),
+                (sfx["tick"], ai_start_sec + 0.85, 0.20),
+                (sfx["lock"], ai_start_sec + 1.15, 0.32),
                 (sfx["tp1"], arrow_start_sec + tp_span * 0.28, 0.28),
                 (sfx["tp2"], arrow_start_sec + tp_span * 0.62, 0.28),
                 (sfx["tp3"], arrow_start_sec + tp_span * 0.94, 0.34),
@@ -523,7 +530,8 @@ def generate_signal_chart_video_bytes(res, lang="kr_jp"):
                 "entryY": _fwd(price), "tp1Y": _fwd(tp1_p), "tp2Y": _fwd(tp2_p), "tp3Y": _fwd(tp3_p), "slY": _fwd(sl_p),
                 "p1": p1, "p2": p2, "p3": p3, "slPct": sl_pct,
                 "inFps": IN_FPS, "totalFrames": total_frames,
-                "candleStart": candle_start_sec, "arrowStart": arrow_start_sec, "arrowEnd": arrow_end_sec,
+                "candleStart": candle_start_sec, "aiStart": ai_start_sec, "aiEnd": ai_end_sec,
+                "arrowStart": arrow_start_sec, "arrowEnd": arrow_end_sec,
                 "segs": sub_meta_js, "uiP": ui_phases, "lineT": line_titles, "aiNodes": ai_nodes,
             }
 
@@ -563,8 +571,8 @@ body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans
 #tp-svg{position:absolute;inset:0;width:960px;height:__CHART_H__px;overflow:visible}
 .tp-tag{position:absolute;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;color:#0b111e;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,0.55);opacity:0;transform:translate(-50%,-100%)}
 .tp-tag-1{background:#4cc9f0;border:1.5px solid #fff}.tp-tag-2{background:#06d6a0;border:1.5px solid #fff}.tp-tag-3{background:#ffd166;border:1.5px solid #fff;font-size:14.5px;transform:translate(0,-100%)}
-/* 3차 저항 우측 나란히 배치되는 로열 블루(#2962ff) 가격폭 측정 박스 */
-.tv-measure-box{position:absolute;background:#2962ff;border:1.5px solid #60a5fa;color:#ffffff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;white-space:nowrap;box-shadow:0 6px 18px rgba(41,98,255,0.50);transform:translate(0,-100%);opacity:0}
+/* 3차 저항 좌측 나란히 배치되는 상승범위 동일 그린(#10b981) 가격폭 측정 박스 */
+.tv-measure-box{position:absolute;background:rgba(16,185,129,0.92);border:1.5px solid #34d399;color:#ffffff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,0.45);box-shadow:0 6px 18px rgba(16,185,129,0.42);transform:translate(0,-100%);opacity:0}
 /* 상단 안내박스: 좌측 MA 범례 바로 아래 배치 (우측 저항·블루박스 충돌 원천 차단) */
 .phase-pill{position:absolute;top:48px;left:14px;z-index:28;background:rgba(12,18,32,0.90);border:1.8px solid #00e5ff;color:#eef6ff;font-size:14.5px;font-weight:900;padding:6px 15px;border-radius:999px;box-shadow:0 8px 22px rgba(0,0,0,0.50);white-space:nowrap}
 /* 하단 대형 황소 + 우측 자막 (344px) */
@@ -709,7 +717,7 @@ function buildZoneAndArrowGeometry(){
   elPtE.setAttribute('cx',x0.toFixed(1));elPtE.setAttribute('cy',y0.toFixed(1));elPt1.setAttribute('cx',x1.toFixed(1));elPt1.setAttribute('cy',y1.toFixed(1));
   elPt2.setAttribute('cx',x2.toFixed(1));elPt2.setAttribute('cy',y2.toFixed(1));elPt3.setAttribute('cx',x3.toFixed(1));elPt3.setAttribute('cy',y3.toFixed(1));
 
-  // 저항선 배지 세로 최소 간격(38px) 충돌 회피 + 3차 저항 바로 우측에 로열 블루 측정 박스 배치
+  // 저항선 배지 세로 최소 간격(38px) 충돌 회피 + 상승범위 그린 박스(좌)와 3차 저항 배지(우) 나란히 배치
   const minGap = 38;
   const yTag3 = Math.max(92, Math.min(726, y3 - 14));
   const yTag2 = Math.max(yTag3 + minGap, Math.min(764, y2 - 14));
@@ -724,12 +732,12 @@ function buildZoneAndArrowGeometry(){
   const t3W = elTag3.offsetWidth || 86;
   const mBoxW = elMBox.offsetWidth || 152;
   const pairGap = 8;
-  const pairW = t3W + pairGap + mBoxW;
-  const t3Left = Math.max(14, Math.min(plotRight - pairW - 8, x3 - t3W * 0.5));
-  elTag3.style.left = t3Left.toFixed(1) + 'px';
-  elTag3.style.top = yTag3.toFixed(1) + 'px';
-  elMBox.style.left = (t3Left + t3W + pairGap).toFixed(1) + 'px';
+  const pairW = mBoxW + pairGap + t3W;
+  const pairLeft = Math.max(14, Math.min(plotRight - pairW - 8, x3 - mBoxW * 0.5));
+  elMBox.style.left = pairLeft.toFixed(1) + 'px';
   elMBox.style.top = yTag3.toFixed(1) + 'px';
+  elTag3.style.left = (pairLeft + mBoxW + pairGap).toFixed(1) + 'px';
+  elTag3.style.top = yTag3.toFixed(1) + 'px';
   geoReady = true;
 }
 
@@ -758,8 +766,8 @@ __AI_INTRO_JS__
 window.__renderFrame=function(fi){
   const t = fi / C.inFps;
   const totalSec = C.totalFrames / C.inFps;
-  const isThumb = (t < 1.0);
-  const isIntroHold = (t >= 1.0 && t < C.candleStart);
+  const isThumb = (t < 2.0);
+  const isIntroHold = (t >= 2.0 && t < C.candleStart);
   const isCandle = (t >= C.candleStart && t < C.arrowStart);
   const isArrow = (t >= C.arrowStart && t <= C.arrowEnd);
   const isLoop = (t > totalSec - 0.65);
@@ -847,7 +855,8 @@ window.__renderFrame=function(fi){
     bMode='wink'; bTag='HELLO! ;)'; tagCol='#38bdf8';
   } else if(isCandle){
     setTpArrowStage(0, 0.0);
-    if(showIdx>=C.entryIdx-2){ bMode='spotted'; bTag='SPOTTED !'; tagCol='#67e8f9'; }
+    if(seg.tag==='INTRO'){ bMode='wink'; bTag='HELLO! ;)'; tagCol='#38bdf8'; }
+    else if(showIdx>=C.entryIdx-2){ bMode='spotted'; bTag='SPOTTED !'; tagCol='#67e8f9'; }
     else { bMode='scan'; bTag='SCANNING'; tagCol='#00e5ff'; }
   } else if(isArrow){
     const p=(t-C.arrowStart)/Math.max(0.1,C.arrowEnd-C.arrowStart);
@@ -863,7 +872,7 @@ window.__renderFrame=function(fi){
   }
   cbox.style.borderColor=bCol;
 
-  renderAIIntroOverlay(t);
+  renderAIIntroOverlay(t, C.aiStart, C.aiEnd);
   window.renderCyberBull3D('bot-bull-cv', t, bMode, { phase: 0.0, showRing: true });
   const bt=document.getElementById('bot-mode-tag');
   if(bt){ bt.textContent=bTag; bt.style.color=tagCol; bt.style.borderColor=tagCol; }

@@ -549,6 +549,78 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertNotIn("pv.toFixed(4)", dv_txt)
         self.assertNotIn("lv.price.toFixed(3)", dv_txt)
 
+    def test_updated_subtitles_timeline_and_green_box(self):
+        import position_tracker
+        import post_templates
+        import video_replay
+        import video_signal
+
+        # 1. post_templates copy + JP/EN alignment
+        self.assertIn("단순 스캐너 데이터 결과값의 시물레이션", post_templates.VIDEO_FOOTER_NFA_KR)
+        self.assertIn("Simulation", post_templates.VIDEO_FOOTER_NFA_EN)
+
+        op_kr = post_templates._unified_opening_spec("kr_jp")
+        op_en = post_templates._unified_opening_spec("en")
+        self.assertIn("B.C.S 시물레이션", op_kr["l2"])
+        self.assertIn("シミュレーション", op_kr["sub"])
+        self.assertIn("B.C.S Simulation", op_en["l2"])
+
+        hk_sig_kr = post_templates._unified_hook_spec("BTC", is_profit=False, lang="kr_jp")
+        hk_prof_kr = post_templates._unified_hook_spec("BTC", is_profit=True, lang="kr_jp")
+        self.assertEqual(hk_sig_kr["l2"], "$BTC 감지되었습니다!")
+        self.assertEqual(hk_prof_kr["l2"], "$BTC 스캔중 입니다!")
+        self.assertIn("検出完了", hk_sig_kr["sub"])
+        self.assertIn("スキャン中", hk_prof_kr["sub"])
+
+        fl_kr = post_templates._unified_follow_spec("kr_jp")
+        fl_en = post_templates._unified_follow_spec("en")
+        self.assertEqual(fl_kr["l1"], "팔로우 하시면 실시간 알림을 받을 수 있습니다! 🔔")
+        self.assertEqual(fl_en["l1"], "Follow to receive real-time alerts! 🔔")
+
+        x_msg = post_templates.build_x_post_message({"symbol": "ABCUSDT", "base_coin": "ABC", "is_long_term": True, "price": 1.0, "stop_price": 0.8})
+        self.assertIn("【장기전략포착】", x_msg)
+
+        # 2. video_signal & video_replay narration timeline (2s thumb + 2s pre-detect AI HUD)
+        with tempfile.TemporaryDirectory() as td:
+            sample = {"symbol": "ABCUSDT", "base_coin": "ABC", "price": 1.0, "x_hook_ko": "테스트 훅", "x_hook_jp": "テストフック", "x_hook_en": "test hook"}
+            with (
+                mock.patch.object(video_signal, "synth_voice_segment", return_value=(False, "skip")),
+                mock.patch.object(video_replay, "synth_voice_segment", return_value=(False, "skip")),
+            ):
+                sig_kr = video_signal._build_signal_video_narration(sample, 1.08, 1.15, 1.22, 8.0, 15.0, 22.0, td, lang="kr_jp")
+                sig_en = video_signal._build_signal_video_narration(sample, 1.08, 1.15, 1.22, 8.0, 15.0, 22.0, td, lang="en")
+                rep_kr = video_replay._build_profit_narration_plan(sample, 1.0, 22.5, 1_800_000_000, td, lang="kr_jp")[0]
+                rep_en = video_replay._build_profit_narration_plan(sample, 1.0, 22.5, 1_800_000_000, td, lang="en")[0]
+
+            self.assertEqual(sig_kr["candle_start_sec"], 2.0)
+            self.assertEqual(sig_kr["ai_end_sec"], sig_kr["arrow_start_sec"])
+            self.assertEqual(round(sig_kr["ai_end_sec"] - sig_kr["ai_start_sec"], 3), 2.0)
+            self.assertEqual(sig_kr["segments"][-1]["l2"], "위 전략사유로 검색기에 감지되었습니다 🎯")
+            self.assertIn("strategy reason above", sig_en["segments"][-1]["l2"])
+
+            self.assertEqual(rep_kr["play_start_sec"], 4.0)
+            self.assertEqual(rep_kr["ai_start_sec"], 2.0)
+            self.assertEqual(rep_kr["ai_end_sec"], 4.0)
+            self.assertEqual(rep_kr["segments"][2]["l2"], "스캐너 감지후 포착 완료❤️")
+            self.assertEqual(rep_en["segments"][2]["l2"], "Detected & captured on scanner ❤️")
+
+        # 3. Visual layout invariants (2s thumb, green % box left of 3rd resistance, position_tracker copy)
+        vs_txt = (REPO_ROOT / "video_signal.py").read_text(encoding="utf-8")
+        vr_txt = (REPO_ROOT / "video_replay.py").read_text(encoding="utf-8")
+        pt_txt = (REPO_ROOT / "position_tracker.py").read_text(encoding="utf-8")
+        self.assertIn("const isThumb = (t < 2.0);", vs_txt)
+        self.assertIn("const isThumb = (t < 2.0);", vr_txt)
+        self.assertIn("renderAIIntroOverlay(t, C.aiStart, C.aiEnd);", vs_txt)
+        self.assertIn("renderAIIntroOverlay(t, C.aiStart, C.aiEnd);", vr_txt)
+        self.assertIn("rgba(16,185,129,0.92)", vs_txt)
+        self.assertIn("elMBox.style.left = pairLeft.toFixed(1) + 'px';", vs_txt)
+        self.assertIn("elTag3.style.left = (pairLeft + mBoxW + pairGap).toFixed(1) + 'px';", vs_txt)
+        self.assertIn("[3차 저항선(TP3) 도달!]", pt_txt)
+        self.assertIn("[3차 익절(비중 50%)]", pt_txt)
+        self.assertIn("[최종 수익률(결과값)]", pt_txt)
+        self.assertIn("포착금액", pt_txt)
+        self.assertIn("포착 후 최고", pt_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

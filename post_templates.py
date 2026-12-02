@@ -26,8 +26,8 @@ except Exception:
 
 SCHEME = "ht" + "tps://"
 
-VIDEO_FOOTER_NFA_KR = "*본 게시물은 단순 스캐너 데이터 참고용이며 투자 권유가 아닙니다. (NFA)"
-VIDEO_FOOTER_NFA_EN = "*For algorithmic scanner data reference only. Not financial advice. (NFA)"
+VIDEO_FOOTER_NFA_KR = "*본 게시물은 단순 스캐너 데이터 결과값의 시물레이션이며 투자 권유가 아닙니다. (NFA)"
+VIDEO_FOOTER_NFA_EN = "*Simulation of algorithmic scanner data outputs only. Not financial advice. (NFA)"
 
 X_POST_DISCLAIMER = (
     "본 계정의 감지가격·SL·참고저항구간(TP)은 포착된 전략 조건에 따른 스캐너 단순 결과값이며, "
@@ -457,7 +457,7 @@ def build_x_post_message(res):
 
     jp_header = "リアルタイムコインスキャナー検出銘柄📊\n#仮想通貨 #アルトコイン\n\n"
     footer_tags = f"#코인시황 #코인신호 #코인 #재테크 #{base}" if base else "#코인시황 #코인신호 #코인 #재테크"
-    long_line = "【장기전략감지】\n" if is_long else ""
+    long_line = "【장기전략포착】\n" if is_long else ""
 
     return (
         f"{jp_header}"
@@ -487,7 +487,7 @@ def build_rumble_signal_post_message(res):
     sl_p = to_float(res.get("stop_price"))
     tps, _, _ = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price)
 
-    long_prefix = "【Long-Term Strategy Detected】\n" if is_long else ""
+    long_prefix = "【Long-Term Strategy Captured】\n" if is_long else ""
     title_prefix = "[Long-Term] " if is_long else ""
     rumble_title = f"{title_prefix}${base} ({symbol}) {BRAND_FULL} Detection | Reference Resistance Levels"
     hashtags_en = f"#{base} #Crypto #Altcoin #CryptoScanner #ChartAnalysis #Bybit #BCS"
@@ -565,15 +565,15 @@ def _unified_opening_spec(lang="kr_jp", step_str="1 / 5"):
         return {
             "step": step_str, "tag": "INTRO",
             "l1": f"Hello, this is {BRAND_NAME} 👋",
-            "l2": f"{WATERMARK_HANDLE} {BRAND_FULL} Briefing",
+            "l2": f"{WATERMARK_HANDLE} B.C.S Simulation",
             "sub": "",
             "tts_text": "Hello, this is B C S.",
         }
     return {
         "step": step_str, "tag": "INTRO",
         "l1": f"안녕하세요, {BRAND_NAME}입니다 👋",
-        "l2": f"X · {WATERMARK_HANDLE} 불리쉬 코인 검색기 브리핑",
-        "sub": f"こんにちは、{BRAND_NAME}です！仮想通貨スキャナーブリーフィング",
+        "l2": f"X · {WATERMARK_HANDLE} B.C.S 시물레이션",
+        "sub": f"こんにちは、{BRAND_NAME}です！X · {WATERMARK_HANDLE} B.C.S シミュレーション",
         "tts_text": "こんにちは、ビーシーエスです。",
     }
 
@@ -581,7 +581,7 @@ def _unified_opening_spec(lang="kr_jp", step_str="1 / 5"):
 def _unified_hook_spec(base, is_profit=False, lang="kr_jp", step_str="2 / 5"):
     """오프닝 직후 시청 지속시간(리텐션) 극대화 자막 ('포착된 전략사유' 통일)"""
     if lang == "en":
-        l2_en = f"Watch the live ${base} chart replay unfold" if is_profit else f"Watch the live ${base} chart flow unfold"
+        l2_en = f"${base} is scanning now!" if is_profit else f"${base} has been detected!"
         return {
             "step": step_str, "tag": "HOOK",
             "l1": "The detected strategy reason is revealed at the end — stay tuned! 👀",
@@ -589,12 +589,17 @@ def _unified_hook_spec(base, is_profit=False, lang="kr_jp", step_str="2 / 5"):
             "sub": "",
             "tts_text": "The detected strategy reason is revealed at the end of this video, so make sure to watch until the finish.",
         }
-    l2_kr = f"${base} 사후 추적 리플레이 차트 전개 중!" if is_profit else f"${base} 실시간 차트 흐름을 먼저 확인해 보세요"
+    l2_kr = f"${base} 스캔중 입니다!" if is_profit else f"${base} 감지되었습니다!"
+    sub_jp = (
+        f"${base} スキャン中！動画の最後に検出された戦略理由が出ます！"
+        if is_profit
+        else f"${base} 検出完了！動画の最後に検出された戦略理由が出ます！"
+    )
     return {
         "step": step_str, "tag": "HOOK",
         "l1": "영상 끝에 포착된 전략사유가 나오니 꼭 확인하세요 👀",
         "l2": l2_kr,
-        "sub": "動画の最後に検出された戦略理由が出ますので、必ずご確認ください！",
+        "sub": sub_jp,
         "tts_text": "動画の最後に検出された戦略理由が出ますので、ぜひ最後までご確認ください。",
     }
 
@@ -603,17 +608,17 @@ def _unified_follow_spec(lang="kr_jp", step_str="4 / 5"):
     if lang == "en":
         return {
             "step": step_str, "tag": "FOLLOW",
-            "l1": "Please Follow + Turn on Notifications! 🔔",
+            "l1": "Follow to receive real-time alerts! 🔔",
             "l2": f"{WATERMARK_HANDLE} Real-Time Crypto Scanner Alerts",
             "sub": "",
-            "tts_text": "Please follow and turn on notifications!",
+            "tts_text": "Follow to receive real-time alerts!",
         }
     return {
         "step": step_str, "tag": "FOLLOW",
-        "l1": "팔로우 + 알림설정 부탁드립니다! 🔔",
+        "l1": "팔로우 하시면 실시간 알림을 받을 수 있습니다! 🔔",
         "l2": f"X · {WATERMARK_HANDLE} 실시간 코인 스캐너 알림",
-        "sub": f"フォロー＋通知設定よろしくお願いします！ · {WATERMARK_HANDLE}",
-        "tts_text": "フォローと通知設定、よろしくお願いします！",
+        "sub": f"フォローするとリアルタイム通知を受け取れます！ · {WATERMARK_HANDLE}",
+        "tts_text": "フォローするとリアルタイム通知を受け取れます！よろしくお願いします！",
     }
 
 
