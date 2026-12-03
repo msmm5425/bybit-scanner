@@ -605,8 +605,24 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(rep_kr["ai_end_sec"], 4.0)
             self.assertEqual(rep_kr["segments"][2]["l2"], "차트 확인중❤️")
             self.assertIn("チャート確認中", rep_kr["segments"][2]["sub"])
-            self.assertIn("チャート確認中", rep_kr["segments"][2]["tts_text"])
             self.assertEqual(rep_en["segments"][2]["l2"], "Checking the chart ❤️")
+
+            tts_kr_texts = []
+            tts_en_texts = []
+            with mock.patch.object(
+                video_replay,
+                "synth_voice_segment",
+                side_effect=lambda txt, *a, **kw: (tts_kr_texts.append(txt) or True, ""),
+            ):
+                video_replay._build_profit_narration_plan(sample, 1.0, 22.5, 1_800_000_000, td, lang="kr_jp")
+            with mock.patch.object(
+                video_replay,
+                "synth_voice_segment",
+                side_effect=lambda txt, *a, **kw: (tts_en_texts.append(txt) or True, ""),
+            ):
+                video_replay._build_profit_narration_plan(sample, 1.0, 22.5, 1_800_000_000, td, lang="en")
+            self.assertIn("チャート確認中", tts_kr_texts[2])
+            self.assertIn("Checking the chart", tts_en_texts[2])
 
         # 3. Visual layout invariants (2s thumb, green % box on signal, no measure box on replay, red zone legend, tracker copy)
         vs_txt = (REPO_ROOT / "video_signal.py").read_text(encoding="utf-8")
