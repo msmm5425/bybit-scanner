@@ -44,8 +44,7 @@
     "1000RATSUSDT": 1796284241,
     "BARDUSDT": 1796191951,
     "GASUSDT": 1796132173,
-    "RESOLVUSDT": 1796195333,
-    "SOONUSDT": 1796120326
+    "RESOLVUSDT": 1796195333
   },
   "sl_history": {
     "PIPPINUSDT_1795061024": {"symbol":"PIPPINUSDT","track_type":"TRACK_D","score":90,"entry_price":0.01761,"stop_price":0.014088,"sl_trigger_price":0.014,"sl_pct":20,"actual_sl_pct":-20.65,"created_at":1795061024,"sl_at":1796177171,"hold_minutes":18602,"max_high_price":0.02066,"max_favorable_pct":17.32,"vol_mult":1.94,"rsi6_15m":44.6,"oi_m":2.4,"oi_ratio":3.1,"funding_pct":0.005,"change_24h":0.0,"btc_1h_pct":0.0,"reasons":["스탑헌팅 바닥 확인 후 V자 재탈환","장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림","최근 5일 내 4H 매집봉(거래량 15.8배) 출현","조정 구간 거래량 70% 이상 건조(세력 이탈 없음)","매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"]},
