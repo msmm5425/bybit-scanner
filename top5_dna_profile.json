@@ -2,6 +2,34 @@
   "samples": [
     {
       "dna_version": "v4_clean_launchpad",
+      "symbol": "BILLUSDT",
+      "timestamp": 1796261946,
+      "change_24h": 34.2,
+      "caught_by_scanner": false,
+      "caught_track": "MISSED",
+      "pre_bb_width": 4.01,
+      "pre_vol_dry_ratio": 0.54,
+      "launch_vol_mult": 6.11,
+      "pre_rsi6": 60.5,
+      "pre_1h_ma20_dist": 2.3,
+      "pattern_tag": "초응축 돌파 폭발"
+    },
+    {
+      "dna_version": "v4_clean_launchpad",
+      "symbol": "RIVERUSDT",
+      "timestamp": 1796261946,
+      "change_24h": 37.37,
+      "caught_by_scanner": false,
+      "caught_track": "MISSED",
+      "pre_bb_width": 9.88,
+      "pre_vol_dry_ratio": 0.55,
+      "launch_vol_mult": 2.47,
+      "pre_rsi6": 63.7,
+      "pre_1h_ma20_dist": 0.96,
+      "pattern_tag": "거래량 건조 후 발사"
+    },
+    {
+      "dna_version": "v4_clean_launchpad",
       "symbol": "VANAUSDT",
       "timestamp": 1796174397,
       "change_24h": 16.12,
@@ -74,17 +102,17 @@
   "active_dna_formula": {
     "enabled": true,
     "dna_version": "v4_clean_launchpad",
-    "sample_count": 5,
-    "missed_count": 4,
+    "sample_count": 7,
+    "missed_count": 6,
     "dominant_tag": "초응축 돌파 폭발",
-    "bb_width_max": 5.77,
-    "vol_dry_max": 0.89,
-    "launch_vol_min": 2.97,
-    "pre_rsi_min": 24.7,
-    "pre_rsi_max": 63.3,
+    "bb_width_max": 6.53,
+    "vol_dry_max": 0.86,
+    "launch_vol_min": 2.61,
+    "pre_rsi_min": 35.1,
+    "pre_rsi_max": 63.7,
     "ma20_1h_dist_min": -1.27,
-    "ma20_1h_dist_max": 3.09,
-    "updated_at": 1796174371
+    "ma20_1h_dist_max": 2.65,
+    "updated_at": 1796261920
   },
-  "updated_at": 1796174371
+  "updated_at": 1796261920
 }
