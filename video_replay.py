@@ -117,9 +117,9 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
             {
                 "step": "3 / 7", "tag": "PROFIT",
                 "l1": f"Detected ${entry_str} · Reference Move +{pct_str}%",
-                "l2": "Detected & captured on scanner ❤️",
+                "l2": "Checking the chart ❤️",
                 "sub": "",
-                "tts_text": f"Detected price {entry_num} dollars. Detected and captured on the scanner with a plus {pct_spoken} percent move.",
+                "tts_text": f"Detected price {entry_num} dollars. Checking the chart with a plus {pct_spoken} percent move.",
             },
             {
                 "step": "4 / 7", "tag": "SUPPORT",
@@ -148,9 +148,9 @@ def _build_profit_narration_plan(close_info, entry_p, total_realized_pct, create
             {
                 "step": "3 / 6", "tag": "PROFIT",
                 "l1": f"감지가격 {entry_str} 달러 · 기준가 대비 +{pct_str}%",
-                "l2": "스캐너 감지후 포착 완료❤️",
-                "sub": f"検出価格 ${entry_str} · 基準価格比 +{pct_str}% · スキャナー捕捉完了 ❤️",
-                "tts_text": f"検出価格、{entry_num}ドル。基準価格比、プラス{pct_spoken}パーセント。スキャナー捕捉完了しました。",
+                "l2": "차트 확인중❤️",
+                "sub": f"検出価格 ${entry_str} · 基準価格比 +{pct_str}% · チャート確認中 ❤️",
+                "tts_text": f"検出価格、{entry_num}ドル。基準価格比、プラス{pct_spoken}パーセント。チャート確認中です。",
             },
             {
                 "step": "4 / 6", "tag": "SUPPORT",
@@ -395,7 +395,6 @@ def generate_profit_replay_videos_bundle(close_info, include_clean=True, lang="k
     price_diff_abs = abs(exit_p - entry_p)
     price_diff_prefix = "+" if exit_p >= entry_p else "-"
     exit_headline = f"+{total_realized_pct:.2f}% ({price_diff_prefix}{fmt_price(price_diff_abs)}) · {hold_str}"
-    measure_text = f"{price_diff_prefix}{fmt_price(price_diff_abs)} (+{total_realized_pct:.2f}%)"
 
     ui_footer = VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR
     ui_init_step = "1 / 7" if is_en else "1 / 6"
@@ -515,8 +514,6 @@ body{background:#0b101d;font-family:'Noto Sans CJK KR','Noto Sans KR','Noto Sans
 .tv-callout-entry{padding:10px 16px}.tv-callout-entry .co-main{font-size:20px;font-weight:900}.tv-callout-entry .co-sub{font-size:15px;font-weight:700;color:#e0ecff;margin-top:3px}
 .co-caret-down{position:absolute;bottom:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:9px solid #1f52df}
 .co-caret-up{position:absolute;top:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:9px solid #2962ff}
-/* 3차 저항선 우측 배치 로열 블루(#2962ff) 가격폭 측정 박스 */
-.tv-measure-box{position:absolute;background:#2962ff;border:1.5px solid #60a5fa;color:#ffffff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:900;white-space:nowrap;box-shadow:0 6px 18px rgba(41,98,255,0.50);transform:translate(0,-100%);opacity:0}
 /* 하단 대형 황소 + 우측 자막 (344px) */
 #bottom-panel{height:__BOT_H__px;width:960px;background:linear-gradient(180deg,#101728 0%,#080c16 100%);border-top:2px solid #24324f;padding:10px 18px 10px 10px;display:flex;align-items:center;gap:14px}
 .bot-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;width:278px;height:100%;flex-shrink:0}
@@ -539,7 +536,7 @@ __AI_INTRO_CSS__
     <div class="tb-row"><div class="tv-ohlc"><span>O <span id="oh-o" class="tv-val-up">-</span></span><span>H <span id="oh-h" class="tv-val-up">-</span></span><span>L <span id="oh-l" class="tv-val-up">-</span></span><span>C <span id="oh-c" class="tv-val-up">-</span></span></div><span id="top-time" style="font-size:12px;font-weight:700;color:#b2b5be">-</span></div>
   </div>
   <div id="chart-box">
-    <div class="tv-ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span><span style="color:#10b981">__ZONE_LBL__</span></div>
+    <div class="tv-ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span><span style="color:#ef5350">__ZONE_LBL__</span></div>
     <div id="zone-overlay"></div>
     <div class="live-hud" id="live-hud"><div class="pnl-pill" id="pnl-box"><span class="pnl-label">CHANGE</span><span class="pnl-val" id="pnl-val">+0.0%</span></div><div id="stage-pill" class="stage-pill"></div></div>
     <canvas id="fx-canvas" width="960" height="__CHART_H__"></canvas>
@@ -554,7 +551,6 @@ __AI_INTRO_CSS__
       </svg>
       <div id="callout-exit" class="tv-callout tv-callout-exit"><div class="co-main">__EXIT_HEAD__</div><div class="co-sub"><span>END $__EXIT_P__</span><span>🕒 __EXIT_DT__</span></div><div id="caret-exit" class="co-caret-down"></div></div>
       <div id="callout-entry" class="tv-callout tv-callout-entry"><div id="caret-entry" class="co-caret-up"></div><div class="co-main">DETECT $__ENTRY_P__</div><div class="co-sub">🕒 __ENTRY_DT__</div></div>
-      <div id="measure-box" class="tv-measure-box">__MEASURE_TXT__</div>
     </div>
     __AI_INTRO_HTML__
   </div>
@@ -612,7 +608,6 @@ candleSeries.setData(C.candles.concat(C.wsTail));chart.timeScale().fitContent();
 const elO=document.getElementById('oh-o'),elH=document.getElementById('oh-h'),elL=document.getElementById('oh-l'),elC=document.getElementById('oh-c'),elTime=document.getElementById('top-time'),elM5=document.getElementById('lg-m5'),elM9=document.getElementById('lg-m9'),elM20=document.getElementById('lg-m20');
 const elHud=document.getElementById('live-hud'),elPnl=document.getElementById('pnl-val'),elPnlBox=document.getElementById('pnl-box'),elStage=document.getElementById('stage-pill'),elProg=document.getElementById('prog-fill'),cbox=document.getElementById('chart-box');
 const elOverlay=document.getElementById('result-overlay'),elArcPath=document.getElementById('arc-path'),elArcHead=document.getElementById('arc-head'),elExitGuide=document.getElementById('exit-guide'),elEntryGuide=document.getElementById('entry-guide'),elDotEntry=document.getElementById('dot-entry'),elDotExit=document.getElementById('dot-exit'),elCoExit=document.getElementById('callout-exit'),elCoEntry=document.getElementById('callout-entry'),elCaretExit=document.getElementById('caret-exit'),elCaretEntry=document.getElementById('caret-entry');
-const elMBox=document.getElementById('measure-box');
 const elSubStep=document.getElementById('sub-step'),elSubL1=document.getElementById('sub-l1'),elSubL2=document.getElementById('sub-l2'),elSubJp=document.getElementById('sub-jp'),elSubBox=document.getElementById('sub-box');
 const fx=document.getElementById('fx-canvas').getContext('2d');
 let arcTotalLen=1,geometryReady=false,showExitGuide=false,showEntryGuide=false;
@@ -630,8 +625,8 @@ function setupResultOverlayGeometry(){
   let x1=chart.timeScale().timeToCoordinate(C.candles[C.entryIdx].time),x2=chart.timeScale().timeToCoordinate(C.candles[C.exitIdx].time);
   if(x1===null||!isFinite(x1))x1=32+(C.entryIdx/Math.max(1,totalSlots))*(plotRight-64);
   if(x2===null||!isFinite(x2))x2=32+(C.exitIdx/Math.max(1,totalSlots))*(plotRight-64);
-  let y1=candleSeries.priceToCoordinate(C.entryP),y1Low=candleSeries.priceToCoordinate(C.candles[C.entryIdx].low),y2=candleSeries.priceToCoordinate(C.exitP),y2High=candleSeries.priceToCoordinate(C.candles[C.exitIdx].high),yTp3=candleSeries.priceToCoordinate(C.tp3P),ySl=candleSeries.priceToCoordinate(C.slP);
-  if(y1===null||!isFinite(y1))y1=550;if(y1Low===null||!isFinite(y1Low))y1Low=y1;if(y2===null||!isFinite(y2))y2=255;if(y2High===null||!isFinite(y2High))y2High=y2;if(yTp3===null||!isFinite(yTp3))yTp3=y2;if(ySl===null||!isFinite(ySl))ySl=y1+75;
+  let y1=candleSeries.priceToCoordinate(C.entryP),y1Low=candleSeries.priceToCoordinate(C.candles[C.entryIdx].low),y2=candleSeries.priceToCoordinate(C.exitP),y2High=candleSeries.priceToCoordinate(C.candles[C.exitIdx].high),ySl=candleSeries.priceToCoordinate(C.slP);
+  if(y1===null||!isFinite(y1))y1=550;if(y1Low===null||!isFinite(y1Low))y1Low=y1;if(y2===null||!isFinite(y2))y2=255;if(y2High===null||!isFinite(y2High))y2High=y2;if(ySl===null||!isFinite(ySl))ySl=y1+75;
   y1=Math.max(110,Math.min(685,y1));y1Low=Math.max(y1,Math.min(695,y1Low));y2=Math.max(115,Math.min(625,y2));y2High=Math.max(90,Math.min(y2,y2High));
   let peakY=y2High;for(let i=C.entryIdx;i<=C.exitIdx;i++){const hy=candleSeries.priceToCoordinate(C.candles[i].high);if(hy!==null&&isFinite(hy)&&hy<peakY)peakY=hy;}
 
@@ -685,15 +680,6 @@ function setupResultOverlayGeometry(){
   const entryCaretX=Math.max(16,Math.min(entryW-30,x1-entryLeft-9));elCaretEntry.style.left=entryCaretX.toFixed(1)+'px';
   const entryTipX=entryLeft+entryCaretX+9,entryTipY=entryTop-9;
   if((entryTipY-y1)>16){elEntryGuide.setAttribute('x1',x1.toFixed(1));elEntryGuide.setAttribute('y1',(y1+7).toFixed(1));elEntryGuide.setAttribute('x2',entryTipX.toFixed(1));elEntryGuide.setAttribute('y2',entryTipY.toFixed(1));showEntryGuide=true;}
-
-  // 로열 블루(#2962ff) 측정 박스: 3차 저항선 우측 배치 (상단 콜아웃과 세로 겹침 회피)
-  const mBoxW = elMBox.offsetWidth || 168;
-  const mLeft = Math.max(14, plotRight - mBoxW - 10);
-  let mTop = Math.max(76, Math.min(720, yTp3 - 8));
-  const overlapsExit = (mLeft < exitLeft + exitW + 8) && (mTop - 36 < exitTop + exitH + 8) && (mTop > exitTop - 8);
-  if(overlapsExit){ mTop = Math.min(740, Math.max(exitTop + exitH + 42, yTp3 + 36)); }
-  elMBox.style.left = mLeft.toFixed(1) + 'px';
-  elMBox.style.top = mTop.toFixed(1) + 'px';
   geometryReady=true;
 }
 
@@ -708,7 +694,6 @@ function setResultOverlayVisual(op,ap,sc){
   const ba=sc?Math.min(1.0,op):0,er=(p>=0.85?ba:0);
   elCoEntry.style.opacity=ba.toFixed(2);elCoExit.style.opacity=er.toFixed(2);
   elEntryGuide.setAttribute('opacity',(showEntryGuide&&ba>0.5)?'0.80':'0');elExitGuide.setAttribute('opacity',(showExitGuide&&er>0.5)?'0.80':'0');
-  elMBox.style.opacity = er.toFixed(2);
 }
 
 function drawFX(t, showIdx, hit1, hit2, hit3){
@@ -907,7 +892,6 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
                 .replace("__EXIT_DT__", html.escape(exit_dt_str))
                 .replace("__ENTRY_P__", fmt_price(entry_p))
                 .replace("__ENTRY_DT__", html.escape(entry_dt_str))
-                .replace("__MEASURE_TXT__", html.escape(measure_text))
                 .replace("__INIT_STEP__", html.escape(ui_init_step))
                 .replace("__WAVE_BARS__", wave_bars)
                 .replace("__UI_FOOTER__", html.escape(ui_footer))

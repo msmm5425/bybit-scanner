@@ -489,7 +489,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 exit_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
                 t_item["realized_weighted_pct"] = exit_g
                 msgs.append(
-                    f"🔒 {horizon_tag}[100% 전량 수익 익절 완료] ${base} ({symbol})\n"
+                    f"🔒 {horizon_tag}[100% 최종 익절 완료] ${base} ({symbol})\n"
                     f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선 TP1({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 익절 마감합니다.\n"
                     f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% 달성 (100% 전량 익절 · 비용반영)"
                 )

@@ -565,15 +565,15 @@ def _unified_opening_spec(lang="kr_jp", step_str="1 / 5"):
         return {
             "step": step_str, "tag": "INTRO",
             "l1": f"Hello, this is {BRAND_NAME} 👋",
-            "l2": f"{WATERMARK_HANDLE} B.C.S Simulation",
+            "l2": f"{WATERMARK_HANDLE} Output Simulation",
             "sub": "",
             "tts_text": "Hello, this is B C S.",
         }
     return {
         "step": step_str, "tag": "INTRO",
         "l1": f"안녕하세요, {BRAND_NAME}입니다 👋",
-        "l2": f"X · {WATERMARK_HANDLE} B.C.S 시물레이션",
-        "sub": f"こんにちは、{BRAND_NAME}です！X · {WATERMARK_HANDLE} B.C.S シミュレーション",
+        "l2": f"X · {WATERMARK_HANDLE} 결과값 시물레이션",
+        "sub": f"こんにちは、{BRAND_NAME}です！X · {WATERMARK_HANDLE} 結果シミュレーション",
         "tts_text": "こんにちは、ビーシーエスです。",
     }
 
@@ -581,7 +581,7 @@ def _unified_opening_spec(lang="kr_jp", step_str="1 / 5"):
 def _unified_hook_spec(base, is_profit=False, lang="kr_jp", step_str="2 / 5"):
     """오프닝 직후 시청 지속시간(리텐션) 극대화 자막 ('포착된 전략사유' 통일)"""
     if lang == "en":
-        l2_en = f"${base} is scanning now!" if is_profit else f"${base} has been detected!"
+        l2_en = f"${base} detection complete!" if is_profit else f"${base} has been detected!"
         return {
             "step": step_str, "tag": "HOOK",
             "l1": "The detected strategy reason is revealed at the end — stay tuned! 👀",
@@ -589,12 +589,8 @@ def _unified_hook_spec(base, is_profit=False, lang="kr_jp", step_str="2 / 5"):
             "sub": "",
             "tts_text": "The detected strategy reason is revealed at the end of this video, so make sure to watch until the finish.",
         }
-    l2_kr = f"${base} 스캔중 입니다!" if is_profit else f"${base} 감지되었습니다!"
-    sub_jp = (
-        f"${base} スキャン中！動画の最後に検出された戦略理由が出ます！"
-        if is_profit
-        else f"${base} 検出完了！動画の最後に検出された戦略理由が出ます！"
-    )
+    l2_kr = f"${base} 감지 완료!" if is_profit else f"${base} 감지되었습니다!"
+    sub_jp = f"${base} 検出完了！動画の最後に検出された戦略理由が出ます！"
     return {
         "step": step_str, "tag": "HOOK",
         "l1": "영상 끝에 포착된 전략사유가 나오니 꼭 확인하세요 👀",
