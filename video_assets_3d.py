@@ -1139,7 +1139,7 @@ function renderAIIntroOverlay(t, startSec, endSec){
   if(!aiIntroEl || !aiIntroCv) return;
   const sT = (typeof startSec === 'number' && isFinite(startSec)) ? startSec : 1.0;
   const eT = (typeof endSec === 'number' && isFinite(endSec)) ? endSec : (sT + 3.0);
-  if(t < sT || t >= eT + 0.02){
+  if(t < sT || t >= eT){
     aiIntroEl.style.opacity = '0';
     aiIntroEl.style.filter = 'none';
     aiIntroEl.style.transform = 'scale(1)';

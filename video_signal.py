@@ -291,6 +291,7 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
     e1 = s1 + durs[1]
 
     arrow_start_sec = max(e1 + 0.45, 9.20)
+    post_ai_resume_sec = 1.05
     s2 = arrow_start_sec
     e2 = s2 + durs[2]
     arrow_end_sec = max(e2 + 0.25, arrow_start_sec + 5.20)
@@ -314,6 +315,7 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
         s1 = max(e0 + gap, 2.15)
         e1 = s1 + durs[1]
         arrow_start_sec = max(e1 + gap, 7.60)
+        post_ai_resume_sec = 0.85
         s2 = arrow_start_sec
         e2 = s2 + durs[2]
         arrow_end_sec = max(e2 + 0.20, arrow_start_sec + 4.40)
@@ -328,8 +330,9 @@ def _build_signal_video_narration(res, tp1_p, tp2_p, tp3_p, p1, p2, p3, tmpdir, 
             cursor = ei
         final_total_sec = max(cursor + 0.70, min(MAX_VIDEO_SEC, cursor + 0.85))
 
-    ai_end_sec = arrow_start_sec
-    ai_start_sec = max(candle_start_sec, ai_end_sec - 2.0)
+    # 감지 포착(DETECT) 직전: AI 2초 동안 차트 일시정지 → 블러 퇴장 직후 차트 재개 → 포착 완료(arrowStart)
+    ai_end_sec = max(candle_start_sec + 2.0, arrow_start_sec - post_ai_resume_sec)
+    ai_start_sec = max(candle_start_sec + 0.5, ai_end_sec - 2.0)
 
     segments = []
     for i, sp in enumerate(raw_specs):
@@ -768,9 +771,15 @@ window.__renderFrame=function(fi){
   const totalSec = C.totalFrames / C.inFps;
   const isThumb = (t < 2.0);
   const isIntroHold = (t >= 2.0 && t < C.candleStart);
-  const isCandle = (t >= C.candleStart && t < C.arrowStart);
+  const isPreAI = (t >= C.candleStart && t < C.aiStart);
+  const isAIHold = (t >= C.aiStart && t < C.aiEnd);
+  const isPostAI = (t >= C.aiEnd && t < C.arrowStart);
   const isArrow = (t >= C.arrowStart && t <= C.arrowEnd);
   const isLoop = (t > totalSec - 0.65);
+
+  const candSpan = Math.max(0, C.entryIdx - C.startIdx);
+  const tailBars = (candSpan >= 6) ? Math.min(4, Math.max(2, Math.floor(candSpan * 0.08))) : (candSpan >= 2 ? 1 : 0);
+  const freezeIdx = Math.max(C.startIdx, C.entryIdx - tailBars);
 
   let seg = C.segs[C.segs.length - 1];
   for(const s of C.segs){ if(t >= s.s0 && t < s.s1){ seg = s; break; } }
@@ -790,22 +799,38 @@ window.__renderFrame=function(fi){
     elSubBox.style.borderColor='rgba(76,201,240,0.48)';
   }
 
-  let showIdx = C.entryIdx, frac = 1.0;
+  let showIdx = C.entryIdx, frac = 1.0, animateTip = false;
   if(isThumb){
     showIdx = C.entryIdx; elProg.style.width='0%';
     elPhase.textContent = C.uiP.thumb; elPhase.style.borderColor='#00e5ff';
   } else if(isIntroHold){
     showIdx = C.startIdx; elProg.style.width='0%';
     elPhase.textContent = C.uiP.scan; elPhase.style.borderColor='#00e5ff';
-  } else if(isCandle){
-    const p = (t - C.candleStart) / Math.max(0.1, C.arrowStart - C.candleStart);
-    elProg.style.width = (p * 50.0).toFixed(1) + '%';
-    const pos = C.startIdx + p * (C.entryIdx - C.startIdx);
+  } else if(isPreAI){
+    const p = (t - C.candleStart) / Math.max(0.1, C.aiStart - C.candleStart);
+    elProg.style.width = (p * 42.0).toFixed(1) + '%';
+    const pos = C.startIdx + p * (freezeIdx - C.startIdx);
+    showIdx = Math.min(freezeIdx, Math.floor(pos));
+    frac = Math.min(1.0, Math.max(0.20, pos - Math.floor(pos)));
+    animateTip = (showIdx < freezeIdx);
+    if(t >= C.aiStart - 0.10){ showIdx = freezeIdx; frac = 1.0; animateTip = false; }
+    elPhase.textContent = C.uiP.scan;
+    elPhase.style.borderColor = '#00e5ff';
+  } else if(isAIHold){
+    showIdx = freezeIdx; frac = 1.0; animateTip = false;
+    elProg.style.width = '42.0%';
+    elPhase.textContent = C.uiP.scan;
+    elPhase.style.borderColor = '#00e5ff';
+  } else if(isPostAI){
+    const p = (t - C.aiEnd) / Math.max(0.1, C.arrowStart - C.aiEnd);
+    elProg.style.width = (42.0 + p * 8.0).toFixed(1) + '%';
+    const pos = freezeIdx + p * (C.entryIdx - freezeIdx);
     showIdx = Math.min(C.entryIdx, Math.floor(pos));
     frac = Math.min(1.0, Math.max(0.20, pos - Math.floor(pos)));
-    if(t >= C.arrowStart - 0.12){ showIdx = C.entryIdx; frac = 1.0; }
-    elPhase.textContent = (showIdx >= C.entryIdx - 1) ? C.uiP.entry : C.uiP.scan;
-    elPhase.style.borderColor = '#00e676';
+    animateTip = (showIdx > freezeIdx && showIdx <= C.entryIdx);
+    if(t >= C.arrowStart - 0.12){ showIdx = C.entryIdx; frac = 1.0; animateTip = false; }
+    elPhase.textContent = (showIdx >= C.entryIdx) ? C.uiP.entry : C.uiP.scan;
+    elPhase.style.borderColor = (showIdx >= C.entryIdx) ? '#00e676' : '#00e5ff';
   } else if(isArrow){
     const p = (t - C.arrowStart) / Math.max(0.1, C.arrowEnd - C.arrowStart);
     elProg.style.width = (50.0 + p * 50.0).toFixed(1) + '%';
@@ -821,7 +846,7 @@ window.__renderFrame=function(fi){
   const dispC=[];
   for(let i=0;i<=showIdx;i++){
     const s=C.candles[i];
-    if(i===showIdx && isCandle && frac<0.999){
+    if(i===showIdx && animateTip && frac<0.999){
       const cN=s.open+(s.close-s.open)*frac;
       dispC.push({time:s.time,open:s.open,high:Math.max(s.open,cN,s.open+(s.high-s.open)*frac),low:Math.min(s.open,cN,s.open+(s.low-s.open)*frac),close:cN});
     } else dispC.push(s);
@@ -850,13 +875,13 @@ window.__renderFrame=function(fi){
   } else if(isLoop){
     setTpArrowStage(3, 1.0);
     bMode='scan'; bTag='READY'; tagCol='#00e5ff';
-  } else if(isIntroHold){
-    setTpArrowStage(0, 0.0);
-    bMode='wink'; bTag='HELLO! ;)'; tagCol='#38bdf8';
-  } else if(isCandle){
+  } else if(isIntroHold || isPreAI || isAIHold){
     setTpArrowStage(0, 0.0);
     if(seg.tag==='INTRO'){ bMode='wink'; bTag='HELLO! ;)'; tagCol='#38bdf8'; }
-    else if(showIdx>=C.entryIdx-2){ bMode='spotted'; bTag='SPOTTED !'; tagCol='#67e8f9'; }
+    else { bMode='scan'; bTag='SCANNING'; tagCol='#00e5ff'; }
+  } else if(isPostAI){
+    setTpArrowStage(0, 0.0);
+    if(showIdx>=C.entryIdx-1){ bMode='spotted'; bTag='SPOTTED !'; tagCol='#67e8f9'; }
     else { bMode='scan'; bTag='SCANNING'; tagCol='#00e5ff'; }
   } else if(isArrow){
     const p=(t-C.arrowStart)/Math.max(0.1,C.arrowEnd-C.arrowStart);

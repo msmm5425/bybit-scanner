@@ -595,8 +595,12 @@ class TestOfflineIntegrity(unittest.TestCase):
                 rep_en = video_replay._build_profit_narration_plan(sample, 1.0, 22.5, 1_800_000_000, td, lang="en")[0]
 
             self.assertEqual(sig_kr["candle_start_sec"], 2.0)
-            self.assertEqual(sig_kr["ai_end_sec"], sig_kr["arrow_start_sec"])
+            self.assertGreater(sig_kr["ai_start_sec"], sig_kr["candle_start_sec"])
+            self.assertLess(sig_kr["ai_end_sec"], sig_kr["arrow_start_sec"])
             self.assertEqual(round(sig_kr["ai_end_sec"] - sig_kr["ai_start_sec"], 3), 2.0)
+            self.assertGreater(sig_en["ai_start_sec"], sig_en["candle_start_sec"])
+            self.assertLess(sig_en["ai_end_sec"], sig_en["arrow_start_sec"])
+            self.assertEqual(round(sig_en["ai_end_sec"] - sig_en["ai_start_sec"], 3), 2.0)
             self.assertEqual(sig_kr["segments"][-1]["l2"], "위 전략사유로 검색기에 감지되었습니다 🎯")
             self.assertIn("strategy reason above", sig_en["segments"][-1]["l2"])
 
@@ -629,6 +633,9 @@ class TestOfflineIntegrity(unittest.TestCase):
         vr_txt = (REPO_ROOT / "video_replay.py").read_text(encoding="utf-8")
         pt_txt = (REPO_ROOT / "position_tracker.py").read_text(encoding="utf-8")
         self.assertIn("const isThumb = (t < 2.0);", vs_txt)
+        self.assertIn("const isAIHold = (t >= C.aiStart && t < C.aiEnd);", vs_txt)
+        self.assertIn("const isPostAI = (t >= C.aiEnd && t < C.arrowStart);", vs_txt)
+        self.assertIn("showIdx = freezeIdx; frac = 1.0; animateTip = false;", vs_txt)
         self.assertIn("const isThumb = (t < 2.0);", vr_txt)
         self.assertIn("renderAIIntroOverlay(t, C.aiStart, C.aiEnd);", vs_txt)
         self.assertIn("renderAIIntroOverlay(t, C.aiStart, C.aiEnd);", vr_txt)
