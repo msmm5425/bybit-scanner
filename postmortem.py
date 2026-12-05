@@ -15,7 +15,7 @@ from config import (
 
 RETENTION_SEC = 14 * 86400
 ENGINE_VER = "v3"
-MAX_PENALTY_CAP = 8
+MAX_PENALTY_CAP = 12
 FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
 LOWVOL_EXEMPT_TRACKS = {"TRACK_D", "TRACK_C", "TRACK_F", "TRACK_G"}
 
@@ -499,7 +499,7 @@ def _compute_toxic_patterns(recs, wins, now_ts, db_updated_at=-1):
             "key": "weak_session",
             "block": worst_blk,
             "label": f"취약 시간대({worst_blk}시 KST)",
-            "penalty": 2,
+            "penalty": 5,
             "loss_rate_pct": round(worst_rate * 100.0, 1),
             "losses": worst_l,
             "wins": worst_w,
@@ -510,9 +510,45 @@ def _compute_toxic_patterns(recs, wins, now_ts, db_updated_at=-1):
     return active_toxic
 
 
+def is_track_circuit_broken(track_type, min_samples=5, min_win_rate=0.15, window_sec=604800):
+    """
+    최근 7일(window_sec) v3 확정 표본(승+패 >= min_samples) 기준
+    승률이 min_win_rate 미만이면 해당 트랙을 자동 일시 정지(True).
+    """
+    tk = str(track_type or "").upper().strip()
+    if not tk:
+        return False
+    now_ts = int(time.time())
+    with _DB_LOCK:
+        db = _load_db_unlocked(use_cache=True)
+        recs = [
+            r for r in db.get("records", [])
+            if isinstance(r, dict)
+            and r.get("engine_ver") == ENGINE_VER
+            and str(r.get("track_type", "")).upper() == tk
+            and (now_ts - int(_to_float(r.get("sl_at"), 0))) <= window_sec
+        ]
+        wins = [
+            w for w in db.get("wins", [])
+            if isinstance(w, dict)
+            and w.get("engine_ver") == ENGINE_VER
+            and str(w.get("track_type", "")).upper() == tk
+            and (now_ts - int(_to_float(w.get("win_at"), 0))) <= window_sec
+        ]
+
+    sl_ids = {str(r.get("id") or f"{r.get('symbol')}_{r.get('created_at')}") for r in recs}
+    win_ids = {str(w.get("id") or f"{w.get('symbol')}_{w.get('created_at')}") for w in wins}
+    win_only = win_ids - sl_ids
+    total = len(sl_ids) + len(win_only)
+    if total < int(min_samples):
+        return False
+    win_rate = len(win_only) / max(1, total)
+    return win_rate < float(min_win_rate)
+
+
 def get_setup_penalty(symbol, track_type, rsi6_15m, vol_mult, extra_meta=None):
     """
-    [오답노트 v3 통합 자동 감점 엔진 — 최대 8점 캡 · 정상 저거래량 오폭 차단 · 과열 승·패 대칭 검증]
+    [오답노트 v3 통합 자동 감점 엔진 — 최대 12점 캡 · 정상 저거래량 오폭 차단 · 과열 승·패 대칭 검증]
     """
     sym = str(symbol or "").upper().strip()
     tk = str(track_type or "TRACK_A").upper().strip()

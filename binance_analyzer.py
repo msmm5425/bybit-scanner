@@ -21,11 +21,13 @@ from config import (
 from api import (
     get_scanner_candidates,
     fetch_klines,
+    fetch_btc_reference_klines,
     get_valid_bybit_linear_symbols,
     is_stock_or_tradfi_symbol,
     clean_url,
 )
 from state_manager import _merge_position_record
+from track_longterm import _calc_ppo
 
 AMBIGUOUS_MC_TICKERS = set(
     getattr(
@@ -302,7 +304,7 @@ def calc_rsi(series, period=6):
 
 
 def _is_clean_dna_sample(dna):
-    """과열·극단치 오염 표본(EVAAUSDT 등) 유입 차단 정제 게이트"""
+    """과열·극단치 오염 표본 및 단발성 윗꼬리(저조 지속) 표본 차단 정제 게이트"""
     if not isinstance(dna, dict):
         return False
     pre_rsi6 = to_float(dna.get("pre_rsi6"), 99.0)
@@ -310,8 +312,12 @@ def _is_clean_dna_sample(dna):
     launch_vol = to_float(dna.get("launch_vol_mult"), 0.0)
     pre_bb = to_float(dna.get("pre_bb_width"), 99.0)
     dist_1h = to_float(dna.get("pre_1h_ma20_dist"), 99.0)
+    chg_24h = to_float(dna.get("change_24h"), 0.0)
+    sustain_pct = to_float(dna.get("post_sustain_pct"), 0.0)
     return (
-        (pre_rsi6 < 65.0)
+        (chg_24h >= 20.0)
+        and (sustain_pct >= 12.0)
+        and (pre_rsi6 < 65.0)
         and (0.05 <= pre_vol_dry <= 1.0)
         and (1.6 <= launch_vol <= 15.0)
         and (0.5 <= pre_bb <= 12.0)
@@ -356,7 +362,31 @@ def _find_launchpad_index(df_15m):
     return min(max(22, trough_idx + 1), n - 2)
 
 
-def analyze_top_gainer_with_dna(coin, caught_map):
+def _detect_btc_dna_regime():
+    """BTCUSDT 4H EMA20/50 + 1D MA20/PPO 기준 DNA 학습 레짐('BEAR' vs 'BULL') 판별"""
+    try:
+        ref = fetch_btc_reference_klines(use_cache=True)
+        df4h = ref.get("4h")
+        df1d = ref.get("1d")
+        bear_4h, bear_1d = False, False
+        if df4h is not None and not df4h.empty and len(df4h) >= 20:
+            c4 = df4h["close"].astype(float)
+            c4_now = to_float(c4.iloc[-1])
+            ema20 = to_float(c4.ewm(span=20, adjust=False, min_periods=10).mean().iloc[-1])
+            ema50 = to_float(c4.ewm(span=50, adjust=False, min_periods=20).mean().iloc[-1])
+            bear_4h = (c4_now > 0 and ema20 > 0 and ema50 > 0 and c4_now < ema20 < ema50)
+        if df1d is not None and not df1d.empty and len(df1d) >= 20:
+            c1 = df1d["close"].astype(float)
+            c1_now = to_float(c1.iloc[-1])
+            ma20_1 = to_float(c1.rolling(20, min_periods=10).mean().iloc[-1])
+            _, _, ppo_h = _calc_ppo(c1, 12, 26, 9)
+            bear_1d = (c1_now > 0 and ma20_1 > 0 and c1_now < ma20_1 and to_float(ppo_h.iloc[-1], 0.0) < 0.0)
+        return "BEAR" if (bear_4h or bear_1d) else "BULL"
+    except Exception:
+        return "BULL"
+
+
+def analyze_top_gainer_with_dna(coin, caught_map, btc_regime=None):
     sym = coin["symbol"]
     base = coin.get("base_coin") or sym.replace("USDT", "")
     price = to_float(coin.get("price"))
@@ -365,6 +395,9 @@ def analyze_top_gainer_with_dna(coin, caught_map):
     oi_m = to_float(coin.get("oi_m"))
     oi_ratio = round((oi_m / max(turn_m, 0.1)) * 100.0, 1)
     fund_pct = to_float(coin.get("funding_pct"))
+    reg_tag = str(btc_regime).upper() if btc_regime else "BULL"
+    if reg_tag not in ("BEAR", "BULL"):
+        reg_tag = "BEAR" if "BEAR" in reg_tag else "BULL"
 
     df_15m = fetch_klines(sym, interval="15", limit=200)
     df_1h = fetch_klines(sym, interval="60", limit=72)
@@ -373,6 +406,7 @@ def analyze_top_gainer_with_dna(coin, caught_map):
     pattern_note = "수급 집중 돌파"
     htf_trend = "1H 정배열 확산"
     dna = None
+    dna_cand = None
 
     if not df_15m.empty and len(df_15m) >= 35:
         closes = df_15m["close"].astype(float)
@@ -446,12 +480,18 @@ def analyze_top_gainer_with_dna(coin, caught_map):
             pattern_tag = "1H 지지 추세가속"
             pattern_note = f"1H 추세선(이격 {pre_1h_ma20_dist:+.1f}%) 지지 + 발사 거래량 {launch_vol_mult:.1f}배 가속"
 
+        post_hold_p = to_float(closes.iloc[-1], l_price)
+        recent_tail_p = to_float(closes.iloc[-min(len(closes), 3):].mean(), l_price)
+        post_sustain_pct = round(((min(post_hold_p, recent_tail_p) - l_price) / max(l_price, 1e-8)) * 100.0, 2) if l_price > 0 else 0.0
+
         caught_info = caught_map.get(sym)
         dna_cand = {
             "dna_version": DNA_VERSION,
+            "btc_regime": reg_tag,
             "symbol": sym,
             "timestamp": int(time.time()),
             "change_24h": round(chg_24h, 2),
+            "post_sustain_pct": post_sustain_pct,
             "caught_by_scanner": bool(caught_info is not None),
             "caught_track": caught_info["track_type"] if caught_info else "MISSED",
             "pre_bb_width": pre_bb_width,
@@ -468,39 +508,15 @@ def analyze_top_gainer_with_dna(coin, caught_map):
         "symbol": sym, "base": base, "price": price, "change_24h": chg_24h,
         "turnover_m": turn_m, "oi_m": oi_m, "oi_ratio": oi_ratio, "funding_pct": fund_pct,
         "vol_spike": vol_spike, "rsi15": rsi15, "squeeze_pct": squeeze_pct,
-        "pattern_note": pattern_note, "htf_trend": htf_trend, "dna": dna,
+        "pattern_note": pattern_note, "htf_trend": htf_trend, "dna": dna, "dna_candidate": dna_cand,
     }
 
 
-def update_top5_dna_profile(analyzed_top5, now_ts):
-    """과열·극단치 오염 표본을 배제한 v4_clean_launchpad 표본만으로 Track H DNA 공식 산출"""
-    profile = load_json_safe(DNA_PROFILE_FILE, {"samples": [], "active_dna_formula": {}, "updated_at": 0})
-    samples = [
-        s for s in (profile.get("samples") or [])
-        if isinstance(s, dict)
-        and str(s.get("dna_version") or "") == DNA_VERSION
-        and (now_ts - int(to_float(s.get("timestamp"), 0))) <= DNA_RETENTION_SEC
-        and not is_stock_or_tradfi_symbol(s.get("symbol", ""))
-        and _is_clean_dna_sample(s)
-    ]
-
-    for item in analyzed_top5:
-        dna = item.get("dna")
-        if not _is_clean_dna_sample(dna):
-            continue
-        sym = dna["symbol"]
-        dup_recent = any(
-            str(s.get("symbol", "")).upper() == sym and (now_ts - int(to_float(s.get("timestamp"), 0))) < 21600
-            for s in samples
-        )
-        if not dup_recent:
-            samples.insert(0, dna)
-
-    samples = samples[:120]
-
+def _build_regime_dna_formula(pool_samples, reg_tag, now_ts):
+    raw_cnt = len(pool_samples)
     weighted_pool = []
     missed_cnt = 0
-    for s in samples:
+    for s in pool_samples:
         weighted_pool.append(s)
         if not s.get("caught_by_scanner"):
             weighted_pool.append(s)
@@ -509,11 +525,12 @@ def update_top5_dna_profile(analyzed_top5, now_ts):
     formula = {
         "enabled": False,
         "dna_version": DNA_VERSION,
-        "sample_count": len(samples),
+        "btc_regime": reg_tag,
+        "sample_count": raw_cnt,
         "missed_count": missed_cnt,
         "updated_at": now_ts,
     }
-    if len(samples) >= 5 and weighted_pool:
+    if raw_cnt >= 5 and weighted_pool:
         bb_vals = [to_float(x.get("pre_bb_width"), 6.0) for x in weighted_pool]
         dry_vals = [to_float(x.get("pre_vol_dry_ratio"), 0.75) for x in weighted_pool]
         lvol_vals = [to_float(x.get("launch_vol_mult"), 2.0) for x in weighted_pool]
@@ -522,11 +539,8 @@ def update_top5_dna_profile(analyzed_top5, now_ts):
         tags = [str(x.get("pattern_tag") or "초응축 돌파 폭발") for x in weighted_pool]
         dominant_tag = max(set(tags), key=tags.count)
 
-        formula = {
+        formula.update({
             "enabled": True,
-            "dna_version": DNA_VERSION,
-            "sample_count": len(samples),
-            "missed_count": missed_cnt,
             "dominant_tag": dominant_tag,
             "bb_width_max": round(float(np.clip(np.percentile(bb_vals, 70), 4.0, 9.0)), 2),
             "vol_dry_max": round(float(np.clip(np.percentile(dry_vals, 70), 0.45, 0.90)), 2),
@@ -535,14 +549,56 @@ def update_top5_dna_profile(analyzed_top5, now_ts):
             "pre_rsi_max": round(float(np.clip(np.percentile(rsi_vals, 80), 52.0, 65.0)), 1),
             "ma20_1h_dist_min": round(float(np.clip(np.percentile(dist_vals, 15), -4.0, 0.5)), 2),
             "ma20_1h_dist_max": round(float(np.clip(np.percentile(dist_vals, 80), 2.0, 5.5)), 2),
-            "updated_at": now_ts,
-        }
+        })
+    return formula
 
+
+def update_top5_dna_profile(promoted_or_analyzed, now_ts, active_btc_regime="BULL"):
+    """24h 사후 생존 검증을 통과한 v4_clean_launchpad 표본만 레짐(BEAR/BULL)별로 분리 학습한다."""
+    active_reg = "BEAR" if "BEAR" in str(active_btc_regime or "BULL").upper() else "BULL"
+    profile = load_json_safe(DNA_PROFILE_FILE, {"samples": [], "active_dna_formula": {}, "regime_formulas": {}, "updated_at": 0})
+    samples = []
+    for s in (profile.get("samples") or []):
+        if (
+            isinstance(s, dict)
+            and str(s.get("dna_version") or "") == DNA_VERSION
+            and (now_ts - int(to_float(s.get("timestamp"), 0))) <= DNA_RETENTION_SEC
+            and not is_stock_or_tradfi_symbol(s.get("symbol", ""))
+            and _is_clean_dna_sample(s)
+        ):
+            s_copy = dict(s)
+            s_copy["btc_regime"] = "BEAR" if "BEAR" in str(s_copy.get("btc_regime") or "BULL").upper() else "BULL"
+            samples.append(s_copy)
+
+    for item in (promoted_or_analyzed or []):
+        if not isinstance(item, dict):
+            continue
+        dna = item.get("dna") if ("dna" in item and isinstance(item.get("dna"), dict)) else (item if "pre_bb_width" in item else None)
+        if not _is_clean_dna_sample(dna):
+            continue
+        dna_copy = dict(dna)
+        dna_copy["btc_regime"] = "BEAR" if "BEAR" in str(dna_copy.get("btc_regime") or active_reg).upper() else "BULL"
+        sym = str(dna_copy.get("symbol", "")).upper()
+        dup_recent = any(
+            str(s.get("symbol", "")).upper() == sym and (now_ts - int(to_float(s.get("timestamp"), 0))) < 21600
+            for s in samples
+        )
+        if not dup_recent:
+            samples.insert(0, dna_copy)
+
+    samples = samples[:120]
+    bear_samples = [s for s in samples if s.get("btc_regime") == "BEAR"]
+    bull_samples = [s for s in samples if s.get("btc_regime") == "BULL"]
+    bear_formula = _build_regime_dna_formula(bear_samples, "BEAR", now_ts)
+    bull_formula = _build_regime_dna_formula(bull_samples, "BULL", now_ts)
+
+    active_formula = bear_formula if active_reg == "BEAR" else bull_formula
     profile["samples"] = samples
-    profile["active_dna_formula"] = formula
+    profile["regime_formulas"] = {"BEAR_DNA": bear_formula, "BULL_DNA": bull_formula}
+    profile["active_dna_formula"] = active_formula
     profile["updated_at"] = now_ts
     save_json_safe(DNA_PROFILE_FILE, profile)
-    return formula
+    return active_formula
 
 
 def compute_realistic_tp_from_own_episodes(state, now_ts):
@@ -641,6 +697,17 @@ def verify_48h_history(history_data, current_map, now_ts):
         curr_gain = round((curr_p - entry_p) / entry_p * 100.0, 1)
         rec["max_gain_pct"] = max_gain
 
+        # 24h 사후 생존 검증(+10% 이상 유지한 진짜 주도주)만 정제 DNA 표본 승격 대기열에 추가
+        if age_h >= 24.0 and curr_gain >= 10.0 and not rec.get("dna_promoted"):
+            snap = rec.get("dna_snapshot")
+            if isinstance(snap, dict):
+                promoted_snap = dict(snap)
+                promoted_snap["post_sustain_pct"] = max(to_float(promoted_snap.get("post_sustain_pct"), 0.0), curr_gain)
+                promoted_snap["timestamp"] = now_ts
+                if _is_clean_dna_sample(promoted_snap):
+                    history_data.setdefault("promoted_dna_samples", []).append(promoted_snap)
+                    rec["dna_promoted"] = True
+
         if age_h >= 0.2 and sym not in seen_syms and len(verified_lines) < 6:
             seen_syms.add(sym)
             base = sym.replace("USDT", "")
@@ -662,6 +729,7 @@ def main():
 
     state = load_merged_state()
     caught_map = get_recent_scanner_caught_map(state, now_ts)
+    btc_reg_now = _detect_btc_dna_regime()
 
     candidates, _, _ = get_scanner_candidates()
     valid_syms, _ = get_valid_bybit_linear_symbols()
@@ -669,13 +737,15 @@ def main():
         candidates = [c for c in candidates if c.get("symbol") in valid_syms and not is_stock_or_tradfi_symbol(c.get("symbol", ""))]
 
     history_data = load_history_safe()
+    history_data["promoted_dna_samples"] = []
     current_map = {c["symbol"]: c for c in candidates}
     verified_48h_lines = verify_48h_history(history_data, current_map, now_ts)
+    promoted_dna = list(history_data.pop("promoted_dna_samples", []) or [])
 
     top5 = sorted(candidates, key=lambda x: to_float(x.get("change_24h")), reverse=True)[:5]
     analyzed_top5 = []
     with ThreadPoolExecutor(max_workers=5) as ex:
-        f_map = {ex.submit(analyze_top_gainer_with_dna, c, caught_map): idx for idx, c in enumerate(top5)}
+        f_map = {ex.submit(analyze_top_gainer_with_dna, c, caught_map, btc_reg_now): idx for idx, c in enumerate(top5)}
         temp_list = [None] * len(top5)
         for fut in as_completed(f_map):
             idx = f_map[fut]
@@ -685,7 +755,8 @@ def main():
                 print(f"[Top5 DNA 분석 예외] idx={idx}: {e}")
         analyzed_top5 = [x for x in temp_list if x is not None]
 
-    dna_formula = update_top5_dna_profile(analyzed_top5, now_ts)
+    # 당일 Top 5는 바로 편입하지 않고 24h 사후검증 통과 표본만 정제 DNA로 승격
+    dna_formula = update_top5_dna_profile(promoted_dna, now_ts, active_btc_regime=btc_reg_now)
 
     for info in analyzed_top5:
         already_recent = any(
@@ -698,6 +769,7 @@ def main():
             history_data["records"].insert(0, {
                 "symbol": info["symbol"], "price": info["price"], "change_24h": info["change_24h"],
                 "max_high_48h": info["price"], "max_gain_pct": 0.0, "timestamp": now_ts,
+                "btc_regime": btc_reg_now, "dna_snapshot": info.get("dna_candidate"), "dna_promoted": False,
             })
 
     p1_l, p2_l, p3_l, ep_n = compute_realistic_tp_from_own_episodes(state, now_ts)

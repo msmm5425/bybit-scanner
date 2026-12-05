@@ -5,6 +5,21 @@ from config import (
     FIXED_SL_PCT,
     LONGTERM_SL_PCT,
     ROUNDTRIP_FEE_SLIPPAGE_PCT,
+    REGIME_POLICY,
+    SHORT_TP1_BUFFER_SL_PCT,
+    SHORT_TP1_BE_PCT,
+    SHORT_TP1_BE_MFE_TRIGGER,
+    SHORT_TP3_PARTIAL_WEIGHT,
+    SHORT_TP3_MEGA_MFE_PCT,
+    SHORT_TP3_MEGA_TRAIL_DROP_PCT,
+    LONG_HARD_SL_PCT,
+    LONG_STAGE1A_MFE,
+    LONG_STAGE1A_SL_PCT,
+    LONG_STAGE1B_MFE,
+    LONG_STAGE1B_BE_PCT,
+    LONG_STAGE2_MFE,
+    LONG_STAGE2_LOCK_PCT,
+    LONG_TP3_PARTIAL_WEIGHT,
     to_float,
 )
 from api import (
@@ -87,9 +102,9 @@ def _fetch_post_candles_no_gap(symbol, interval, created_ms, last_checked_ts, no
     return fetch_klines(symbol, interval, limit=150)
 
 
-def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=None):
+def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=None, market_regime=None):
     """
-    [전량 홀딩·고정 손절 철학 + 15m/1H 가격 교차검증 + 시계열 SL/TP 선후 판정 + 스레드 안전 사후기록]
+    [3파동 4단계 방어선 + 레짐 연동 계단식 트레일링 + 장기 -23% 비상 하드스탑 + 48h 시간손절 배제]
     """
     if t_item.get("tp3_completed") or t_item.get("sl_alerted") or t_item.get("expired_closed") or t_item.get("closed_alerted"):
         return None
@@ -97,10 +112,12 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
     if entry_ref <= 0:
         return None
 
+    regime_dict = market_regime if isinstance(market_regime, dict) else {}
+    macro_regime = str(regime_dict.get("macro_regime") or t_item.get("macro_regime") or "BTC_NEUTRAL_MACRO").upper()
+    policy = regime_dict.get("policy") if isinstance(regime_dict.get("policy"), dict) else REGIME_POLICY.get(macro_regime, REGIME_POLICY["BTC_NEUTRAL_MACRO"])
+
     is_long = bool(t_item.get("is_long_term") or t_item.get("track_type") == "TRACK_D")
     sl_pct_use = int(round(to_float(t_item.get("sl_pct"), DEFAULT_LONGTERM_SL_PCT if is_long else DEFAULT_FIXED_SL_PCT)))
-    trail_drop_pct = 10 if is_long else 4
-    trail_mult = 1.0 - (trail_drop_pct / 100.0)
     horizon_tag = "[장기 포지션] " if is_long else ""
     base = symbol.replace("USDT", "")
 
@@ -132,6 +149,14 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
     now_ms = now_ts * 1000
     prev_max_h = to_float(t_item.get("max_high_price"), default=entry_ref)
     prev_peak_ms = int(to_float(t_item.get("peak_ts_ms"), default=created_ms))
+    hard_stop_long_p = round(entry_ref * (1.0 - float(LONG_HARD_SL_PCT) / 100.0), 6)
+    be_or_tp2_locked = bool(
+        t_item.get("tp2_alerted")
+        or t_item.get("tp3_alerted")
+        or t_item.get("tp1_be_armed")
+        or t_item.get("long_be_armed")
+        or t_item.get("long_lock15_armed")
+    )
 
     hist_min_low, hist_min_close = None, None
     hist_last_close, hist_last_ts_ms = 0.0, 0
@@ -152,6 +177,8 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 if 0.40 <= (h_1h / entry_ref) <= 15.0 and h_1h >= prev_max_h:
                     prev_max_h = h_1h
                     prev_peak_ms = int(to_float(post_1h.loc[p_idx_h, "timestamp"], default=created_ms))
+                hist_min_low = to_float(post_1h["low"].min(), default=0.0)
+                hist_min_close = to_float(post_1h["close"].min(), default=0.0)
                 hist_last_close = to_float(post_1h["close"].iloc[-1], default=0.0)
                 hist_last_ts_ms = int(to_float(post_1h["timestamp"].iloc[-1], default=0))
     else:
@@ -185,12 +212,18 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         if not closed_post_tf.empty:
             closed_post_tf["close_ts_ms"] = close_ts_series[mask_closed].values
 
-    # 장기(TRACK_D)는 1H 확정 봉 기준 판정이므로 진입 이후 최신 1H 봉이 유효하면 불필요한 1m API 폴링 생략
+    # 장기(TRACK_D)는 1H 확정 봉 기준 판정이므로 최신 1H 저가가 -21.5% 안전권이면 불필요한 1m API 폴링 생략
+    near_long_emergency = (
+        hist_min_low is not None
+        and hist_min_low > 0
+        and hist_min_low <= entry_ref * (1.0 - (float(LONG_HARD_SL_PCT) - 1.5) / 100.0)
+    )
     skip_1m_poll = bool(
         is_long
         and hist_last_close > 0
         and hist_last_ts_ms > 0
         and (now_ms - hist_last_ts_ms) <= 3900000
+        and (be_or_tp2_locked or not near_long_emergency)
     )
     if skip_1m_poll:
         df_1m = df_confirm.iloc[0:0].copy() if df_confirm is not None else None
@@ -279,7 +312,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             "hold_minutes": hold_min,
         }
 
-    def _build_sl_result(trig_price):
+    def _build_sl_result(trig_price, sl_basis_override=""):
         actual_sl_pct = round(((trig_price - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
         t_item["sl_alerted"] = True
         t_item["closed_alerted"] = True
@@ -303,7 +336,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
             "reasons": t_item.get("reasons", []),
         }
-        sl_basis_txt = "1H 종가 이탈" if is_long else "이탈 확인가"
+        sl_basis_txt = sl_basis_override or ("1H 종가 이탈" if is_long else "이탈 확인가")
         msgs.append(
             f"⚠️ {horizon_tag}[손절 기준가 이탈] ${base} ({symbol})\n"
             f"• {sl_basis_txt}: {fmt_price(trig_price)} USDT (손절선 {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
@@ -317,18 +350,52 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             "pm_sl_payload": sl_payload,
         }
 
-    # [시계열 선후 정밀 판정] TP2/TP3 미확정 상태에서 SL 최초 이탈 시점과 이탈가 산출
+    # [시계열 선후 정밀 판정] 각 방어 단계 진입 전에 SL(또는 장기 -23% 비상 스탑)이 선행했는지 산출
     sl_triggered = False
     sl_trig_price = 0.0
     sl_first_ts_ms = 0
-    if not (t_item.get("tp2_alerted") or t_item.get("tp3_alerted")):
+    sl_is_emergency = False
+    prior_stage_locked = bool(
+        be_or_tp2_locked
+        or t_item.get("tp1_hit")
+        or t_item.get("long_stage1a_armed")
+    )
+    if not prior_stage_locked:
         if is_long:
+            long_sl_cands = []
             if has_closed_bar:
                 sl_1h_bars = closed_post_tf[closed_post_tf["close"].astype(float) <= init_stop_p]
                 if not sl_1h_bars.empty:
+                    long_sl_cands.append((
+                        int(to_float(sl_1h_bars["close_ts_ms"].iloc[0], now_ms)),
+                        to_float(sl_1h_bars["close"].iloc[0], last_closed_c),
+                        False,
+                    ))
+            if post_1m is not None and not post_1m.empty:
+                em_1m = post_1m[post_1m["low"].astype(float) <= hard_stop_long_p]
+                if not em_1m.empty:
+                    em_c = to_float(em_1m["close"].iloc[0], hard_stop_long_p)
+                    trig_em = min(em_c, hard_stop_long_p) if em_c > 0 else hard_stop_long_p
+                    long_sl_cands.append((
+                        int(to_float(em_1m["timestamp"].iloc[0], now_ms)) + 60000,
+                        max(trig_em, entry_ref * 0.40),
+                        True,
+                    ))
+            if post_confirm is not None and not post_confirm.empty:
+                em_1h = post_confirm[post_confirm["low"].astype(float) <= hard_stop_long_p]
+                if not em_1h.empty:
+                    em_c_h = to_float(em_1h["close"].iloc[0], hard_stop_long_p)
+                    trig_em_h = min(em_c_h, hard_stop_long_p) if (0 < em_c_h <= hard_stop_long_p) else hard_stop_long_p
+                    long_sl_cands.append((
+                        int(to_float(em_1h["timestamp"].iloc[0], now_ms)) + 60000,
+                        max(trig_em_h, entry_ref * 0.40),
+                        True,
+                    ))
+            if long_sl_cands:
+                long_sl_cands.sort(key=lambda x: x[0])
+                sl_first_ts_ms, sl_trig_price, sl_is_emergency = long_sl_cands[0]
+                if sl_trig_price > 0:
                     sl_triggered = True
-                    sl_trig_price = to_float(sl_1h_bars["close"].iloc[0], last_closed_c)
-                    sl_first_ts_ms = int(to_float(sl_1h_bars["close_ts_ms"].iloc[0], now_ms))
         else:
             sl_candidates = []
             if has_closed_bar:
@@ -363,14 +430,121 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     sl_trig_price = last_close
                     sl_first_ts_ms = now_ms
 
-    # TP2 최초 종가 확정 시점 & TP3 최초 터치 시점 계산
+    # 장기 Stage 1-A가 이미 가동된 뒤(-5% 1H 종가 대기)라도 -23% 비상 하드스탑은 별도 감시
+    if is_long and not sl_triggered and not be_or_tp2_locked:
+        em_cands_active = []
+        if post_1m is not None and not post_1m.empty:
+            em_1m_a = post_1m[post_1m["low"].astype(float) <= hard_stop_long_p]
+            if not em_1m_a.empty:
+                em_ca = to_float(em_1m_a["close"].iloc[0], hard_stop_long_p)
+                em_cands_active.append((
+                    int(to_float(em_1m_a["timestamp"].iloc[0], now_ms)) + 60000,
+                    max(min(em_ca, hard_stop_long_p) if em_ca > 0 else hard_stop_long_p, entry_ref * 0.40),
+                ))
+        if post_confirm is not None and not post_confirm.empty:
+            em_1h_a = post_confirm[post_confirm["low"].astype(float) <= hard_stop_long_p]
+            if not em_1h_a.empty:
+                em_cha = to_float(em_1h_a["close"].iloc[0], hard_stop_long_p)
+                em_cands_active.append((
+                    int(to_float(em_1h_a["timestamp"].iloc[0], now_ms)) + 60000,
+                    max(min(em_cha, hard_stop_long_p) if (0 < em_cha <= hard_stop_long_p) else hard_stop_long_p, entry_ref * 0.40),
+                ))
+        if em_cands_active:
+            em_cands_active.sort(key=lambda x: x[0])
+            sl_first_ts_ms, sl_trig_price = em_cands_active[0]
+            sl_is_emergency = True
+            sl_triggered = True
+
+    # 단계별 방어선·TP 최초 트리거 시점 산출
+    short_1a_first_ts_ms = int(to_float(t_item.get("tp1_armed_ts_ms"), 0))
+    if (not is_long) and short_1a_first_ts_ms <= 0 and (max_high >= tp1_p or t_item.get("tp1_hit")):
+        s1a_cands = []
+        if post_confirm is not None and not post_confirm.empty:
+            b15 = post_confirm[post_confirm["high"].astype(float) >= tp1_p]
+            if not b15.empty:
+                s1a_cands.append(int(to_float(b15["timestamp"].iloc[0], now_ms)))
+        if post_1m is not None and not post_1m.empty:
+            b1m = post_1m[post_1m["high"].astype(float) >= tp1_p]
+            if not b1m.empty:
+                s1a_cands.append(int(to_float(b1m["timestamp"].iloc[0], now_ms)))
+        short_1a_first_ts_ms = min(s1a_cands) if s1a_cands else peak_ts_ms
+
+    short_be_confirm_ts = int(to_float(t_item.get("tp1_be_armed_ts_ms"), 0))
+    if (not is_long) and (not t_item.get("tp1_be_armed")):
+        s1b_cands = []
+        if has_closed_bar:
+            be_15m_bars = closed_post_tf[closed_post_tf["close"].astype(float) >= tp1_p]
+            if not be_15m_bars.empty:
+                s1b_cands.append(int(to_float(be_15m_bars["close_ts_ms"].iloc[0], now_ms)))
+        mfe_be_p = entry_ref * (1.0 + float(SHORT_TP1_BE_MFE_TRIGGER) / 100.0)
+        if max_high >= mfe_be_p or max_fav >= float(SHORT_TP1_BE_MFE_TRIGGER):
+            if post_confirm is not None and not post_confirm.empty:
+                b15_mfe = post_confirm[post_confirm["high"].astype(float) >= mfe_be_p]
+                if not b15_mfe.empty:
+                    s1b_cands.append(int(to_float(b15_mfe["timestamp"].iloc[0], now_ms)))
+            if post_1m is not None and not post_1m.empty:
+                b1m_mfe = post_1m[post_1m["high"].astype(float) >= mfe_be_p]
+                if not b1m_mfe.empty:
+                    s1b_cands.append(int(to_float(b1m_mfe["timestamp"].iloc[0], now_ms)))
+            if not s1b_cands:
+                s1b_cands.append(max(peak_ts_ms, now_ms))
+        if s1b_cands:
+            short_be_confirm_ts = min(s1b_cands)
+
+    long_1a_trigger_p = round(entry_ref * (1.0 + float(LONG_STAGE1A_MFE) / 100.0), 6)
+    long_1a_first_ts_ms = int(to_float(t_item.get("tp1_armed_ts_ms"), 0)) if is_long else 0
+    if is_long and long_1a_first_ts_ms <= 0 and (max_high >= long_1a_trigger_p or max_fav >= float(LONG_STAGE1A_MFE)):
+        l1a_cands = []
+        if post_confirm is not None and not post_confirm.empty:
+            l1a_b = post_confirm[post_confirm["high"].astype(float) >= long_1a_trigger_p]
+            if not l1a_b.empty:
+                l1a_cands.append(int(to_float(l1a_b["timestamp"].iloc[0], now_ms)))
+        long_1a_first_ts_ms = min(l1a_cands) if l1a_cands else peak_ts_ms
+
+    long_be_trigger_p = round(entry_ref * (1.0 + float(LONG_STAGE1B_MFE) / 100.0), 6)
+    long_be_first_ts_ms = int(to_float(t_item.get("long_be_armed_ts_ms") or t_item.get("tp1_be_armed_ts_ms"), 0))
+    if is_long and (not t_item.get("long_be_armed")):
+        lbe_cands = []
+        if has_closed_bar:
+            tp1_1h_bars = closed_post_tf[closed_post_tf["close"].astype(float) >= tp1_p]
+            if not tp1_1h_bars.empty:
+                lbe_cands.append(int(to_float(tp1_1h_bars["close_ts_ms"].iloc[0], now_ms)))
+        if max_high >= long_be_trigger_p or max_fav >= float(LONG_STAGE1B_MFE):
+            if post_confirm is not None and not post_confirm.empty:
+                lb_bars = post_confirm[post_confirm["high"].astype(float) >= long_be_trigger_p]
+                if not lb_bars.empty:
+                    lbe_cands.append(int(to_float(lb_bars["timestamp"].iloc[0], now_ms)))
+            if post_1m is not None and not post_1m.empty:
+                lb_1m = post_1m[post_1m["high"].astype(float) >= long_be_trigger_p]
+                if not lb_1m.empty:
+                    lbe_cands.append(int(to_float(lb_1m["timestamp"].iloc[0], now_ms)))
+            if not lbe_cands:
+                lbe_cands.append(peak_ts_ms)
+        if lbe_cands:
+            long_be_first_ts_ms = min(lbe_cands)
+
     tp2_confirmed = bool(t_item.get("tp2_hit") or t_item.get("tp2_alerted"))
     tp2_confirm_close_ts = int(to_float(t_item.get("tp2_armed_ts_ms"), 0))
-    if (not tp2_confirmed) and has_closed_bar:
-        tp2_bars = closed_post_tf[closed_post_tf["close"].astype(float) >= tp2_p]
-        if not tp2_bars.empty:
+    if not tp2_confirmed:
+        tp2_cands = []
+        if has_closed_bar:
+            tp2_bars = closed_post_tf[closed_post_tf["close"].astype(float) >= tp2_p]
+            if not tp2_bars.empty:
+                tp2_cands.append(int(to_float(tp2_bars["close_ts_ms"].iloc[0], now_ms)))
+        if (not is_long) and max_high >= tp2_p * 1.015:
+            if post_confirm is not None and not post_confirm.empty:
+                tp2_ex = post_confirm[post_confirm["high"].astype(float) >= tp2_p * 1.015]
+                if not tp2_ex.empty:
+                    tp2_cands.append(int(to_float(tp2_ex["timestamp"].iloc[0], now_ms)))
+            if post_1m is not None and not post_1m.empty:
+                tp2_1m = post_1m[post_1m["high"].astype(float) >= tp2_p * 1.015]
+                if not tp2_1m.empty:
+                    tp2_cands.append(int(to_float(tp2_1m["timestamp"].iloc[0], now_ms)))
+            if not tp2_cands:
+                tp2_cands.append(max(peak_ts_ms, now_ms))
+        if tp2_cands:
             tp2_confirmed = True
-            tp2_confirm_close_ts = int(to_float(tp2_bars["close_ts_ms"].iloc[0], now_ms))
+            tp2_confirm_close_ts = min(tp2_cands)
 
     tp3_first_ts_ms = 0
     if max_high >= tp3_p and not t_item.get("tp3_hit"):
@@ -386,19 +560,55 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         if tp3_ts_cands:
             tp3_first_ts_ms = min(tp3_ts_cands)
 
-    # TP2/TP3 미확정 상태에서 SL이 TP2·TP3보다 시간상 먼저 발생했다면 손절 최우선 확정
-    if sl_triggered and sl_trig_price > 0 and not (t_item.get("tp2_alerted") or t_item.get("tp3_alerted")):
+    # 상위 방어단계 확정 전에 SL(또는 -23% 비상 스탑)이 시간상 먼저 발생했다면 손절 최우선 확정
+    if sl_triggered and sl_trig_price > 0 and not be_or_tp2_locked:
         sl_before_tp2 = (tp2_confirm_close_ts <= 0) or (sl_first_ts_ms < tp2_confirm_close_ts)
         sl_before_tp3 = (tp3_first_ts_ms <= 0) or (sl_first_ts_ms < tp3_first_ts_ms)
-        if sl_before_tp2 and sl_before_tp3:
-            return _build_sl_result(sl_trig_price)
+        sl_before_short_1a = is_long or sl_is_emergency or (short_1a_first_ts_ms <= 0) or (sl_first_ts_ms < short_1a_first_ts_ms)
+        sl_before_short_be = is_long or (short_be_confirm_ts <= 0) or (sl_first_ts_ms < short_be_confirm_ts)
+        sl_before_long_1a = (not is_long) or sl_is_emergency or (long_1a_first_ts_ms <= 0) or (sl_first_ts_ms < long_1a_first_ts_ms)
+        sl_before_long_be = (not is_long) or (long_be_first_ts_ms <= 0) or (sl_first_ts_ms < long_be_first_ts_ms)
+        if sl_before_tp2 and sl_before_tp3 and sl_before_short_1a and sl_before_short_be and sl_before_long_1a and sl_before_long_be:
+            em_lbl = "비상 하드스탑(-23%) 즉시 손절" if sl_is_emergency else ""
+            return _build_sl_result(sl_trig_price, sl_basis_override=em_lbl)
 
     pm_win_payload = None
 
-    # [3차 달성]: 50% 익절 확정 + 잔여 50% 트레일링 최종 익절 완료 시에만 영상 제작
+    # [3단계 · TP3 돌파]: 35% 부분 익절 확정 + 잔여 65% 레짐 연동 계단식 트레일링 (단기 15m / 장기 4H 종가)
     if max_high >= tp3_p or t_item.get("tp3_hit"):
         for fg in ("tp1_hit", "tp2_hit", "tp3_hit", "tp1_alerted", "tp2_alerted"):
             t_item[fg] = True
+
+        if is_long:
+            trail_drop_pct = float(policy.get("long_tp3_trail_drop", 12.0))
+            tp3_w = float(LONG_TP3_PARTIAL_WEIGHT)
+            tp3_tf_lbl = "4H"
+            df_4h_trail = _filter_valid_price_df(
+                _fetch_post_candles_no_gap(
+                    symbol, "240", created_ms, last_checked_ts, now_ms,
+                    fast_limit_sec=10 * 86400, max_bars=400,
+                ),
+                entry_ref,
+            )
+            closed_tp3_tf = None
+            if df_4h_trail is not None and not df_4h_trail.empty and "timestamp" in df_4h_trail.columns:
+                c4h_ts = df_4h_trail["timestamp"].astype("int64") + (4 * 3600000)
+                mask_4h = (c4h_ts >= (created_ms + 60000)) & (c4h_ts <= now_ms)
+                closed_tp3_tf = df_4h_trail[mask_4h].copy()
+                if not closed_tp3_tf.empty:
+                    closed_tp3_tf["close_ts_ms"] = c4h_ts[mask_4h].values
+        else:
+            trail_drop_pct = float(policy.get("short_tp3_trail_drop", 5.5))
+            if max_fav >= float(SHORT_TP3_MEGA_MFE_PCT):
+                trail_drop_pct = max(trail_drop_pct, float(SHORT_TP3_MEGA_TRAIL_DROP_PCT))
+            tp3_w = float(SHORT_TP3_PARTIAL_WEIGHT)
+            tp3_tf_lbl = confirm_tf_lbl
+            closed_tp3_tf = closed_post_tf
+
+        rem_w = round(1.0 - tp3_w, 4)
+        tp3_w_pct = int(round(tp3_w * 100))
+        rem_w_pct = int(round(rem_w * 100))
+        trail_mult = 1.0 - (trail_drop_pct / 100.0)
         trail3_p = max(tp2_p, max_high * trail_mult)
         stop_p = max(stop_p, trail3_p)
         t_item["stop_price"] = stop_p
@@ -409,39 +619,40 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             t_item["tp3_armed_ts_ms"] = max(peak_ts_ms, now_ms)
             just_armed_tp3 = True
             pm_win_payload = _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
-            w3 = round(g3 * 0.50, 2)
+            w3 = round(g3 * tp3_w, 2)
             tr_pct = round((stop_p - entry_ref) / entry_ref * 100.0, 1)
             msgs.append(
                 f"🚀 {horizon_tag}[3차 저항선(TP3) 도달!] ${base} ({symbol})\n"
                 f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                f"• 📊 [3차 익절(비중 50%)]: +{g3:.1f}% 확정 (기여 +{w3:.2f}%)\n"
-                f"• 🎯 남은 50% 물량은 바닥 방어선 TP2({fmt_price(tp2_p)}, +{g2:.1f}%) + 고점 대비 -{trail_drop_pct}% 자동 트레일링({fmt_price(stop_p)}, +{tr_pct:.1f}% · {confirm_tf_lbl} 종가 이탈 시 마감)으로 추적합니다!"
+                f"• 📊 [3차 익절(비중 {tp3_w_pct}%)]: +{g3:.1f}% 확정 (기여 +{w3:.2f}%)\n"
+                f"• 🎯 남은 {rem_w_pct}% 물량은 바닥 방어선 TP2({fmt_price(tp2_p)}, +{g2:.1f}%) + 고점 대비 -{trail_drop_pct:.1f}% 자동 트레일링({fmt_price(stop_p)}, +{tr_pct:.1f}% · {tp3_tf_lbl} 종가 이탈 시 마감)으로 추적합니다!"
             )
 
         video_payload = None
         tp3_armed_ms = int(to_float(t_item.get("tp3_armed_ts_ms"), default=peak_ts_ms))
-        if (not just_armed_tp3) and has_closed_bar and not t_item.get("closed_alerted"):
-            tp3_after = closed_post_tf[closed_post_tf["close_ts_ms"] > max(peak_ts_ms, tp3_armed_ms)]
+        has_closed_tp3_bar = closed_tp3_tf is not None and not closed_tp3_tf.empty
+        if (not just_armed_tp3) and has_closed_tp3_bar and not t_item.get("closed_alerted"):
+            tp3_after = closed_tp3_tf[closed_tp3_tf["close_ts_ms"] > max(peak_ts_ms, tp3_armed_ms)]
             tp3_breach = tp3_after[
                 (tp3_after["close"].astype(float) > 0)
                 & (tp3_after["close"].astype(float) <= stop_p)
             ]
             if not tp3_breach.empty:
-                breach_c = to_float(tp3_breach["close"].iloc[0], last_closed_c)
+                breach_c = to_float(tp3_breach["close"].iloc[0], to_float(closed_tp3_tf["close"].iloc[-1], last_closed_c))
                 t_item["tp3_completed"] = True
                 t_item["trailing_closed"] = True
                 t_item["closed_alerted"] = True
                 t_item["tp3_at"] = now_ts
                 t_item["exit_price"] = breach_c
                 exit_g = round((breach_c - entry_ref) / entry_ref * 100.0, 2)
-                w3 = round(g3 * 0.50, 2)
-                w_rem = round(exit_g * 0.50, 2)
+                w3 = round(g3 * tp3_w, 2)
+                w_rem = round(exit_g * rem_w, 2)
                 total_cum = round((w3 + w_rem) - FEE_SLIPPAGE_PCT, 2)
                 t_item["realized_weighted_pct"] = total_cum
                 msgs.append(
-                    f"🎯 {horizon_tag}[3차 저항선 도달 후 잔여 50% 트레일링 스탑({confirm_tf_lbl} 종가) 최종 익절 완료] ${base} ({symbol})\n"
-                    f"• 포착금액 {fmt_price(entry_ref)} → 최고가 {fmt_price(max_high)} (+{max_fav:.1f}%) → {confirm_tf_lbl} 종가 마감 {fmt_price(breach_c)} (트레일링선 {fmt_price(stop_p)})\n"
-                    f"• 📊 [최종 익절 내역]: 3차(50%) +{g3:.1f}%(+{w3:.2f}%) + 잔여(50%) {exit_g:+.1f}%({w_rem:+.2f}%)\n"
+                    f"🎯 {horizon_tag}[3차 저항선 도달 후 잔여 {rem_w_pct}% 트레일링 스탑({tp3_tf_lbl} 종가) 최종 익절 완료] ${base} ({symbol})\n"
+                    f"• 포착금액 {fmt_price(entry_ref)} → 최고가 {fmt_price(max_high)} (+{max_fav:.1f}%) → {tp3_tf_lbl} 종가 마감 {fmt_price(breach_c)} (트레일링선 {fmt_price(stop_p)})\n"
+                    f"• 📊 [최종 익절 내역]: 3차({tp3_w_pct}%) +{g3:.1f}%(+{w3:.2f}%) + 잔여({rem_w_pct}%) {exit_g:+.1f}%({w_rem:+.2f}%)\n"
                     f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산 · 비용반영)"
                 )
                 if total_cum > 0:
@@ -451,69 +662,252 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             "pm_win_payload": pm_win_payload, "pm_sl_payload": None,
         }
 
-    # [2차 달성]: TP1 방어선 100% 전량 수익 익절 완료 시에만 영상 제작
-    if tp2_confirmed:
-        for fg in ("tp1_hit", "tp2_hit", "tp1_alerted"):
-            t_item[fg] = True
-        stop_p = max(stop_p, tp1_p)
-        t_item["stop_price"] = stop_p
+    # [2단계 · TP2 안착 / 장기 +40% 잠금]: 단기는 TP1 방어선 / 장기는 max(+18%, TP1) 방어선
+    if tp2_confirmed or (is_long and (max_fav >= float(LONG_STAGE2_MFE) or t_item.get("long_lock15_armed"))):
+        if is_long and (max_fav >= float(LONG_STAGE2_MFE) or tp2_confirmed or t_item.get("long_lock15_armed")):
+            t_item["long_lock15_armed"] = True
+            t_item["long_be_armed"] = True
+            t_item["tp1_be_armed"] = True
+            long_stage2_p = round(entry_ref * (1.0 + float(LONG_STAGE2_LOCK_PCT) / 100.0), 6)
+            floor_p = max(long_stage2_p, tp1_p) if tp2_confirmed else long_stage2_p
+            stop_p = max(stop_p, floor_p)
+            t_item["stop_price"] = stop_p
+            if not t_item.get("long_lock15_armed_ts_ms"):
+                t_item["long_lock15_armed_ts_ms"] = max(tp2_confirm_close_ts, peak_ts_ms, now_ms)
 
-        just_armed_tp2 = False
-        if not t_item.get("tp2_alerted"):
-            t_item["tp2_alerted"] = True
-            t_item["tp2_armed_ts_ms"] = tp2_confirm_close_ts if tp2_confirm_close_ts > 0 else now_ms
-            just_armed_tp2 = True
-            pm_win_payload = _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
-            msgs.append(
-                f"✅ {horizon_tag}[2차 저항선(TP2) 도달!]\n"
-                f"${base} ({symbol})\n"
-                f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                f"• 🛡️ [방어선 상향]: {confirm_tf_lbl} 종가 돌파 확인 완료! 100% 전량 홀딩하며 방어선을 TP1({fmt_price(tp1_p)}, +{g1:.1f}%)로 상향합니다. (이탈 판정: 이후 {confirm_tf_lbl} 종가 기준)"
-            )
+        if tp2_confirmed:
+            for fg in ("tp1_hit", "tp2_hit", "tp1_alerted"):
+                t_item[fg] = True
+            if not is_long:
+                stop_p = max(stop_p, tp1_p)
+                t_item["stop_price"] = stop_p
+            else:
+                t_item["tp1_be_armed"] = True
+                t_item["long_be_armed"] = True
 
-        video_payload = None
-        tp2_armed_ms = int(to_float(t_item.get("tp2_armed_ts_ms"), default=peak_ts_ms))
-        if (not just_armed_tp2) and has_closed_bar and not t_item.get("closed_alerted"):
-            tp2_after = closed_post_tf[closed_post_tf["close_ts_ms"] > tp2_armed_ms]
-            tp2_breach = tp2_after[
-                (tp2_after["close"].astype(float) > 0)
-                & (tp2_after["close"].astype(float) <= stop_p)
-            ]
-            if not tp2_breach.empty:
-                breach_c = to_float(tp2_breach["close"].iloc[0], last_closed_c)
-                t_item["tp3_completed"] = True
-                t_item["trailing_closed"] = True
-                t_item["closed_alerted"] = True
-                t_item["tp3_at"] = now_ts
-                t_item["exit_price"] = breach_c
-                exit_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
-                t_item["realized_weighted_pct"] = exit_g
+            just_armed_tp2 = False
+            if not t_item.get("tp2_alerted"):
+                t_item["tp2_alerted"] = True
+                t_item["tp2_armed_ts_ms"] = tp2_confirm_close_ts if tp2_confirm_close_ts > 0 else now_ms
+                just_armed_tp2 = True
+                pm_win_payload = _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
+                def_pct = round((stop_p - entry_ref) / entry_ref * 100.0, 1)
                 msgs.append(
-                    f"🔒 {horizon_tag}[100% 최종 익절 완료] ${base} ({symbol})\n"
-                    f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선 TP1({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 익절 마감합니다.\n"
-                    f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% 달성 (100% 전량 익절 · 비용반영)"
+                    f"✅ {horizon_tag}[2차 저항선(TP2) 도달!]\n"
+                    f"${base} ({symbol})\n"
+                    f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                    f"• 🛡️ [방어선 상향]: {confirm_tf_lbl} 종가 돌파 확인 완료! 100% 전량 홀딩하며 방어선을 {fmt_price(stop_p)}(+{def_pct:.1f}%)로 상향합니다. (이탈 판정: 이후 {confirm_tf_lbl} 종가 기준)"
                 )
-                if exit_g > 0:
-                    video_payload = _make_video_payload("TP1_DEFENSE", breach_c, exit_g)
-        return {
-            "messages": msgs, "sl_record": None, "video_payload": video_payload,
-            "pm_win_payload": pm_win_payload, "pm_sl_payload": None,
-        }
 
-    # [1차 달성]: 익절·방어선 이동 없이 100% 홀딩 유지 (영상 제작 안 함)
-    if max_high >= tp1_p or t_item.get("tp1_hit"):
-        t_item["tp1_hit"] = True
-        if not t_item.get("tp1_alerted"):
-            t_item["tp1_alerted"] = True
-            msgs.append(
-                f"✅ {horizon_tag}[1차 저항선(TP1) 도달!] ${base} ({symbol})\n"
-                f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                f"• 📈 100% 전량 홀딩하며 2차 목표가({fmt_price(tp2_p)}) 돌파를 기대합니다."
+            video_payload = None
+            tp2_armed_ms = int(to_float(t_item.get("tp2_armed_ts_ms"), default=peak_ts_ms))
+            if (not just_armed_tp2) and has_closed_bar and not t_item.get("closed_alerted"):
+                tp2_after = closed_post_tf[closed_post_tf["close_ts_ms"] > tp2_armed_ms]
+                tp2_breach = tp2_after[
+                    (tp2_after["close"].astype(float) > 0)
+                    & (tp2_after["close"].astype(float) <= stop_p)
+                ]
+                if not tp2_breach.empty:
+                    breach_c = to_float(tp2_breach["close"].iloc[0], last_closed_c)
+                    t_item["tp3_completed"] = True
+                    t_item["trailing_closed"] = True
+                    t_item["closed_alerted"] = True
+                    t_item["tp3_at"] = now_ts
+                    t_item["exit_price"] = breach_c
+                    exit_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+                    t_item["realized_weighted_pct"] = exit_g
+                    msgs.append(
+                        f"🔒 {horizon_tag}[100% 최종 익절 완료] ${base} ({symbol})\n"
+                        f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 익절 마감합니다.\n"
+                        f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% 달성 (100% 전량 익절 · 비용반영)"
+                    )
+                    if exit_g > 0:
+                        video_payload = _make_video_payload("TP1_DEFENSE", breach_c, exit_g)
+            return {
+                "messages": msgs, "sl_record": None, "video_payload": video_payload,
+                "pm_win_payload": pm_win_payload, "pm_sl_payload": None,
+            }
+        else:
+            # 장기 +40% 도달(+18% 수익 잠금, TP2 미달성)
+            arm_ts_l2 = int(to_float(t_item.get("long_lock15_armed_ts_ms"), now_ms))
+            if has_closed_bar and arm_ts_l2 > 0 and not t_item.get("closed_alerted"):
+                l2_after = closed_post_tf[closed_post_tf["close_ts_ms"] > arm_ts_l2]
+                l2_breach = l2_after[(l2_after["close"].astype(float) > 0) & (l2_after["close"].astype(float) <= stop_p)]
+                if not l2_breach.empty:
+                    breach_c = to_float(l2_breach["close"].iloc[0], last_closed_c)
+                    t_item["be_closed"] = True
+                    t_item["be_protected"] = True
+                    t_item["tp3_completed"] = True
+                    t_item["trailing_closed"] = True
+                    t_item["closed_alerted"] = True
+                    t_item["be_at"] = now_ts
+                    t_item["tp3_at"] = now_ts
+                    t_item["exit_price"] = breach_c
+                    exit_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+                    t_item["realized_weighted_pct"] = exit_g
+                    msgs.append(
+                        f"🛡️ {horizon_tag}[수익 잠금(+{LONG_STAGE2_LOCK_PCT:.0f}% 방어) 마감] ${base} ({symbol})\n"
+                        f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(stop_p)})을 1H 종가({fmt_price(breach_c)})로 이탈하여 수익 잠금 마감합니다.\n"
+                        f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% (비용반영)"
+                    )
+            return {
+                "messages": msgs, "sl_record": None, "video_payload": None,
+                "pm_win_payload": None, "pm_sl_payload": None,
+            }
+
+    # [1-A · 1-B단계 방어선]: 단기(-2% 완충 / +0.5% 본절) · 장기(-5% 완충 / +1.5% 본절)
+    if is_long:
+        long_be_on = bool(t_item.get("long_be_armed") or t_item.get("tp1_be_armed") or long_be_first_ts_ms > 0)
+        long_1a_on = bool(t_item.get("long_stage1a_armed") or max_fav >= float(LONG_STAGE1A_MFE) or long_be_on)
+        if long_1a_on:
+            if max_high >= tp1_p or max_fav >= float(LONG_STAGE1B_MFE) or long_be_on:
+                if max_high >= tp1_p or t_item.get("tp1_hit"):
+                    t_item["tp1_hit"] = True
+                    if not t_item.get("tp1_alerted"):
+                        t_item["tp1_alerted"] = True
+                        msgs.append(
+                            f"✅ {horizon_tag}[1차 저항선(TP1) 도달!] ${base} ({symbol})\n"
+                            f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                            f"• 🛡️ 방어선 본절(+{LONG_STAGE1B_BE_PCT:.1f}%) 상향 · 2차 목표가({fmt_price(tp2_p)}) 돌파를 추적합니다."
+                        )
+
+            l1a_stop_p = round(entry_ref * (1.0 + float(LONG_STAGE1A_SL_PCT) / 100.0), 6)
+            if not t_item.get("long_stage1a_armed"):
+                t_item["long_stage1a_armed"] = True
+                if not t_item.get("tp1_armed_ts_ms"):
+                    t_item["tp1_armed_ts_ms"] = max(long_1a_first_ts_ms, now_ms)
+            stop_p = max(stop_p, l1a_stop_p)
+            t_item["stop_price"] = stop_p
+
+            if long_be_on:
+                l1b_stop_p = round(entry_ref * (1.0 + float(LONG_STAGE1B_BE_PCT) / 100.0), 6)
+                if not t_item.get("long_be_armed"):
+                    t_item["long_be_armed"] = True
+                    t_item["tp1_be_armed"] = True
+                    t_item["long_be_armed_ts_ms"] = max(long_be_first_ts_ms, now_ms)
+                    t_item["tp1_be_armed_ts_ms"] = t_item["long_be_armed_ts_ms"]
+                stop_p = max(stop_p, l1b_stop_p)
+                t_item["stop_price"] = stop_p
+
+            arm_ts_long = (
+                int(to_float(t_item.get("long_be_armed_ts_ms") or t_item.get("tp1_be_armed_ts_ms"), 0))
+                if t_item.get("long_be_armed")
+                else int(to_float(t_item.get("tp1_armed_ts_ms"), 0))
             )
+            if has_closed_bar and arm_ts_long > 0 and not t_item.get("closed_alerted"):
+                long_def_after = closed_post_tf[closed_post_tf["close_ts_ms"] > arm_ts_long]
+                long_def_breach = long_def_after[
+                    (long_def_after["close"].astype(float) > 0)
+                    & (long_def_after["close"].astype(float) <= stop_p)
+                ]
+                if not long_def_breach.empty:
+                    breach_c = to_float(long_def_breach["close"].iloc[0], last_closed_c)
+                    if t_item.get("long_be_armed"):
+                        t_item["be_closed"] = True
+                        t_item["be_protected"] = True
+                        t_item["closed_alerted"] = True
+                        t_item["be_at"] = now_ts
+                        t_item["tp3_at"] = now_ts
+                        t_item["exit_price"] = breach_c
+                        exit_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+                        t_item["realized_weighted_pct"] = exit_g
+                        msgs.append(
+                            f"🛡️ {horizon_tag}[본절 보호(+{LONG_STAGE1B_BE_PCT:.1f}% 방어) 마감] ${base} ({symbol})\n"
+                            f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(stop_p)})을 1H 종가({fmt_price(breach_c)})로 이탈하여 무손실 보호 마감합니다.\n"
+                            f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% (본절 보호 · 손절 미집계)"
+                        )
+                        return {
+                            "messages": msgs, "sl_record": None, "video_payload": None,
+                            "pm_win_payload": None, "pm_sl_payload": None,
+                        }
+                    else:
+                        return _build_sl_result(breach_c, sl_basis_override="1H 종가 1차 완충방어(-5.0%) 이탈")
+    else:
+        if max_high >= tp1_p or t_item.get("tp1_hit") or t_item.get("tp1_be_armed") or short_be_confirm_ts > 0:
+            t_item["tp1_hit"] = True
+            if not t_item.get("tp1_armed_ts_ms"):
+                t_item["tp1_armed_ts_ms"] = max(short_1a_first_ts_ms, created_ms + 60000)
 
-    # [2차 확정 전]: 고정 손절선 이탈 감시
-    if sl_triggered and sl_trig_price > 0:
-        return _build_sl_result(sl_trig_price)
+            buf_stop_p = round(entry_ref * (1.0 + float(SHORT_TP1_BUFFER_SL_PCT) / 100.0), 6)
+            stop_p = max(stop_p, buf_stop_p)
+            t_item["stop_price"] = stop_p
+
+            if (not t_item.get("tp1_be_armed")) and short_be_confirm_ts > 0:
+                t_item["tp1_be_armed"] = True
+                t_item["tp1_be_armed_ts_ms"] = short_be_confirm_ts
+            if t_item.get("tp1_be_armed"):
+                be_stop_p = round(entry_ref * (1.0 + float(SHORT_TP1_BE_PCT) / 100.0), 6)
+                stop_p = max(stop_p, be_stop_p)
+                t_item["stop_price"] = stop_p
+
+            if not t_item.get("tp1_alerted"):
+                t_item["tp1_alerted"] = True
+                be_note = (
+                    f" · 본절(+{SHORT_TP1_BE_PCT:.1f}%) 보호 활성화"
+                    if t_item.get("tp1_be_armed")
+                    else f" · 15m 종가 완충({SHORT_TP1_BUFFER_SL_PCT:+.1f}%) 방어 가동"
+                )
+                msgs.append(
+                    f"✅ {horizon_tag}[1차 저항선(TP1) 도달!] ${base} ({symbol})\n"
+                    f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                    f"• 📈 100% 전량 홀딩하며 2차 목표가({fmt_price(tp2_p)}) 돌파를 기대합니다.{be_note}"
+                )
+
+            if has_closed_bar and not t_item.get("closed_alerted"):
+                if t_item.get("tp1_be_armed"):
+                    be_armed_ms = int(to_float(t_item.get("tp1_be_armed_ts_ms"), 0))
+                    if be_armed_ms > 0:
+                        be_after = closed_post_tf[closed_post_tf["close_ts_ms"] > be_armed_ms]
+                        be_breach = be_after[
+                            (be_after["close"].astype(float) > 0)
+                            & (be_after["close"].astype(float) <= stop_p)
+                        ]
+                        if not be_breach.empty:
+                            breach_c = to_float(be_breach["close"].iloc[0], last_closed_c)
+                            t_item["be_closed"] = True
+                            t_item["be_protected"] = True
+                            t_item["closed_alerted"] = True
+                            t_item["be_at"] = now_ts
+                            t_item["tp3_at"] = now_ts
+                            t_item["exit_price"] = breach_c
+                            exit_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+                            t_item["realized_weighted_pct"] = exit_g
+                            msgs.append(
+                                f"🛡️ {horizon_tag}[TP1 본절 보호(BE +{SHORT_TP1_BE_PCT:.1f}%) 마감] ${base} ({symbol})\n"
+                                f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 본절 방어선({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 무손실 마감합니다.\n"
+                                f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% (본절 보호 · 손절 미집계)"
+                            )
+                            return {
+                                "messages": msgs, "sl_record": None, "video_payload": None,
+                                "pm_win_payload": None, "pm_sl_payload": None,
+                            }
+                elif t_item.get("tp1_hit"):
+                    buf_armed_ms = int(to_float(t_item.get("tp1_armed_ts_ms"), 0))
+                    if buf_armed_ms > 0:
+                        buf_after = closed_post_tf[closed_post_tf["close_ts_ms"] > buf_armed_ms]
+                        buf_breach = buf_after[
+                            (buf_after["close"].astype(float) > 0)
+                            & (buf_after["close"].astype(float) <= stop_p)
+                        ]
+                        if not buf_breach.empty:
+                            breach_c = to_float(buf_breach["close"].iloc[0], last_closed_c)
+                            return _build_sl_result(
+                                breach_c,
+                                sl_basis_override=f"TP1 터치 후 15m 종가 완충({SHORT_TP1_BUFFER_SL_PCT:+.1f}%) 이탈",
+                            )
+
+    # [0단계]: 상위 방어단계 미진입 시 초기 고정 손절선 이탈 감시
+    if sl_triggered and sl_trig_price > 0 and not (
+        t_item.get("tp1_hit")
+        or t_item.get("tp1_be_armed")
+        or t_item.get("long_stage1a_armed")
+        or t_item.get("long_be_armed")
+        or t_item.get("long_lock15_armed")
+    ):
+        em_lbl = "비상 하드스탑(-23%) 즉시 손절" if sl_is_emergency else ""
+        return _build_sl_result(sl_trig_price, sl_basis_override=em_lbl)
+    if sl_triggered and sl_trig_price > 0 and sl_is_emergency and not (t_item.get("long_be_armed") or t_item.get("long_lock15_armed")):
+        return _build_sl_result(sl_trig_price, sl_basis_override="비상 하드스탑(-23%) 즉시 손절")
 
     return {
         "messages": msgs, "sl_record": None, "video_payload": None,

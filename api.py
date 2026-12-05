@@ -104,6 +104,8 @@ _DYNAMIC_TRADFI_CACHE = {"ts": 0, "symbols": set(), "bases": set()}
 _MARKET_CAP_MEM_CACHE = {"ts": 0, "caps": {}}
 _ON_DEMAND_MC_CACHE = {}
 _LS_RATIO_MEM_CACHE = {}
+_BTC_REF_KLINE_CACHE = {"ts": 0.0, "data": None}
+BTC_REF_CACHE_TTL_SEC = 300.0
 _BYBIT_DIRECT_BLOCKED = False
 _BINANCE_FAPI_DIRECT_BLOCKED = False
 _BINANCE_FAPI_BLOCK_HITS = 0
@@ -900,6 +902,15 @@ def get_scanner_candidates():
                 change_24h = ((price - prev_24h) / prev_24h) * 100.0
 
             funding_pct = normalize_funding_pct(to_float(it.get("fundingRate")) * 100.0)
+            index_price = to_float(it.get("indexPrice"), price)
+            if index_price <= 0:
+                index_price = price
+            basis_pct = round(((price - index_price) / index_price) * 100.0, 3) if (index_price > 0 and price > 0) else 0.0
+            bid1 = to_float(it.get("bid1Price"), 0.0)
+            ask1 = to_float(it.get("ask1Price"), 0.0)
+            spread_pct = round(((ask1 - bid1) / bid1) * 100.0, 4) if (bid1 > 0 and ask1 >= bid1) else 0.0
+            next_funding_ts_ms = int(to_float(it.get("nextFundingTime"), 0))
+            funding_interval_h = int(to_float(it.get("fundingIntervalHour"), 8)) or 8
             if price <= 0 or turnover_m < 2.0 or oi_m <= 0.1:
                 continue
 
@@ -907,6 +918,11 @@ def get_scanner_candidates():
                 "symbol": sym, "base_coin": base, "price": price,
                 "turnover_m": turnover_m, "oi_m": oi_m,
                 "change_24h": round(change_24h, 2), "funding_pct": funding_pct,
+                "index_price": index_price,
+                "basis_pct": basis_pct,
+                "spread_pct": spread_pct,
+                "next_funding_ts_ms": next_funding_ts_ms,
+                "funding_interval_h": funding_interval_h,
             })
         return out
 
@@ -982,6 +998,11 @@ def get_scanner_candidates():
                         "symbol": sym, "base_coin": base, "price": price,
                         "turnover_m": turnover_m, "oi_m": oi_m,
                         "change_24h": round(change_24h, 2), "funding_pct": funding_pct,
+                        "index_price": price,
+                        "basis_pct": 0.0,
+                        "spread_pct": 0.0,
+                        "next_funding_ts_ms": 0,
+                        "funding_interval_h": 8,
                     })
             else:
                 print(f"[후보군 CoinGecko HTTP {cg_resp.status_code}] 4순위 Bitget 직통 폴백 전환")
@@ -1019,10 +1040,20 @@ def get_scanner_candidates():
                             continue
 
                         pure_crypto_bases.add(base)
+                        index_price = to_float(it.get("indexPrice"), price) or price
+                        basis_pct = round(((price - index_price) / index_price) * 100.0, 3) if (index_price > 0 and price > 0) else 0.0
+                        bid1 = to_float(it.get("bidPr"), 0.0)
+                        ask1 = to_float(it.get("askPr"), 0.0)
+                        spread_pct = round(((ask1 - bid1) / bid1) * 100.0, 4) if (bid1 > 0 and ask1 >= bid1) else 0.0
                         candidates.append({
                             "symbol": sym, "base_coin": base, "price": price,
                             "turnover_m": turnover_m, "oi_m": oi_m,
                             "change_24h": round(change_24h, 2), "funding_pct": funding_pct,
+                            "index_price": index_price,
+                            "basis_pct": basis_pct,
+                            "spread_pct": spread_pct,
+                            "next_funding_ts_ms": 0,
+                            "funding_interval_h": 8,
                         })
                     if candidates:
                         print(f"[후보군 4순위 Bitget 직통 폴백 성공] {len(candidates)}종목 확보 (Bybit 상장 검증 완료)")
@@ -1192,4 +1223,48 @@ def fetch_verified_1m_klines(symbol, entry_ref=0.0, limit=25):
         if last_close <= 0 or not (0.40 <= (last_close / entry_ref) <= 15.0):
             return pd.DataFrame()
     return df
+
+
+def fetch_btc_reference_klines(use_cache=True):
+    """
+    [5분 메모리 캐시 공유] BTCUSDT 15m(120) · 1H(80) · 4H(60) · 1D(35) 참조 캔들을
+    스캔 회차당 1회만 조회해 레짐 판정과 Track F ALT/BTC 상대강도 합성에 공동 활용한다.
+    """
+    now = time.time()
+    with _CACHE_LOCK:
+        cached = _BTC_REF_KLINE_CACHE.get("data")
+        if use_cache and isinstance(cached, dict) and (now - _BTC_REF_KLINE_CACHE["ts"]) < BTC_REF_CACHE_TTL_SEC:
+            return {
+                k: (v.copy() if isinstance(v, pd.DataFrame) else pd.DataFrame())
+                for k, v in cached.items()
+            }
+
+    specs = (("15m", "15", 120), ("1h", "60", 80), ("4h", "240", 60), ("1d", "D", 35))
+    fetched = {}
+
+    def _fetch_one(iv, lim):
+        df = fetch_klines("BTCUSDT", interval=iv, limit=lim)
+        if df is None or df.empty or len(df) < 2:
+            time.sleep(0.3)
+            df = fetch_klines("BTCUSDT", interval=iv, limit=lim)
+        return df if isinstance(df, pd.DataFrame) else pd.DataFrame()
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        fut_map = {ex.submit(_fetch_one, iv, lim): key for key, iv, lim in specs}
+        for fut in fut_map:
+            key = fut_map[fut]
+            try:
+                fetched[key] = fut.result()
+            except Exception:
+                fetched[key] = pd.DataFrame()
+
+    all_ok = all(isinstance(fetched.get(k), pd.DataFrame) and not fetched[k].empty for k, _, _ in specs)
+    if all_ok:
+        with _CACHE_LOCK:
+            _BTC_REF_KLINE_CACHE.update({
+                "ts": time.time(),
+                "data": {k: v.copy() for k, v in fetched.items()},
+            })
+
+    return {k: (v.copy() if isinstance(v, pd.DataFrame) else pd.DataFrame()) for k, v in fetched.items()}
 # === END OF FILE ===

@@ -3,6 +3,7 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import config as cfg
+import api
 from config import (
     SHORT_STATE_FILE,
     LONGTERM_STATE_FILE,
@@ -17,17 +18,27 @@ from config import (
     BTC_DUMP_DROP_1H_PCT,
     BTC_CRASH_15M_PCT,
     BTC_CRASH_1H_PCT,
+    LONGTERM_AFTER_SL_COOLDOWN_SEC,
+    LONGTERM_AFTER_TP_COOLDOWN_SEC,
+    LONGTERM_SAME_SYMBOL_COOLDOWN_SEC,
+    REGIME_POLICY,
+    MAX_ACTIVE_LONGTERM,
+    BEAR_SHORT_SCORE_THRESHOLD,
+    ALT_BLEED_BREADTH_PCT,
+    ALT_BULL_BREADTH_PCT,
     POSTMORTEM_DB_FILE,
     to_float,
 )
 from api import (
     get_scanner_candidates,
     fetch_klines,
+    fetch_btc_reference_klines,
     get_valid_bybit_linear_symbols,
     is_stock_or_tradfi_symbol,
     clean_url,
 )
 from analyzer import analyze_symbol, get_dynamic_tp_params
+from track_longterm import _calc_ppo
 from notifier import (
     build_briefing_message,
     build_x_post_message,
@@ -137,6 +148,8 @@ REENTRY_CUT_SCORE = int(REENTRY_SCORE_THRESHOLD)
 DEFAULT_FIXED_SL_PCT = int(FIXED_SL_PCT)
 DEFAULT_LONGTERM_SL_PCT = int(LONGTERM_SL_PCT)
 FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
+_BTC_MACRO_CACHE = {"ts": 0.0, "df4h": None, "df1d": None}
+BTC_MACRO_CACHE_TTL_SEC = 900.0
 
 
 def send_telegram_reliable(text, reply_markup=None, parse_mode=None):
@@ -180,26 +193,67 @@ def send_telegram_reliable(text, reply_markup=None, parse_mode=None):
     return False
 
 
-def check_btc_market_regime():
-    """BTC 3단계 마켓 레짐 게이트 (BTCUSDT 1H limit=24 정상 수집 + 일시 장애 1회 재시도)"""
+def check_btc_market_regime(candidates=None, use_macro_cache=True):
+    """BTC 3단계 단기 레짐 + 4H/1D 매크로 추세(BULL/NEUTRAL/BEAR) + 알트 시장 폭 통합 판정"""
+    cands_list = [c for c in (candidates or []) if isinstance(c, dict)]
+    if cands_list:
+        up_cnt = sum(1 for c in cands_list if to_float(c.get("change_24h"), 0.0) > 0.0)
+        alt_breadth_pct = round((up_cnt / len(cands_list)) * 100.0, 1)
+        alt_bleed = bool(alt_breadth_pct < float(ALT_BLEED_BREADTH_PCT))
+    else:
+        alt_breadth_pct = 50.0
+        alt_bleed = False
+
     regime = {
         "gate_mode": "OPEN",
         "gate_locked": False,
+        "macro_regime": "BTC_NEUTRAL_MACRO",
+        "policy": dict(REGIME_POLICY["BTC_NEUTRAL_MACRO"]),
+        "alt_breadth_pct": alt_breadth_pct,
+        "alt_bleed": alt_bleed,
         "btc_15m_pct": 0.0,
         "btc_1h_pct": 0.0,
         "btc_4h_pct": 0.0,
+        "btc_df_1h": None,
         "btc_data_ok": False,
         "reason": "정상",
     }
     try:
-        df15 = fetch_klines("BTCUSDT", interval="15", limit=24)
-        if df15 is None or df15.empty or len(df15) < 2:
-            time.sleep(0.5)
+        if fetch_klines is not api.fetch_klines:
             df15 = fetch_klines("BTCUSDT", interval="15", limit=24)
-        df1h = fetch_klines("BTCUSDT", interval="60", limit=24)
-        if df1h is None or df1h.empty or len(df1h) < 2:
-            time.sleep(0.5)
-            df1h = fetch_klines("BTCUSDT", interval="60", limit=24)
+            if df15 is None or df15.empty or len(df15) < 2:
+                time.sleep(0.3)
+                df15 = fetch_klines("BTCUSDT", interval="15", limit=24)
+            df1h = fetch_klines("BTCUSDT", interval="60", limit=80)
+            if df1h is None or df1h.empty or len(df1h) < 2:
+                time.sleep(0.3)
+                df1h = fetch_klines("BTCUSDT", interval="60", limit=80)
+            now_m = time.time()
+            if (
+                use_macro_cache
+                and (now_m - _BTC_MACRO_CACHE["ts"]) < BTC_MACRO_CACHE_TTL_SEC
+                and _BTC_MACRO_CACHE["df4h"] is not None
+                and _BTC_MACRO_CACHE["df1d"] is not None
+            ):
+                df4h = _BTC_MACRO_CACHE["df4h"]
+                df1d = _BTC_MACRO_CACHE["df1d"]
+            else:
+                df4h = fetch_klines("BTCUSDT", interval="240", limit=60)
+                df1d = fetch_klines("BTCUSDT", interval="D", limit=35)
+                if (
+                    df4h is not None and not df4h.empty and len(df4h) >= 20
+                    and df1d is not None and not df1d.empty and len(df1d) >= 20
+                ):
+                    _BTC_MACRO_CACHE.update({"ts": now_m, "df4h": df4h, "df1d": df1d})
+        else:
+            ref_k = fetch_btc_reference_klines(use_cache=use_macro_cache)
+            df15 = ref_k.get("15m")
+            df1h = ref_k.get("1h")
+            df4h = ref_k.get("4h")
+            df1d = ref_k.get("1d")
+
+        if df1h is not None and not df1h.empty:
+            regime["btc_df_1h"] = df1h
 
         ok_15, ok_1h = False, False
         if df15 is not None and not df15.empty and len(df15) >= 2:
@@ -222,6 +276,42 @@ def check_btc_market_regime():
                 if c_4h_ago > 0:
                     regime["btc_4h_pct"] = round(((c_now_h - c_4h_ago) / c_4h_ago) * 100.0, 2)
 
+        bear_4h = False
+        bull_4h = False
+        if df4h is not None and not df4h.empty and len(df4h) >= 20:
+            c4h = df4h["close"].astype(float)
+            btc_4h_close = to_float(c4h.iloc[-1])
+            btc_4h_ema20 = to_float(c4h.ewm(span=20, adjust=False, min_periods=10).mean().iloc[-1])
+            btc_4h_ema50 = to_float(c4h.ewm(span=50, adjust=False, min_periods=20).mean().iloc[-1])
+            if btc_4h_close > 0 and btc_4h_ema20 > 0 and btc_4h_ema50 > 0:
+                bear_4h = (btc_4h_close < btc_4h_ema20 < btc_4h_ema50)
+                bull_4h = (btc_4h_close > btc_4h_ema20 > btc_4h_ema50)
+                regime["btc_4h_ema20"] = round(btc_4h_ema20, 2)
+                regime["btc_4h_ema50"] = round(btc_4h_ema50, 2)
+
+        bear_1d = False
+        bull_1d = False
+        if df1d is not None and not df1d.empty and len(df1d) >= 20:
+            c1d = df1d["close"].astype(float)
+            btc_1d_close = to_float(c1d.iloc[-1])
+            btc_1d_ma20 = to_float(c1d.rolling(20, min_periods=10).mean().iloc[-1])
+            _, _, ppo1d_hist_s = _calc_ppo(c1d, 12, 26, 9)
+            btc_1d_ppo_hist = to_float(ppo1d_hist_s.iloc[-1], 0.0)
+            if btc_1d_close > 0 and btc_1d_ma20 > 0:
+                bear_1d = (btc_1d_close < btc_1d_ma20 and btc_1d_ppo_hist < 0.0)
+                bull_1d = (btc_1d_close >= btc_1d_ma20)
+                regime["btc_1d_ma20"] = round(btc_1d_ma20, 2)
+                regime["btc_1d_ppo_hist"] = round(btc_1d_ppo_hist, 4)
+
+        if bear_4h or bear_1d:
+            regime["macro_regime"] = "BTC_BEAR_MACRO"
+        elif bull_4h and bull_1d and (alt_breadth_pct >= float(ALT_BULL_BREADTH_PCT)):
+            regime["macro_regime"] = "BTC_BULL_MACRO"
+        else:
+            regime["macro_regime"] = "BTC_NEUTRAL_MACRO"
+
+        regime["policy"] = dict(REGIME_POLICY.get(regime["macro_regime"], REGIME_POLICY["BTC_NEUTRAL_MACRO"]))
+
         regime["btc_data_ok"] = bool(ok_15 and ok_1h)
         if not regime["btc_data_ok"]:
             print(f"[경고] BTC 레짐 캔들 부분 수신 (15m={ok_15}, 1H={ok_1h})")
@@ -233,10 +323,123 @@ def check_btc_market_regime():
         elif regime["btc_15m_pct"] <= BTC_DUMP_DROP_15M_PCT or regime["btc_1h_pct"] <= BTC_DUMP_DROP_1H_PCT:
             regime["gate_mode"] = "COUNTER_TREND_ONLY"
             regime["gate_locked"] = False
-            regime["reason"] = f"BTC 완만 조정 · 역추세(Track E·F) + 장기(Track D) 전용 모드 (15m {regime['btc_15m_pct']:+.2f}%, 1H {regime['btc_1h_pct']:+.2f}%)"
+            regime["reason"] = f"BTC 완만 조정 · 역추세(Track E·F) + 숏스퀴즈(Track G) 전용 모드 (15m {regime['btc_15m_pct']:+.2f}%, 1H {regime['btc_1h_pct']:+.2f}%)"
+        else:
+            pol_now = regime["policy"]
+            regime["reason"] = (
+                f"{regime['macro_regime']} · 알트폭 {alt_breadth_pct:.0f}% · "
+                f"단기컷 {pol_now['short_cut']}(FG {pol_now['short_fg_cut']}) · 장기허용 {','.join(pol_now['allowed_d_subs'])}"
+            )
     except Exception as e:
         print(f"[BTC 레짐 조회 예외] {e}")
     return regime
+
+
+def get_latest_symbol_close_info(sym_check, tracked, sl_history, signal_episodes):
+    """tracked · sl_history · signal_episodes 전체에서 최근 SL / TP 마감 / Track D 마감 시각을 통합 조회한다."""
+    sym_u = str(sym_check or "").upper()
+    info = {
+        "latest_sl_ts": 0,
+        "latest_tp_ts": 0,
+        "latest_profit_tp_ts": 0,
+        "latest_long_close_ts": 0,
+    }
+    if not sym_u:
+        return info
+
+    def _inspect_rec(rec):
+        if not isinstance(rec, dict):
+            return
+        is_lt = bool(rec.get("is_long_term") or rec.get("track_type") == "TRACK_D")
+        sl_ts = int(to_float(rec.get("sl_at") or rec.get("last_checked_ts") or rec.get("created_at"), 0))
+        tp_ts = int(to_float(rec.get("tp3_at") or rec.get("be_at") or rec.get("last_checked_ts") or rec.get("created_at"), 0))
+
+        if rec.get("sl_alerted") and sl_ts > info["latest_sl_ts"]:
+            info["latest_sl_ts"] = sl_ts
+
+        is_profit_close = bool(rec.get("tp3_completed") or rec.get("trailing_closed") or rec.get("closed_alerted"))
+        is_any_non_sl_close = is_profit_close or bool(rec.get("be_closed") or rec.get("be_protected"))
+        if is_any_non_sl_close and not rec.get("sl_alerted") and not rec.get("expired_closed"):
+            if tp_ts > info["latest_tp_ts"]:
+                info["latest_tp_ts"] = tp_ts
+            if is_profit_close:
+                p_ts = int(to_float(rec.get("tp3_at"), 0))
+                if p_ts > info["latest_profit_tp_ts"]:
+                    info["latest_profit_tp_ts"] = p_ts
+
+        if is_lt and (
+            rec.get("sl_alerted")
+            or rec.get("tp3_completed")
+            or rec.get("trailing_closed")
+            or rec.get("closed_alerted")
+            or rec.get("expired_closed")
+            or rec.get("be_closed")
+            or rec.get("be_protected")
+        ):
+            c_ts = max(
+                int(to_float(rec.get("sl_at"), 0)),
+                int(to_float(rec.get("tp3_at"), 0)),
+                int(to_float(rec.get("be_at"), 0)),
+                int(to_float(rec.get("last_checked_ts"), 0)),
+            )
+            if c_ts > info["latest_long_close_ts"]:
+                info["latest_long_close_ts"] = c_ts
+
+    _inspect_rec(tracked.get(sym_u) if isinstance(tracked, dict) else None)
+    if isinstance(sl_history, dict):
+        for v in sl_history.values():
+            if isinstance(v, dict) and str(v.get("symbol", "")).upper() == sym_u:
+                ts_v = int(to_float(v.get("sl_at"), 0))
+                if ts_v > info["latest_sl_ts"]:
+                    info["latest_sl_ts"] = ts_v
+                if (v.get("is_long_term") or v.get("track_type") == "TRACK_D") and ts_v > info["latest_long_close_ts"]:
+                    info["latest_long_close_ts"] = ts_v
+    if isinstance(signal_episodes, dict):
+        for ep in signal_episodes.values():
+            if isinstance(ep, dict) and str(ep.get("symbol", "")).upper() == sym_u:
+                _inspect_rec(ep)
+    return info
+
+
+def _get_symbol_close_history(sym, tracked, sl_history, signal_episodes):
+    return get_latest_symbol_close_info(sym, tracked, sl_history, signal_episodes)
+
+
+def compute_allow_longterm_for_symbol(
+    close_info,
+    now_ts,
+    scan_long_term,
+    active_long_cnt,
+    is_bear_macro=False,
+    was_sl_24h=False,
+    allow_longterm_in_bear=True,
+    max_active_longterm=MAX_ACTIVE_LONGTERM,
+    gate_mode="OPEN",
+):
+    """손절·익절 후 재진입 시 장기(Track D) 오포착을 교차 쿨다운 · 레짐별 보유 상한 · 단기 급락 게이트로 격리한다."""
+    if not scan_long_term:
+        return False
+    if str(gate_mode or "OPEN").upper() != "OPEN":
+        return False
+    if is_bear_macro and (not allow_longterm_in_bear):
+        return False
+    if active_long_cnt >= int(max_active_longterm):
+        return False
+    if was_sl_24h:
+        return False
+
+    info = close_info if isinstance(close_info, dict) else {}
+    latest_sl_ts = int(to_float(info.get("latest_sl_ts"), 0))
+    latest_tp_ts = int(to_float(info.get("latest_tp_ts"), 0))
+    latest_long_close_ts = int(to_float(info.get("latest_long_close_ts") or info.get("latest_longterm_close_ts"), 0))
+
+    if latest_sl_ts > 0 and (now_ts - latest_sl_ts) < LONGTERM_AFTER_SL_COOLDOWN_SEC:
+        return False
+    if latest_tp_ts > 0 and (now_ts - latest_tp_ts) < LONGTERM_AFTER_TP_COOLDOWN_SEC:
+        return False
+    if latest_long_close_ts > 0 and (now_ts - latest_long_close_ts) < LONGTERM_SAME_SYMBOL_COOLDOWN_SEC:
+        return False
+    return True
 
 
 def _get_oi_ref_and_update_snapshot(oi_snapshot, candidates, now_ts):
@@ -697,6 +900,11 @@ def main(scan_long_term=True):
     candidates, _, rwa_blocked = get_scanner_candidates()
     sent_count = 0
 
+    # [선행 레짐 판정] 보유 포지션(TP3 트레일링 폭)과 신규 스캔 양쪽에 3단계 레짐·알트폭 전달
+    market_regime = check_btc_market_regime(candidates=candidates)
+    macro_regime = str(market_regime.get("macro_regime") or "BTC_NEUTRAL_MACRO").upper()
+    policy = market_regime.get("policy") or REGIME_POLICY.get(macro_regime, REGIME_POLICY["BTC_NEUTRAL_MACRO"])
+
     _apply_state_cleanup(state, now_ts, rwa_blocked=rwa_blocked)
 
     # [1단계] 기존 보유 포지션 감시
@@ -729,7 +937,7 @@ def main(scan_long_term=True):
 
         with ThreadPoolExecutor(max_workers=8) as ex:
             f_map = {
-                ex.submit(evaluate_single_tracked_1m, s, tracked[s], now_ts, tp_params, valid_syms): s
+                ex.submit(evaluate_single_tracked_1m, s, tracked[s], now_ts, tp_params, valid_syms, market_regime): s
                 for s in active_syms
             }
             for fut in as_completed(f_map):
@@ -812,14 +1020,16 @@ def main(scan_long_term=True):
 
     oi_ref_map = _get_oi_ref_and_update_snapshot(oi_snapshot, candidates, now_ts)
 
-    # [2단계] BTC 3단계 레짐 체크
-    market_regime = check_btc_market_regime()
+    # [2단계] BTC 3단계 레짐 게이트(신규 진입 제어)
+    is_bear_macro = (macro_regime == "BTC_BEAR_MACRO")
     if market_regime["gate_mode"] == "FULL_LOCK":
         save_state(state)
         print(f"[{now_str}] 🛑 [BTC 폭락 전면 차단] {market_regime['reason']} (기존 감시 {sent_count}건 완료)")
         return
     if market_regime["gate_mode"] == "COUNTER_TREND_ONLY":
         print(f"[{now_str}] ⚠️ {market_regime['reason']}")
+    else:
+        print(f"[{now_str}] 🧭 {market_regime['reason']}")
 
     active_short_cnt = 0
     active_long_cnt = 0
@@ -833,8 +1043,10 @@ def main(scan_long_term=True):
         else:
             active_short_cnt += 1
 
-    min_score_short = ELITE_SCORE_THRESHOLD
-    min_score_long = ELITE_SCORE_THRESHOLD
+    min_score_short = int(policy.get("short_cut", ELITE_SCORE_THRESHOLD))
+    min_score_fg = int(policy.get("short_fg_cut", min_score_short))
+    min_score_long = int(policy.get("long_cut", ELITE_SCORE_THRESHOLD))
+    max_active_long_now = int(policy.get("max_active_long", MAX_ACTIVE_LONGTERM))
 
     def _recent_sl_count(sym_check):
         return sum(
@@ -842,35 +1054,23 @@ def main(scan_long_term=True):
             if isinstance(v, dict) and str(v.get("symbol", "")).upper() == sym_check and (now_ts - int(to_float(v.get("sl_at"), 0))) < RE_ALERT_COOLDOWN_SEC
         )
 
+    close_info_cache = {}
+
+    def _close_info(sym_check):
+        sym_u = str(sym_check or "").upper()
+        if sym_u not in close_info_cache:
+            close_info_cache[sym_u] = _get_symbol_close_history(sym_u, tracked, sl_history, signal_episodes)
+        return close_info_cache[sym_u]
+
     def _latest_sl_at(sym_check):
-        latest_ts = 0
-        pt = tracked.get(sym_check)
-        if isinstance(pt, dict) and pt.get("sl_alerted"):
-            ts_pt = int(to_float(pt.get("sl_at") or pt.get("created_at"), 0))
-            if ts_pt > latest_ts:
-                latest_ts = ts_pt
-        for v in sl_history.values():
-            if isinstance(v, dict) and str(v.get("symbol", "")).upper() == sym_check:
-                ts_v = int(to_float(v.get("sl_at"), 0))
-                if ts_v > latest_ts:
-                    latest_ts = ts_v
-        return latest_ts
+        return _close_info(sym_check)["latest_sl_ts"]
 
     def _closed_profit_recently(sym_check):
-        pt = tracked.get(sym_check)
-        if pt and (pt.get("tp3_completed") or pt.get("trailing_closed") or pt.get("closed_alerted")) and not pt.get("sl_alerted") and not pt.get("expired_closed"):
-            close_ts = int(to_float(pt.get("tp3_at"), 0))
-            if close_ts > 0 and (now_ts - close_ts) < TP_CLOSE_REENTRY_COOLDOWN_SEC:
-                return True
-        for ep in signal_episodes.values():
-            if isinstance(ep, dict) and str(ep.get("symbol", "")).upper() == sym_check:
-                if (ep.get("tp3_completed") or ep.get("trailing_closed") or ep.get("closed_alerted")) and not ep.get("sl_alerted") and not ep.get("expired_closed"):
-                    close_ts = int(to_float(ep.get("tp3_at"), 0))
-                    if close_ts > 0 and (now_ts - close_ts) < TP_CLOSE_REENTRY_COOLDOWN_SEC:
-                        return True
-        return False
+        p_ts = _close_info(sym_check)["latest_profit_tp_ts"]
+        return bool(p_ts > 0 and (now_ts - p_ts) < TP_CLOSE_REENTRY_COOLDOWN_SEC)
 
     to_analyze = []
+    allow_long_map = {}
     for c in candidates:
         sym = c["symbol"]
         if (valid_syms and sym not in valid_syms) or is_stock_or_tradfi_symbol(sym):
@@ -881,7 +1081,8 @@ def main(scan_long_term=True):
         if _closed_profit_recently(sym):
             continue
 
-        latest_sl_ts = _latest_sl_at(sym)
+        c_info = _close_info(sym)
+        latest_sl_ts = c_info["latest_sl_ts"]
         was_sl_24h = latest_sl_ts > 0 and (now_ts - latest_sl_ts) < RE_ALERT_COOLDOWN_SEC
         sl_cnt = _recent_sl_count(sym)
         if was_sl_24h:
@@ -890,6 +1091,16 @@ def main(scan_long_term=True):
         else:
             if (now_ts - int(to_float(alert_history.get(sym), 0))) < RE_ALERT_COOLDOWN_SEC:
                 continue
+        allow_long_map[sym] = compute_allow_longterm_for_symbol(
+            close_info=c_info,
+            now_ts=now_ts,
+            scan_long_term=scan_long_term,
+            active_long_cnt=active_long_cnt,
+            is_bear_macro=is_bear_macro,
+            was_sl_24h=was_sl_24h,
+            max_active_longterm=max_active_long_now,
+            gate_mode=market_regime["gate_mode"],
+        )
         to_analyze.append(c)
 
     results = []
@@ -901,7 +1112,7 @@ def main(scan_long_term=True):
                 c,
                 oi_ref_map.get(c["symbol"]),
                 market_regime,
-                scan_long_term,
+                bool(scan_long_term and allow_long_map.get(c["symbol"], False)),
                 min_score_short,
                 min_score_long,
             ): c["symbol"]
@@ -933,12 +1144,24 @@ def main(scan_long_term=True):
             continue
 
         is_res_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
-        if int(res.get("score", 0)) < ELITE_SCORE_THRESHOLD:
+        req_score_cut = (
+            min_score_long
+            if is_res_long
+            else (min_score_fg if res.get("track_type") in ("TRACK_F", "TRACK_G") else min_score_short)
+        )
+        if int(res.get("score", 0)) < req_score_cut:
             continue
 
-        latest_sl_ts = _latest_sl_at(sym)
+        c_info = _close_info(sym)
+        latest_sl_ts = c_info["latest_sl_ts"]
         elapsed_since_sl = (now_ts - latest_sl_ts) if latest_sl_ts > 0 else (RE_ALERT_COOLDOWN_SEC + 1)
         was_sl_24h = latest_sl_ts > 0 and elapsed_since_sl < RE_ALERT_COOLDOWN_SEC
+        if is_res_long and (
+            was_sl_24h
+            or (not allow_long_map.get(sym, False))
+            or active_long_cnt >= max_active_long_now
+        ):
+            continue
         elapsed_alert = now_ts - int(to_float(alert_history.get(sym), 0))
         sl_cnt = _recent_sl_count(sym)
 
@@ -973,6 +1196,7 @@ def main(scan_long_term=True):
         tracked[sym] = {
             "created_at": now_ts, "last_checked_ts": now_ts, "track_type": res["track_type"],
             "is_long_term": is_res_long,
+            "macro_regime": str(res.get("macro_regime") or macro_regime),
             "sub_strategy": str(res.get("sub_strategy") or ""),
             "x_hook_ko": hook_ko,
             "x_hook_jp": hook_jp,
@@ -1021,9 +1245,9 @@ def main(scan_long_term=True):
     top_info = f"최고 ${results[0].get('base_coin', results[0]['symbol'])} {results[0]['score']}점({results[0]['track_type']})" if results else "통과없음"
     err_info = f" · 예외{analyze_err_cnt}" if analyze_err_cnt > 0 else ""
     print(
-        f"[{now_str}] 스캔 완료 ({time.time() - start_t:.1f}초 | {lt_lbl} | 게이트:{market_regime['gate_mode']} | "
+        f"[{now_str}] 스캔 완료 ({time.time() - start_t:.1f}초 | {lt_lbl} | 게이트:{market_regime['gate_mode']} | 매크로:{macro_regime} · 알트폭:{market_regime.get('alt_breadth_pct', 0.0):.0f}% | "
         f"퍼널: 후보{len(candidates)}→분석{len(to_analyze)}→통과{len(results)}({top_info}{err_info}) | "
-        f"보유 단기{active_short_cnt}·장기{active_long_cnt} · 컷{ELITE_SCORE_THRESHOLD}/{REENTRY_CUT_SCORE} | "
+        f"보유 단기{active_short_cnt}·장기{active_long_cnt}/{max_active_long_now} · 컷{min_score_short}(FG{min_score_fg})/L{min_score_long}/재{REENTRY_CUT_SCORE} | "
         f"BTC 15m {market_regime['btc_15m_pct']:+.2f}% / 1H {market_regime['btc_1h_pct']:+.2f}% / 4H {market_regime['btc_4h_pct']:+.2f}%) - 전송 {sent_count}건"
     )
 

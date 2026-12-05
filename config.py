@@ -24,6 +24,69 @@ REENTRY_SCORE_THRESHOLD = 90
 FIXED_SL_PCT = 6
 LONGTERM_SL_PCT = 20
 
+# 교차 쿨다운 & 3단계 자동 레짐 변속 정책 (48h 일괄 시간 손절 미도입)
+LONGTERM_AFTER_SL_COOLDOWN_SEC = 7 * 86400       # 모든 트랙 SL 후 7일간 Track D 재포착 금지
+LONGTERM_AFTER_TP_COOLDOWN_SEC = 72 * 3600       # 모든 트랙 익절·본절 마감 후 72시간 Track D 재포착 금지
+LONGTERM_SAME_SYMBOL_COOLDOWN_SEC = 14 * 86400   # 기존 Track D 마감 후 14일간 동일 종목 Track D 재진입 금지
+
+REGIME_POLICY = {
+    "BTC_BEAR_MACRO": {
+        "short_cut": 91,
+        "short_fg_cut": 89,
+        "long_cut": 92,
+        "max_active_long": 2,
+        "allowed_d_subs": ("D6",),
+        "allow_track_b_first_break": False,
+        "short_tp3_trail_drop": 5.5,
+        "long_tp3_trail_drop": 12.0,
+    },
+    "BTC_NEUTRAL_MACRO": {
+        "short_cut": 89,
+        "short_fg_cut": 88,
+        "long_cut": 90,
+        "max_active_long": 5,
+        "allowed_d_subs": ("D2", "D4", "D5", "D6"),
+        "allow_track_b_first_break": True,
+        "short_tp3_trail_drop": 5.5,
+        "long_tp3_trail_drop": 12.0,
+    },
+    "BTC_BULL_MACRO": {
+        "short_cut": 88,
+        "short_fg_cut": 88,
+        "long_cut": 88,
+        "max_active_long": 8,
+        "allowed_d_subs": ("D1", "D2", "D3", "D4", "D5", "D6"),
+        "allow_track_b_first_break": True,
+        "short_tp3_trail_drop": 6.5,
+        "long_tp3_trail_drop": 14.0,
+    },
+}
+
+# 하위 호환 별칭 + 공통 리스크·마이크로스트럭처·시장폭 상수
+MAX_ACTIVE_LONGTERM = REGIME_POLICY["BTC_NEUTRAL_MACRO"]["max_active_long"]
+BEAR_SHORT_SCORE_THRESHOLD = REGIME_POLICY["BTC_BEAR_MACRO"]["short_cut"]
+MIN_SHORT_OI_RATIO_PCT = 8.0                     # 단기 전 트랙 공통 최소 OI 비중 (%)
+MAX_SPREAD_PCT = 0.15                            # 호가 스프레드 과다 저유동성 종목 차단 (%)
+ALT_BLEED_BREADTH_PCT = 30.0                     # 24H 상승 알트 비율 30% 미만 시 알트 출혈장 경보 (%)
+ALT_BULL_BREADTH_PCT = 42.0                      # 상승장 승격 최소 알트 시장 폭 (%)
+
+# 3파동 2단계 방어선 & 계단식 트레일링 상수
+SHORT_TP1_BUFFER_SL_PCT = -2.0
+SHORT_TP1_BE_PCT = 0.5
+SHORT_TP1_BE_MFE_TRIGGER = 10.5
+SHORT_TP3_PARTIAL_WEIGHT = 0.35
+SHORT_TP3_MEGA_MFE_PCT = 35.0
+SHORT_TP3_MEGA_TRAIL_DROP_PCT = 7.0
+
+LONG_HARD_SL_PCT = 23.0
+LONG_STAGE1A_MFE = 18.0
+LONG_STAGE1A_SL_PCT = -5.0
+LONG_STAGE1B_MFE = 25.0
+LONG_STAGE1B_BE_PCT = 1.5
+LONG_STAGE2_MFE = 40.0
+LONG_STAGE2_LOCK_PCT = 18.0
+LONG_TP3_PARTIAL_WEIGHT = 0.35
+
 # 실전 원장 정산용 왕복 테이커 수수료 + 슬리피지 보정치 (%)
 ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.15
 

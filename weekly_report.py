@@ -37,9 +37,13 @@ STATE_CANDIDATE_FILES = list(dict.fromkeys([
 LOCK_FLAGS = (
     "tp1_hit", "tp2_hit", "tp3_hit",
     "tp1_alerted", "tp2_alerted", "tp3_alerted",
+    "tp1_be_armed", "long_stage1a_armed", "long_be_armed", "long_lock15_armed", "be_closed", "be_protected",
     "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
 )
-TS_FIELDS = ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts")
+TS_FIELDS = (
+    "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
+    "tp2_armed_ts_ms", "tp3_armed_ts_ms", "be_at", "tp3_at", "sl_at", "expired_at", "last_checked_ts",
+)
 
 
 def fmt_price(price):
@@ -77,8 +81,8 @@ def _merge_record_safe(prev_sv, sv):
     elif prev_exit > 0 and new_exit <= 0:
         cand["exit_price"] = prev_exit
     elif new_exit > 0 and prev_exit > 0:
-        prev_close_ts = max(int(to_float(prev_sv.get(tf), 0)) for tf in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
-        new_close_ts = max(int(to_float(sv.get(tf), 0)) for tf in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+        prev_close_ts = max(int(to_float(prev_sv.get(tf), 0)) for tf in ("tp3_at", "be_at", "sl_at", "expired_at", "last_checked_ts"))
+        new_close_ts = max(int(to_float(sv.get(tf), 0)) for tf in ("tp3_at", "be_at", "sl_at", "expired_at", "last_checked_ts"))
         cand["exit_price"] = new_exit if new_close_ts >= prev_close_ts else prev_exit
 
     prev_rw = to_float(prev_sv.get("realized_weighted_pct"), 0.0)
@@ -88,8 +92,8 @@ def _merge_record_safe(prev_sv, sv):
     elif abs(prev_rw) > 0 and abs(new_rw) == 0:
         cand["realized_weighted_pct"] = prev_rw
     elif abs(new_rw) > 0 and abs(prev_rw) > 0:
-        prev_close_ts = max(int(to_float(prev_sv.get(tf), 0)) for tf in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
-        new_close_ts = max(int(to_float(sv.get(tf), 0)) for tf in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+        prev_close_ts = max(int(to_float(prev_sv.get(tf), 0)) for tf in ("tp3_at", "be_at", "sl_at", "expired_at", "last_checked_ts"))
+        new_close_ts = max(int(to_float(sv.get(tf), 0)) for tf in ("tp3_at", "be_at", "sl_at", "expired_at", "last_checked_ts"))
         cand["realized_weighted_pct"] = new_rw if new_close_ts >= prev_close_ts else prev_rw
 
     return cand
@@ -120,7 +124,7 @@ def calc_weighted_realized_pct(e, c):
     if abs(saved_w) > 0:
         return round(saved_w, 2)
 
-    trail_drop = 10.0 if is_long else 4.0
+    trail_drop = 12.0 if is_long else 5.5
     tps = e.get("tps") or []
     tp1_p = to_float(tps[0]) if (len(tps) > 0 and to_float(tps[0]) > entry_ref) else entry_ref * 1.08
     tp2_p = to_float(tps[1]) if (len(tps) > 1 and to_float(tps[1]) > entry_ref) else entry_ref * 1.15
@@ -133,9 +137,9 @@ def calc_weighted_realized_pct(e, c):
     if c["tp3"]:
         if c["trailing_closed"] and exit_p > 0:
             trail_exit_g = round((exit_p - entry_ref) / entry_ref * 100.0, 2)
-            return round((g3 * 0.50 + trail_exit_g * 0.50) - FEE_SLIPPAGE_PCT, 2)
+            return round((g3 * 0.35 + trail_exit_g * 0.65) - FEE_SLIPPAGE_PCT, 2)
         trail_est_g = max(g2, round(c["fav"] - trail_drop, 1))
-        return round((g3 * 0.50 + trail_est_g * 0.50) - FEE_SLIPPAGE_PCT, 2)
+        return round((g3 * 0.35 + trail_est_g * 0.65) - FEE_SLIPPAGE_PCT, 2)
 
     if c["tp2"]:
         if c["trailing_closed"]:
@@ -265,12 +269,13 @@ def classify_episode_by_actual_flags(e):
 
     is_sl = bool(e.get("sl_alerted"))
     is_expired = (not is_sl) and bool(e.get("expired_closed"))
+    is_be = (not is_sl) and (not is_expired) and bool(e.get("be_closed") or e.get("be_protected"))
     tp3 = (not is_sl) and bool(e.get("tp3_hit") or e.get("tp3_alerted"))
     tp2 = (not is_sl) and (tp3 or bool(e.get("tp2_hit") or e.get("tp2_alerted")))
     tp1 = tp2 or bool(e.get("tp1_hit") or e.get("tp1_alerted")) or (fav >= max(6.5, tp1_req))
     trailing_closed = (not is_sl) and (not is_expired) and tp2 and bool(e.get("tp3_completed") or e.get("trailing_closed") or e.get("closed_alerted"))
-    is_closed = bool(is_sl or is_expired or trailing_closed or e.get("closed_alerted") or e.get("tp3_completed"))
-    legacy_closed = (not is_sl) and (not is_expired) and (not tp2) and is_closed
+    is_closed = bool(is_sl or is_expired or is_be or trailing_closed or e.get("closed_alerted") or e.get("tp3_completed"))
+    legacy_closed = (not is_sl) and (not is_expired) and (not is_be) and (not tp2) and is_closed
 
     return {
         "fav": fav,
@@ -279,6 +284,7 @@ def classify_episode_by_actual_flags(e):
         "tp3": tp3,
         "sl": is_sl,
         "expired": is_expired,
+        "be": is_be,
         "legacy_closed": legacy_closed,
         "trailing_closed": trailing_closed,
         "is_closed": is_closed,
@@ -394,6 +400,7 @@ def main():
             if is_long_ep and c_info["is_closed"]:
                 close_ts = max(
                     int(to_float(ep.get("tp3_at"), 0)),
+                    int(to_float(ep.get("be_at"), 0)),
                     int(to_float(ep.get("sl_at"), 0)),
                     int(to_float(ep.get("expired_at"), 0)),
                 )
@@ -411,6 +418,7 @@ def main():
     trail_closes = sum(1 for _, c in weekly_eps if c["trailing_closed"])
     sl_hits = sum(1 for _, c in weekly_eps if c["sl"])
     expired_cnt = sum(1 for _, c in weekly_eps if c["expired"])
+    be_cnt = sum(1 for _, c in weekly_eps if c.get("be"))
     legacy_cnt = sum(1 for _, c in weekly_eps if c["legacy_closed"])
     active_cnt = sum(1 for _, c in weekly_eps if c["is_active"])
 
@@ -480,11 +488,15 @@ def main():
 
     sl_eps = [(e, c) for e, c in weekly_eps if c["sl"]]
 
-    other_closed_cnt = expired_cnt + legacy_cnt
+    other_closed_cnt = expired_cnt + legacy_cnt + be_cnt
     extra_closed_note = ""
     if other_closed_cnt > 0:
-        extra_closed_note = f" / 기한만료 {expired_cnt}건" + (f" · 기타마감 {legacy_cnt}건" if legacy_cnt > 0 else "")
-    other_wr_note = f" · 만료/기타 {other_closed_cnt}건" if other_closed_cnt > 0 else ""
+        extra_closed_note = (
+            (f" / 본절보호 {be_cnt}건" if be_cnt > 0 else "")
+            + (f" / 기한만료 {expired_cnt}건" if expired_cnt > 0 else "")
+            + (f" · 기타마감 {legacy_cnt}건" if legacy_cnt > 0 else "")
+        )
+    other_wr_note = f" · 본절/만료 {other_closed_cnt}건" if other_closed_cnt > 0 else ""
 
     lines = [
         f"📅 [Bybit 멀티프레임 스캐너 주간 종합 & 3파동 심층 리포트] ({now_str})",
@@ -493,7 +505,7 @@ def main():
         f"• 주간 총 포착 종목: {total_signals}건 (확정마감 {closed_total_cnt}건{extra_closed_note} / 실시간 홀딩 {active_cnt}건)",
         f"• 확정 마감 승률(TP2+ 수익마감 / 전체 마감): {win_rate:.1f}% (수익마감 {closed_profit_cnt}건 vs 손절 {sl_hits}건{other_wr_note} | 진행중 TP2+ 확보 {active_tp2_cnt}건)",
         f"• 마감 실현 손익({closed_total_cnt}건): 누적 {cum_realized_pct:+.2f}% | 거래당 기대값 {expectancy_pct:+.2f}% (평균익절 {avg_win_pct:+.2f}% vs 평균손실 {avg_loss_pct:+.2f}%)",
-        f"• 단계별 실제 달성: 1차돌파(전량홀딩) {tp1_hits}건 | 2차안착(TP1방어) {tp2_hits}건 | 3차돌파(50%익절+트레일링) {tp3_hits}건 | 최종수익마감 {trail_closes}건",
+        f"• 단계별 실제 달성: 1차돌파(완충/본절) {tp1_hits}건 | 2차안착(TP1방어) {tp2_hits}건 | 3차돌파(35%익절+65%트레일링) {tp3_hits}건 | 최종수익마감 {trail_closes}건",
         f"• 포착 종목 평균 최고 상승폭(MFE): +{avg_mfe:.1f}% (중앙값 +{med_mfe:.1f}%)",
         "",
         "🧭 [2. 트랙별(Track A~H) 확정 성과 및 평균 상승폭]",
@@ -530,9 +542,9 @@ def main():
             fav_pct = c["fav"]
             h_tag = "[장기] " if (b.get("is_long_term") or b.get("track_type") == "TRACK_D") else ""
             stage = (
-                "3차50%·트레일링마감"
+                "3차35%·트레일링마감"
                 if c["tp3"]
-                else ("TP1방어선마감" if c["tp2"] else "익절마감")
+                else ("TP1방어선마감" if c["tp2"] else ("본절보호마감(BE)" if c.get("be") else "익절마감"))
             )
             lines.append(
                 f"{idx}. {h_tag}${base} ({sym}): 진입 {fmt_price(entry_p)} → 최고 {fmt_price(max_h)} (최고 +{fav_pct:.1f}% | 실현 {w_pct:+.2f}% | {stage})"
@@ -550,9 +562,9 @@ def main():
             fav_pct = c["fav"]
             h_tag = "[장기] " if (b.get("is_long_term") or b.get("track_type") == "TRACK_D") else ""
             stage = (
-                "3차50%·트레일링중"
+                "3차35%·트레일링중"
                 if c["tp3"]
-                else ("2차안착·TP1방어중" if c["tp2"] else "1차돌파·전량홀딩중")
+                else ("2차안착·TP1방어중" if c["tp2"] else "1차돌파·방어추적중")
             )
             lines.append(
                 f"{idx}. {h_tag}${base} ({sym}): 진입 {fmt_price(entry_p)} → 장중최고 {fmt_price(max_h)} (최고 +{fav_pct:.1f}% | {stage})"
@@ -605,7 +617,7 @@ def main():
     if dna_line:
         lines.append(dna_line)
     lines.append(
-        "• 운용 원칙: 단기(-6% SL) · 장기(-20% SL) | 1차 돌파(전량 홀딩) → 2차 종가안착(전량 홀딩 · 방어선 TP1) → 3차 돌파(50% 익절 · 방어선 TP2 & 잔여 50% 단기 -4% / 장기 -10% 종가 트레일링)."
+        "• 운용 원칙: 단기(-6% SL · TP1 -2%완충 → 본절+0.5%) · 장기(-20% 1H / -23% 비상스탑 · +18%/-5% → +25%/+1.5% → +40%/+18%) | 2차(TP1방어) → 3차(35% 익절 + 잔여 65% 레짐별 트레일링)."
     )
 
     if candidates:

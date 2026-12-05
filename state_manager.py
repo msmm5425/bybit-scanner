@@ -54,17 +54,21 @@ READ_STATE_FILES = list(dict.fromkeys([
 ALL_LOCK_FLAGS = (
     "tp1_hit", "tp2_hit", "tp3_hit",
     "tp1_alerted", "tp2_alerted", "tp3_alerted",
+    "tp1_be_armed", "long_stage1a_armed", "long_be_armed", "long_lock15_armed", "be_closed", "be_protected",
     "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
 )
 _TS_MERGE_FIELDS = (
-    "tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts", "peak_ts_ms",
+    "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
+    "tp2_armed_ts_ms", "tp3_armed_ts_ms", "be_at", "tp3_at", "sl_at", "expired_at", "last_checked_ts", "peak_ts_ms",
 )
 _CLOSED_UI_TRIM_FIELDS = frozenset({
     "x_hook_ko", "x_hook_jp", "x_hook_en", "reasons", "entry_low", "entry_high", "swing_high_line",
 })
 _OPTIONAL_ZERO_FIELDS = frozenset({
-    "exit_price", "realized_weighted_pct", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
-    "tp3_at", "sl_at", "expired_at", "last_checked_ts",
+    "exit_price", "realized_weighted_pct",
+    "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
+    "tp2_armed_ts_ms", "tp3_armed_ts_ms",
+    "be_at", "tp3_at", "sl_at", "expired_at", "last_checked_ts",
     "entry_low", "entry_high", "swing_high_line",
     "oi_m", "oi_ratio", "turnover_m", "hold_minutes",
 })
@@ -96,6 +100,7 @@ def _get_record_anchor_ts(rec):
         int(to_float(rec.get("created_at"), 0)),
         int(to_float(rec.get("sl_at"), 0)),
         int(to_float(rec.get("tp3_at"), 0)),
+        int(to_float(rec.get("be_at"), 0)),
         int(to_float(rec.get("expired_at"), 0)),
     )
 
@@ -250,7 +255,7 @@ def _apply_state_cleanup(state, now_ts, rwa_blocked=None):
             continue
 
         is_done = _is_closed_record(t_item)
-        done_ts = int(to_float(t_item.get("sl_at") or t_item.get("tp3_at") or t_item.get("expired_at") or c_at, c_at))
+        done_ts = int(to_float(t_item.get("sl_at") or t_item.get("tp3_at") or t_item.get("be_at") or t_item.get("expired_at") or c_at, c_at))
         if is_done and (now_ts - done_ts) > 86400:
             _record_pruned_tracked(state, sym, c_at, now_ts)
             del tracked[sym]
@@ -304,8 +309,8 @@ def _merge_position_record(dst, src):
     if is_long_record(src):
         dst["is_long_term"] = True
 
-    dst_close_ts = max(int(to_float(dst.get(k), 0)) for k in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
-    src_close_ts = max(int(to_float(src.get(k), 0)) for k in ("tp3_at", "sl_at", "expired_at", "last_checked_ts"))
+    dst_close_ts = max(int(to_float(dst.get(k), 0)) for k in ("tp3_at", "sl_at", "be_at", "expired_at", "last_checked_ts"))
+    src_close_ts = max(int(to_float(src.get(k), 0)) for k in ("tp3_at", "sl_at", "be_at", "expired_at", "last_checked_ts"))
 
     src_exit = to_float(src.get("exit_price"), 0.0)
     dst_exit = to_float(dst.get("exit_price"), 0.0)
@@ -594,7 +599,7 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
     max_fav = max(to_float(prev.get("max_favorable_pct")), to_float(t_item.get("max_favorable_pct")))
     t_item["max_high_price"] = max_h
     t_item["max_favorable_pct"] = max_fav
-    for tk_ts in ("tp2_armed_ts_ms", "tp3_armed_ts_ms", "tp3_at", "sl_at", "expired_at", "last_checked_ts", "peak_ts_ms"):
+    for tk_ts in _TS_MERGE_FIELDS:
         m_ts = max(int(to_float(prev.get(tk_ts), 0)), int(to_float(t_item.get(tk_ts), 0)))
         if m_ts > 0:
             t_item[tk_ts] = m_ts
@@ -634,8 +639,13 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
         "reasons": t_item.get("reasons") or prev.get("reasons") or [],
         "hold_minutes": int(t_item.get("hold_minutes", 0)),
+        "tp1_armed_ts_ms": int(to_float(t_item.get("tp1_armed_ts_ms"), 0)),
+        "tp1_be_armed_ts_ms": int(to_float(t_item.get("tp1_be_armed_ts_ms"), 0)),
+        "long_be_armed_ts_ms": int(to_float(t_item.get("long_be_armed_ts_ms"), 0)),
+        "long_lock15_armed_ts_ms": int(to_float(t_item.get("long_lock15_armed_ts_ms"), 0)),
         "tp2_armed_ts_ms": int(to_float(t_item.get("tp2_armed_ts_ms"), 0)),
         "tp3_armed_ts_ms": int(to_float(t_item.get("tp3_armed_ts_ms"), 0)),
+        "be_at": int(to_float(t_item.get("be_at"), 0)),
         "tp3_at": int(to_float(t_item.get("tp3_at"), 0)),
         "sl_at": int(to_float(t_item.get("sl_at"), 0)),
         "expired_at": int(to_float(t_item.get("expired_at"), 0)),
