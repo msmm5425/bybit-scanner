@@ -550,6 +550,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertNotIn("lv.price.toFixed(3)", dv_txt)
 
     def test_updated_subtitles_timeline_and_green_box(self):
+        import config
         import position_tracker
         import post_templates
         import video_replay
@@ -651,7 +652,9 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertIn("[100% 최종 익절 완료]", pt_txt)
         self.assertNotIn("[100% 전량 수익 익절 완료]", pt_txt)
         self.assertIn("[3차 저항선(TP3) 도달!]", pt_txt)
-        self.assertIn("[3차 익절(비중 50%)]", pt_txt)
+        self.assertIn("[3차 익절(비중 {tp3_w_pct}%)]", pt_txt)
+        self.assertEqual(config.SHORT_TP3_PARTIAL_WEIGHT, 0.35)
+        self.assertEqual(config.LONG_TP3_PARTIAL_WEIGHT, 0.35)
         self.assertIn("[최종 수익률(결과값)]", pt_txt)
         self.assertIn("포착금액", pt_txt)
         self.assertIn("포착 후 최고", pt_txt)
