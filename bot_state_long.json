@@ -41,7 +41,6 @@
     "YBUSDT": {"created_at":1795197629,"track_type":"TRACK_D","is_long_term":true,"score":96,"entry_price":0.04947,"swing_high_line":0.06857,"entry_low":0.049074,"entry_high":0.049717,"initial_stop_price":0.039576,"stop_price":0.039576,"sl_pct":20,"tps":[0.069258,0.096466,0.142671],"tp_pcts":[40.0,95.0,188.4],"vol_mult":0.57,"rsi6_15m":67.5,"oi_m":0.5,"oi_ratio":11.7,"turnover_m":4.6,"change_24h":-17.48,"funding_pct":-0.004866,"btc_1h_pct":0.0,"reasons":["스탑헌팅 바닥 확인 후 비과열 V자 재탈환","장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림","최근 5일 내 4H 매집봉(거래량 18.1배) 출현","조정 구간 거래량 70% 이상 건조(세력 이탈 없음)","매집봉 지지선 & 4H 20MA 위 양봉 반등 턴"],"max_high_price":0.08,"peak_ts_ms":1796029200000,"max_favorable_pct":61.71,"hold_minutes":20988,"last_checked_ts":1796456964,"tp1_hit":true,"tp1_alerted":true}
   },
   "alert_history": {
-    "1000RATSUSDT": 1796284241,
     "CKBUSDT": 1796350288,
     "MORPHOUSDT": 1796373329,
     "NEARUSDT": 1796374820,
