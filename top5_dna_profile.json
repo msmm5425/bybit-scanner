@@ -2,6 +2,62 @@
   "samples": [
     {
       "dna_version": "v4_clean_launchpad",
+      "symbol": "ALGOUSDT",
+      "timestamp": 1796431367,
+      "change_24h": 6.37,
+      "caught_by_scanner": false,
+      "caught_track": "MISSED",
+      "pre_bb_width": 4.57,
+      "pre_vol_dry_ratio": 0.65,
+      "launch_vol_mult": 1.85,
+      "pre_rsi6": 56.8,
+      "pre_1h_ma20_dist": -1.89,
+      "pattern_tag": "거래량 건조 후 발사"
+    },
+    {
+      "dna_version": "v4_clean_launchpad",
+      "symbol": "CKBUSDT",
+      "timestamp": 1796431367,
+      "change_24h": 9.52,
+      "caught_by_scanner": true,
+      "caught_track": "TRACK_D",
+      "pre_bb_width": 7.76,
+      "pre_vol_dry_ratio": 0.65,
+      "launch_vol_mult": 3.24,
+      "pre_rsi6": 45.2,
+      "pre_1h_ma20_dist": 1.54,
+      "pattern_tag": "거래량 건조 후 발사"
+    },
+    {
+      "dna_version": "v4_clean_launchpad",
+      "symbol": "BIGTIMEUSDT",
+      "timestamp": 1796431367,
+      "change_24h": 15.47,
+      "caught_by_scanner": false,
+      "caught_track": "MISSED",
+      "pre_bb_width": 2.86,
+      "pre_vol_dry_ratio": 0.28,
+      "launch_vol_mult": 8.88,
+      "pre_rsi6": 42.4,
+      "pre_1h_ma20_dist": -1.83,
+      "pattern_tag": "초응축 돌파 폭발"
+    },
+    {
+      "dna_version": "v4_clean_launchpad",
+      "symbol": "BTWUSDT",
+      "timestamp": 1796431367,
+      "change_24h": 27.12,
+      "caught_by_scanner": false,
+      "caught_track": "MISSED",
+      "pre_bb_width": 8.75,
+      "pre_vol_dry_ratio": 0.91,
+      "launch_vol_mult": 3.48,
+      "pre_rsi6": 22.8,
+      "pre_1h_ma20_dist": -6.15,
+      "pattern_tag": "과매도 바닥 급반전"
+    },
+    {
+      "dna_version": "v4_clean_launchpad",
       "symbol": "INITUSDT",
       "timestamp": 1796348685,
       "change_24h": 18.21,
@@ -116,17 +172,17 @@
   "active_dna_formula": {
     "enabled": true,
     "dna_version": "v4_clean_launchpad",
-    "sample_count": 8,
-    "missed_count": 7,
+    "sample_count": 12,
+    "missed_count": 10,
     "dominant_tag": "초응축 돌파 폭발",
-    "bb_width_max": 5.9,
+    "bb_width_max": 6.92,
     "vol_dry_max": 0.84,
-    "launch_vol_min": 3.12,
-    "pre_rsi_min": 35.2,
-    "pre_rsi_max": 63.7,
-    "ma20_1h_dist_min": -1.2,
-    "ma20_1h_dist_max": 2.65,
-    "updated_at": 1796348659
+    "launch_vol_min": 3.19,
+    "pre_rsi_min": 24.7,
+    "pre_rsi_max": 62.4,
+    "ma20_1h_dist_min": -1.89,
+    "ma20_1h_dist_max": 2.3,
+    "updated_at": 1796431334
   },
-  "updated_at": 1796348659
+  "updated_at": 1796431334
 }
