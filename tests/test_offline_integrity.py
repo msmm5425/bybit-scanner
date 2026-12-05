@@ -980,9 +980,17 @@ class TestOfflineIntegrity(unittest.TestCase):
         import binance_analyzer
         import track_longterm
 
-        self.assertFalse(binance_analyzer._is_clean_dna_sample({"change_24h": 25.0, "post_sustain_pct": 8.0}))
-        self.assertFalse(binance_analyzer._is_clean_dna_sample({"change_24h": 18.0, "post_sustain_pct": 22.0}))
-        self.assertTrue(binance_analyzer._is_clean_dna_sample({"change_24h": 25.0, "post_sustain_pct": 14.0}))
+        base_dna = {
+            "pre_rsi6": 45.0,
+            "pre_vol_dry_ratio": 0.55,
+            "launch_vol_mult": 2.6,
+            "pre_bb_width": 4.2,
+            "pre_1h_ma20_dist": 0.5,
+        }
+        self.assertFalse(binance_analyzer._is_clean_dna_sample({**base_dna, "change_24h": 25.0, "post_sustain_pct": 8.0}))
+        self.assertFalse(binance_analyzer._is_clean_dna_sample({**base_dna, "change_24h": 18.0, "post_sustain_pct": 22.0}))
+        self.assertTrue(binance_analyzer._is_clean_dna_sample({**base_dna, "change_24h": 25.0, "post_sustain_pct": 14.0}))
+        self.assertFalse(binance_analyzer._is_clean_dna_sample({"change_24h": 25.0, "post_sustain_pct": 14.0}))
 
         # 24h 사후 생존 검증 승격 & BEAR/BULL 레짐 분리 DNA 공식 저장
         now_ts = 1_800_000_000
