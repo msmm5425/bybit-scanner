@@ -1588,7 +1588,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             "tps": [1.08, 1.15, 1.24], "tp_pcts": [8.0, 15.0, 24.0],
             "tp_labels": ["1차", "2차", "3차"], "reasons": ["근거1"],
             "tp3_partial_pct": 35, "trail_drop_pct": 5.5,
-        })
+        }, "2026-12-07 00:00 KST")
         self.assertIn("레짐: 1단 BEAR(방어)", brief)
         self.assertIn("TP1·2단계방어", brief)
         self.assertIn("TP3·35% 익절", brief)

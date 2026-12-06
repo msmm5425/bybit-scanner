@@ -160,7 +160,7 @@ def _build_supply_overlay_line(res):
     return f"• 수급심층: {' | '.join(parts)}" if parts else ""
 
 
-def build_briefing_message(res, now_str):
+def build_briefing_message(res, now_str=""):
     base = res.get("base_coin") or res.get("base") or ""
     symbol = res.get("symbol", "")
     is_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
