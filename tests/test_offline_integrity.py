@@ -1595,26 +1595,24 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertIn("잔여 65%", brief)
         self.assertIn("시총 30.0M", brief)
 
-        # 12) +5점 알파 캡핑 & 24h>=22% + RSI6>=70 => -4점 과열 감점 (소스 + 실실행)
+        # 12) +5점 알파 캡핑 & 24h>=22% + RSI6>=70 => -4점 과열 감점 (Track B 실실행)
         an_src = (REPO_ROOT / "analyzer.py").read_text(encoding="utf-8")
         self.assertIn("capped_pos_alpha = min(5,", an_src)
         self.assertIn("change_24h >= 22.0 and rsi6_15m >= 70.0", an_src)
 
         n_ov = 100
         g_o, g_h, g_l, g_c, g_v = [], [], [], [], []
-        for idx in range(n_ov - 3):
-            base_px = 1.000 + (0.0015 if idx % 2 == 0 else -0.0015)
-            prev_px = 1.000 + (-0.0015 if idx % 2 == 0 else 0.0015)
-            g_o.append(prev_px)
-            g_c.append(base_px)
-            g_h.append(max(prev_px, base_px) + 0.0015)
-            g_l.append(min(prev_px, base_px) - 0.0015)
-            g_v.append(1000.0)
-        g_o += [1.0015, 0.9985, 1.0010]
-        g_c += [0.9985, 1.0010, 1.0090]
-        g_h += [1.0020, 1.0020, 1.0100]
-        g_l += [0.9975, 0.9980, 1.0005]
-        g_v += [800.0, 1100.0, 3000.0]
+        for idx in range(n_ov):
+            if idx < n_ov - 14:
+                g_o.append(1.000); g_h.append(1.005); g_l.append(0.990); g_c.append(1.000); g_v.append(1000.0)
+            elif idx < n_ov - 6:
+                g_o.append(1.000); g_h.append(1.004); g_l.append(0.992); g_c.append(1.000); g_v.append(1000.0)
+            elif idx < n_ov - 2:
+                g_o.append(1.000); g_h.append(1.002); g_l.append(0.998); g_c.append(1.000); g_v.append(1000.0)
+            elif idx == n_ov - 2:
+                g_o.append(1.000); g_h.append(1.007); g_l.append(0.999); g_c.append(1.006); g_v.append(1500.0)
+            else:
+                g_o.append(1.005); g_h.append(1.017); g_l.append(1.004); g_c.append(1.016); g_v.append(3000.0)
         df15_ov = pd.DataFrame({"timestamp": [i * 900_000 for i in range(n_ov)], "open": g_o, "high": g_h, "low": g_l, "close": g_c, "volume": g_v})
         df1h_ov = pd.DataFrame({"timestamp": [i * 3_600_000 for i in range(80)], "open": [0.95 + i * 0.0006 for i in range(80)], "high": [0.96 + i * 0.0006 for i in range(80)], "low": [0.94 + i * 0.0006 for i in range(80)], "close": [0.955 + i * 0.0006 for i in range(80)], "volume": [2000.0] * 80})
         df1d_ov = df1h_ov.iloc[:40].copy()
@@ -1622,9 +1620,9 @@ class TestOfflineIntegrity(unittest.TestCase):
 
         def _ov_coin(chg24):
             return {
-                "symbol": "OVHTUSDT", "price": 1.009, "change_24h": chg24,
-                "turnover_m": 10.0, "oi_m": 2.6, "funding_pct": -0.025,
-                "index_price": 1.012, "basis_pct": -0.30, "spread_pct": 0.05, "funding_interval_h": 4,
+                "symbol": "OVHTUSDT", "price": 1.016, "change_24h": chg24,
+                "turnover_m": 10.0, "oi_m": 2.6, "funding_pct": -0.010,
+                "index_price": 1.019, "basis_pct": -0.30, "spread_pct": 0.05, "funding_interval_h": 8,
             }
 
         def _ov_router(s, interval="15", limit=120):
@@ -1634,20 +1632,23 @@ class TestOfflineIntegrity(unittest.TestCase):
             mock.patch.object(analyzer, "fetch_klines", side_effect=_ov_router),
             mock.patch.object(analyzer, "_fetch_1d_and_1w", return_value=(df1d_ov.copy(), df1d_ov.copy())),
             mock.patch.object(analyzer, "_evaluate_supply_overlay", return_value=ov_mock),
-            mock.patch.object(analyzer, "_evaluate_weekly_daily_pro_filter", return_value={"allow": True, "score_adj": -3, "reasons": [], "htf_tag": "1D강세"}),
+            mock.patch.object(analyzer, "_evaluate_weekly_daily_pro_filter", return_value={"allow": True, "score_adj": -1, "reasons": [], "htf_tag": "1D강세"}),
+            mock.patch.object(analyzer, "_calc_1h_air_pocket_ok", return_value=True),
             mock.patch.object(analyzer, "_get_session_adjustment", return_value=(0, "")),
             mock.patch.object(analyzer, "_calc_rsi", return_value=pd.Series([52.0] * (n_ov - 2) + [60.0, 73.2])),
             mock.patch.object(analyzer.wave_engine, "evaluate_wave_bonus", return_value=(0, "")),
             mock.patch.object(analyzer, "fetch_smart_money_ls_ratio", return_value=None),
             mock.patch.object(analyzer.postmortem, "get_setup_penalty", return_value=0),
         ):
-            r_cool = analyzer.analyze_symbol(_ov_coin(5.0), market_regime={"gate_mode": "COUNTER_TREND_ONLY", "macro_regime": "BTC_BULL_MACRO", "btc_1h_pct": 0.5, "btc_4h_pct": 1.0}, scan_long_term=False, min_score_short=88, min_score_long=88)
-            r_hot = analyzer.analyze_symbol(_ov_coin(25.7), market_regime={"gate_mode": "COUNTER_TREND_ONLY", "macro_regime": "BTC_BULL_MACRO", "btc_1h_pct": 0.5, "btc_4h_pct": 1.0}, scan_long_term=False, min_score_short=88, min_score_long=88)
+            r_cool = analyzer.analyze_symbol(_ov_coin(15.0), oi_snapshot_prev={"price": 1.00, "oi_m": 2.0}, market_regime={"gate_mode": "OPEN", "macro_regime": "BTC_BULL_MACRO", "btc_1h_pct": 0.5, "btc_4h_pct": 1.0}, scan_long_term=False, min_score_short=88, min_score_long=88)
+            r_hot = analyzer.analyze_symbol(_ov_coin(25.7), oi_snapshot_prev={"price": 1.00, "oi_m": 2.0}, market_regime={"gate_mode": "OPEN", "macro_regime": "BTC_BULL_MACRO", "btc_1h_pct": 0.5, "btc_4h_pct": 1.0}, scan_long_term=False, min_score_short=88, min_score_long=88)
         self.assertIsNotNone(r_cool)
         self.assertIsNotNone(r_hot)
+        self.assertEqual(r_cool["track_type"], "TRACK_B")
+        self.assertEqual(r_hot["track_type"], "TRACK_B")
         self.assertEqual(r_cool["rsi6_15m"], 73.2)
-        self.assertEqual(r_cool["score"] - r_hot["score"], 4)
-        self.assertLess(r_cool["score"], 99)  # +5점 캡핑 없이는 100->99 클리핑될 점수대
+        self.assertEqual(r_cool["score"], 97)  # 82 + 11 + min(5, 4+1+2) - 1 = 97 (+5 캡 검증)
+        self.assertEqual(r_hot["score"], 93)   # 97 - 4 = 93 (24h>=22% & RSI6>=70 => -4 감점 검증)
         self.assertEqual(r_hot["tp3_partial_pct"], 35)
         self.assertEqual(r_hot["macro_regime"], "BTC_BULL_MACRO")
 
