@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1503,7 +1504,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertTrue(cls_bw["sl"])
         self.assertFalse(cls_bw["trailing_closed"])
 
-        wk_now = int(time.time())
+        wk_now = 1_800_000_000
         wk_state = {
             "tracked": {}, "sl_history": {},
             "signal_episodes": {
@@ -1518,6 +1519,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         }
         wk_sent = []
         with (
+            mock.patch.object(weekly_report.time, "time", return_value=wk_now),
             mock.patch.object(weekly_report, "load_merged_state_readonly", return_value=wk_state),
             mock.patch.object(weekly_report, "backfill_in_memory_only"),
             mock.patch.object(weekly_report, "get_scanner_candidates", return_value=([], 0.0, {})),
