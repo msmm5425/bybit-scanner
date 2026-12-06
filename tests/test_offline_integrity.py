@@ -812,13 +812,15 @@ class TestOfflineIntegrity(unittest.TestCase):
             mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df_1m_arm),
         ):
             res_be_exit = position_tracker.evaluate_single_tracked_1m("BESETUSDT", short_be_item, t0 + 2760, tp_params, market_regime=neutral_regime)
-        self.assertTrue(short_be_item.get("be_closed"))
+        self.assertTrue(short_be_item.get("trailing_closed"))
+        self.assertFalse(bool(short_be_item.get("be_closed")))
+        self.assertEqual(short_be_item.get("close_type"), "BE_PROFIT")
         self.assertTrue(short_be_item.get("closed_alerted"))
         self.assertFalse(bool(short_be_item.get("sl_alerted")))
         self.assertIsNone(res_be_exit["sl_record"])
         self.assertIsNone(res_be_exit["video_payload"])
         cls_be = weekly_report.classify_episode_by_actual_flags(short_be_item)
-        self.assertTrue(cls_be["be"])
+        self.assertTrue(cls_be["trailing_closed"])
         self.assertFalse(cls_be["sl"])
 
         # [Test 4-c] $TRUMP(+40.9%) 대시세: 35% 부분익절 + 잔여 65% 계단식 -7.0% 트레일링 & 5.5% vs 6.5% 레짐 비교
@@ -855,8 +857,23 @@ class TestOfflineIntegrity(unittest.TestCase):
         ):
             res_trump = position_tracker.evaluate_single_tracked_1m("TRUMPUSDT", trump_item, t0 + 2760, tp_params, market_regime=neutral_regime)
         self.assertTrue(trump_item.get("tp3_completed"))
-        self.assertIsNotNone(res_trump["video_payload"])
+        self.assertIsNone(res_trump["video_payload"])
         self.assertAlmostEqual(trump_item.get("realized_weighted_pct"), round((22.0 * 0.35 + 30.0 * 0.65) - 0.15, 2), places=2)
+
+        trump_vid_item = {
+            "symbol": "TRUMPVIDUSDT", "track_type": "TRACK_A", "is_long_term": False,
+            "created_at": t0, "entry_price": 1.0, "initial_stop_price": 0.94, "stop_price": 1.31037,
+            "sl_pct": 6, "tps": [1.08, 1.15, 1.22], "tp_pcts": [8.0, 15.0, 22.0],
+            "tp1_hit": True, "tp2_hit": True, "tp3_hit": True, "tp1_alerted": True, "tp2_alerted": True, "tp3_alerted": True,
+            "tp3_armed_ts_ms": t0_ms + 900_000, "max_high_price": 1.409, "max_favorable_pct": 40.9,
+        }
+        with (
+            mock.patch.object(config, "AUTO_SEND_SINGLE_PROFIT_VIDEO", True),
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_trump_exit),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df_1m_trump),
+        ):
+            res_trump_vid = position_tracker.evaluate_single_tracked_1m("TRUMPVIDUSDT", trump_vid_item, t0 + 2760, tp_params, market_regime=neutral_regime)
+        self.assertIsNotNone(res_trump_vid["video_payload"])
 
         # 상승장(6.5%) vs 중립/하락(5.5%) 일반 TP3(<35% MFE) 트레일링 폭 확장 검증
         mid_bull = {
@@ -907,9 +924,12 @@ class TestOfflineIntegrity(unittest.TestCase):
             mock.patch.object(position_tracker, "fetch_verified_1m_klines"),
         ):
             res_long_be = position_tracker.evaluate_single_tracked_1m("LONGLOCKUSDT", long_lock_item, t0 + 10_900, tp_params, market_regime=bull_regime)
-        self.assertTrue(long_lock_item.get("be_closed"))
+        self.assertTrue(long_lock_item.get("trailing_closed"))
+        self.assertFalse(bool(long_lock_item.get("be_closed")))
+        self.assertEqual(long_lock_item.get("close_type"), "PROFIT_LOCK")
         self.assertFalse(bool(long_lock_item.get("sl_alerted")))
         self.assertIsNone(res_long_be["sl_record"])
+        self.assertIsNone(res_long_be["video_payload"])
 
         # 장기 Stage 1-B (+25% -> +1.5% 본절) 단독 검증
         long_1b_item = {
@@ -1254,6 +1274,380 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertTrue(callable(notifier.generate_signal_chart_bytes))
         self.assertTrue(callable(scanner.run_latest_signal_chart_test))
         self.assertTrue(callable(scanner.run_latest_profit_video_test))
+
+    def test_step1_hotfixes_ckb_ratchet_aria_dna_weekly_and_scoring(self):
+        import analyzer
+        import binance_analyzer
+        import config
+        import position_tracker
+        import post_templates
+        import scanner
+        import state_manager
+        import weekly_report
+
+        tp_params = {
+            "tp1_min_pct": 6.5, "tp2_min_pct": 12.0, "tp3_min_pct": 19.5,
+            "trail_drop_pct": 5.5, "long_trail_drop_pct": 12.0,
+        }
+        neutral_regime = {"macro_regime": "BTC_NEUTRAL_MACRO", "policy": dict(config.REGIME_POLICY["BTC_NEUTRAL_MACRO"])}
+        t0 = 1_800_000_000
+        t0_ms = t0 * 1000
+
+        # 1) 장기 -7.29% 방어선 갭 이탈 -> sl_alerted=True, trailing_closed=False, defense_gap_sl=True, video_payload=None, pm_sl_payload=None(<0.90*stop_p)
+        gap_item = {
+            "symbol": "GAPUSDT", "track_type": "TRACK_D", "is_long_term": True,
+            "created_at": t0, "entry_price": 1.0,
+            "initial_stop_price": 0.80, "stop_price": 1.18, "sl_pct": 20,
+            "tps": [1.26, 1.50, 2.10], "tp_pcts": [26.0, 50.0, 110.0],
+            "tp1_hit": True, "long_stage1a_armed": True, "long_be_armed": True, "tp1_be_armed": True,
+            "long_lock15_armed": True, "long_lock15_armed_ts_ms": t0_ms + 3_600_000,
+            "max_high_price": 1.42, "max_favorable_pct": 42.0,
+        }
+        df_gap_1h = pd.DataFrame({
+            "timestamp": [t0_ms, t0_ms + 3_600_000, t0_ms + 7_200_000],
+            "open": [1.0, 1.38, 1.18], "high": [1.42, 1.42, 1.19], "low": [0.99, 1.19, 0.90],
+            "close": [1.38, 1.25, 0.9286], "volume": [100.0, 120.0, 300.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_gap_1h),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=pd.DataFrame()),
+        ):
+            res_gap = position_tracker.evaluate_single_tracked_1m("GAPUSDT", gap_item, t0 + 10_900, tp_params, market_regime=neutral_regime)
+        self.assertTrue(gap_item.get("sl_alerted"))
+        self.assertTrue(gap_item.get("defense_gap_sl"))
+        self.assertFalse(bool(gap_item.get("trailing_closed")))
+        self.assertEqual(gap_item.get("close_type"), "DEFENSE_GAP_SL")
+        self.assertIsNone(res_gap["video_payload"])
+        self.assertIsNotNone(res_gap["sl_record"])
+        self.assertIsNone(res_gap["pm_sl_payload"])  # 0.9286 < 1.18 * 0.90 = 1.062
+        gap_txt = "\n".join(res_gap["messages"])
+        self.assertIn("방어선 갭 이탈 손실 마감", gap_txt)
+        self.assertNotIn("수익 잠금", gap_txt)
+        self.assertNotIn("무손실", gap_txt)
+
+        # 2) $CKB Pre-TP3 고점 래칫(+128.0% -> ~+100.64% 잠금, 1H 종가 1.98 이탈 시 +97%대 PROFIT_LOCK)
+        ckb_item = {
+            "symbol": "CKBUSDT", "track_type": "TRACK_D", "is_long_term": True,
+            "created_at": t0, "entry_price": 1.0,
+            "initial_stop_price": 0.80, "stop_price": 0.80, "sl_pct": 20,
+            "tps": [1.26, 1.50, 2.52], "tp_pcts": [26.0, 50.0, 152.0],
+        }
+        df_ckb_climb = pd.DataFrame({
+            "timestamp": [t0_ms, t0_ms + 3_600_000],
+            "open": [1.0, 1.55], "high": [1.55, 2.28], "low": [0.99, 1.52],
+            "close": [1.52, 2.20], "volume": [200.0, 500.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_ckb_climb),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines") as m_ckb_1m,
+        ):
+            res_ckb_arm = position_tracker.evaluate_single_tracked_1m("CKBUSDT", ckb_item, t0 + 7300, tp_params, market_regime=neutral_regime)
+        m_ckb_1m.assert_not_called()
+        self.assertTrue(ckb_item.get("ratchet100_alerted"))
+        self.assertAlmostEqual(ckb_item.get("stop_price"), round(2.28 * 0.88, 6), places=6)
+        self.assertTrue(any("고수익 래칫(+100%+)" in m for m in res_ckb_arm["messages"]))
+
+        df_ckb_exit = pd.DataFrame({
+            "timestamp": [t0_ms, t0_ms + 3_600_000, t0_ms + 7_200_000],
+            "open": [1.0, 1.55, 2.20], "high": [1.55, 2.28, 2.20], "low": [0.99, 1.52, 1.96],
+            "close": [1.52, 2.20, 1.98], "volume": [200.0, 500.0, 400.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_ckb_exit),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=pd.DataFrame()),
+        ):
+            res_ckb_exit = position_tracker.evaluate_single_tracked_1m("CKBUSDT", ckb_item, t0 + 10_900, tp_params, market_regime=neutral_regime)
+        self.assertTrue(ckb_item.get("trailing_closed"))
+        self.assertEqual(ckb_item.get("close_type"), "PROFIT_LOCK")
+        self.assertGreater(ckb_item.get("tp3_at", 0), 0)
+        self.assertAlmostEqual(ckb_item.get("realized_weighted_pct"), 97.85, places=2)
+        self.assertIsNone(res_ckb_exit["video_payload"])
+
+        # 3) $ELSA(+16.97%) 장기 수익 잠금 & 4) 본절(-0.2% BE_PROTECTED vs +0.8% BE_PROFIT) + 6) 장중 +10.5% 급락 비상 마감
+        elsa_item = {
+            "symbol": "ELSAUSDT", "track_type": "TRACK_D", "is_long_term": True,
+            "created_at": t0, "entry_price": 1.0, "initial_stop_price": 0.80, "stop_price": 1.18, "sl_pct": 20,
+            "tps": [1.26, 1.50, 2.10], "tp1_hit": True, "long_stage1a_armed": True, "long_be_armed": True,
+            "tp1_be_armed": True, "long_lock15_armed": True, "long_lock15_armed_ts_ms": t0_ms + 3_600_000,
+            "max_high_price": 1.42, "max_favorable_pct": 42.0,
+        }
+        df_elsa_exit = pd.DataFrame({
+            "timestamp": [t0_ms, t0_ms + 3_600_000, t0_ms + 7_200_000],
+            "open": [1.0, 1.38, 1.25], "high": [1.42, 1.42, 1.25], "low": [0.99, 1.20, 1.15],
+            "close": [1.38, 1.25, 1.1712], "volume": [100.0, 120.0, 140.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_elsa_exit),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=pd.DataFrame()),
+        ):
+            res_elsa = position_tracker.evaluate_single_tracked_1m("ELSAUSDT", elsa_item, t0 + 10_900, tp_params, market_regime=neutral_regime)
+        self.assertTrue(elsa_item.get("trailing_closed"))
+        self.assertEqual(elsa_item.get("close_type"), "PROFIT_LOCK")
+        self.assertGreater(elsa_item.get("tp3_at", 0), 0)
+        self.assertGreater(elsa_item.get("closed_at", 0), 0)
+        self.assertAlmostEqual(elsa_item.get("realized_weighted_pct"), 16.97, places=2)
+        self.assertIsNone(res_elsa["video_payload"])
+
+        be_prot_item = {
+            "symbol": "BEPROTUSDT", "track_type": "TRACK_A", "is_long_term": False,
+            "created_at": t0, "entry_price": 1.0, "initial_stop_price": 0.94, "stop_price": 1.005, "sl_pct": 6,
+            "tps": [1.07, 1.15, 1.25], "tp1_hit": True, "tp1_alerted": True, "tp1_be_armed": True,
+            "tp1_armed_ts_ms": t0_ms + 60_000, "tp1_be_armed_ts_ms": t0_ms + 900_000,
+            "max_high_price": 1.11, "max_favorable_pct": 11.0,
+        }
+        df_be_prot = pd.DataFrame({
+            "timestamp": [t0_ms, t0_ms + 900_000, t0_ms + 1_800_000],
+            "open": [1.0, 1.08, 1.05], "high": [1.08, 1.11, 1.05], "low": [0.99, 1.04, 0.997],
+            "close": [1.075, 1.06, 0.9995], "volume": [100.0, 110.0, 120.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_be_prot),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=pd.DataFrame()),
+        ):
+            res_be_prot = position_tracker.evaluate_single_tracked_1m("BEPROTUSDT", be_prot_item, t0 + 2760, tp_params, market_regime=neutral_regime)
+        self.assertTrue(be_prot_item.get("be_closed"))
+        self.assertEqual(be_prot_item.get("close_type"), "BE_PROTECTED")
+        self.assertIsNone(res_be_prot["video_payload"])
+        self.assertIsNone(res_be_prot["sl_record"])
+
+        long_em_prof_item = {
+            "symbol": "LONGEMPROFUSDT", "track_type": "TRACK_D", "is_long_term": True,
+            "created_at": t0, "entry_price": 1.0, "initial_stop_price": 0.80, "stop_price": 1.18, "sl_pct": 20,
+            "tps": [1.26, 1.50, 2.10], "tp1_hit": True, "long_stage1a_armed": True, "long_be_armed": True,
+            "tp1_be_armed": True, "long_lock15_armed": True, "long_lock15_armed_ts_ms": t0_ms + 3_600_000,
+            "max_high_price": 1.42, "max_favorable_pct": 42.0,
+        }
+        df_1h_open_crash = pd.DataFrame({
+            "timestamp": [t0_ms, t0_ms + 3_600_000],
+            "open": [1.0, 1.25], "high": [1.42, 1.26], "low": [0.99, 1.10],
+            "close": [1.38, 1.105], "volume": [100.0, 400.0],
+        })
+        df_1m_open_crash = pd.DataFrame({
+            "timestamp": [t0_ms + 4_500_000], "open": [1.15], "high": [1.15], "low": [1.10], "close": [1.105], "volume": [200.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_1h_open_crash),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df_1m_open_crash),
+        ):
+            res_em_prof = position_tracker.evaluate_single_tracked_1m("LONGEMPROFUSDT", long_em_prof_item, t0 + 4600, tp_params, market_regime=neutral_regime)
+        self.assertTrue(long_em_prof_item.get("trailing_closed"))
+        self.assertEqual(long_em_prof_item.get("close_type"), "PROFIT_LOCK")
+        self.assertAlmostEqual(long_em_prof_item.get("realized_weighted_pct"), 10.35, places=2)
+        self.assertIsNone(res_em_prof["video_payload"])
+
+        # 5) 마감 5분 뒤 즉시 재포착 차단(_closed_profit_recently / is_closed_profit_recently) + state_manager 라운드트립
+        ci_bless = scanner.get_latest_symbol_close_info("ELSAUSDT", {"ELSAUSDT": elsa_item}, {}, {})
+        self.assertTrue(scanner.is_closed_profit_recently(ci_bless, t0 + 10_900 + 300))
+        ci_be_prot = scanner.get_latest_symbol_close_info("BEPROTUSDT", {"BEPROTUSDT": be_prot_item}, {}, {})
+        self.assertTrue(scanner.is_closed_profit_recently(ci_be_prot, t0 + 2760 + 300))
+
+        # 7) 단기 1-A 완충($ARIA -3.8% 장중 급락 -> -3.5% 비상 하드스탑 + 실제 완충방어선 가격 표기)
+        aria_item = {
+            "symbol": "ARIAUSDT", "track_type": "TRACK_A", "is_long_term": False,
+            "created_at": t0, "entry_price": 1.0, "initial_stop_price": 0.94, "stop_price": 0.98, "sl_pct": 6,
+            "tps": [1.07, 1.15, 1.25], "tp1_hit": True, "tp1_alerted": True, "tp1_armed_ts_ms": t0_ms + 60_000,
+            "max_high_price": 1.075, "max_favorable_pct": 7.5,
+        }
+        df_aria_15m = pd.DataFrame({
+            "timestamp": [t0_ms], "open": [1.0], "high": [1.075], "low": [0.99], "close": [1.02], "volume": [100.0],
+        })
+        df_aria_1m = pd.DataFrame({
+            "timestamp": [t0_ms + 1_200_000], "open": [0.98], "high": [0.98], "low": [0.96], "close": [0.962], "volume": [200.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_aria_15m),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df_aria_1m),
+        ):
+            res_aria = position_tracker.evaluate_single_tracked_1m("ARIAUSDT", aria_item, t0 + 1250, tp_params, market_regime=neutral_regime)
+        self.assertTrue(aria_item.get("sl_alerted"))
+        aria_txt = "\n".join(res_aria["messages"])
+        self.assertIn("완충방어선 0.9800", aria_txt)
+        self.assertIn("초기SL 0.9400", aria_txt)
+
+        # 8) 장기 1-A 완충($DGAI -5.0% / -9.0% 비상) 실제 완충방어선 표기
+        dgai_item = {
+            "symbol": "DGAIUSDT", "track_type": "TRACK_D", "is_long_term": True,
+            "created_at": t0, "entry_price": 1.0, "initial_stop_price": 0.80, "stop_price": 0.95, "sl_pct": 20,
+            "tps": [1.26, 1.50, 2.00], "long_stage1a_armed": True, "tp1_armed_ts_ms": t0_ms + 3_600_000,
+            "max_high_price": 1.19, "max_favorable_pct": 19.0,
+        }
+        df_dgai_1h = pd.DataFrame({
+            "timestamp": [t0_ms, t0_ms + 3_600_000, t0_ms + 7_200_000],
+            "open": [1.0, 1.15, 0.98], "high": [1.19, 1.18, 0.99], "low": [0.99, 0.96, 0.93],
+            "close": [1.15, 1.02, 0.942], "volume": [100.0, 120.0, 150.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "fetch_klines", return_value=df_dgai_1h),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=pd.DataFrame()),
+        ):
+            res_dgai = position_tracker.evaluate_single_tracked_1m("DGAIUSDT", dgai_item, t0 + 10_900, tp_params, market_regime=neutral_regime)
+        self.assertTrue(dgai_item.get("sl_alerted"))
+        dgai_txt = "\n".join(res_dgai["messages"])
+        self.assertIn("완충방어선 0.9500", dgai_txt)
+        self.assertIn("초기SL 0.8000", dgai_txt)
+
+        # 9) weekly_report: 과거 장기 음수 BE 레코드 -> SL 교정 & 합계 100% 일치
+        ep_bigtime = {
+            "symbol": "BIGTIMEUSDT", "track_type": "TRACK_D", "is_long_term": True,
+            "created_at": t0 - 15 * 86400, "entry_price": 1.0, "sl_alerted": False,
+            "be_closed": True, "closed_alerted": True, "realized_weighted_pct": -7.29, "be_at": t0 - 86400,
+        }
+        cls_bt = weekly_report.classify_episode_by_actual_flags(ep_bigtime)
+        self.assertTrue(cls_bt["sl"])
+        self.assertFalse(cls_bt["trailing_closed"])
+        ep_bad_win = {
+            "symbol": "BADWINUSDT", "track_type": "TRACK_A", "entry_price": 1.0,
+            "tp2_hit": True, "tp3_completed": True, "closed_alerted": True, "realized_weighted_pct": -1.5,
+        }
+        cls_bw = weekly_report.classify_episode_by_actual_flags(ep_bad_win)
+        self.assertTrue(cls_bw["sl"])
+        self.assertFalse(cls_bw["trailing_closed"])
+
+        wk_now = int(time.time())
+        wk_state = {
+            "tracked": {}, "sl_history": {},
+            "signal_episodes": {
+                f"W1_{wk_now - 3600}": {"symbol": "W1USDT", "created_at": wk_now - 3600, "track_type": "TRACK_A", "entry_price": 1.0, "tp2_hit": True, "tp3_completed": True, "closed_alerted": True, "realized_weighted_pct": 12.0, "tp3_at": wk_now - 600},
+                f"W2_{wk_now - 3600}": {"symbol": "W2USDT", "created_at": wk_now - 3600, "track_type": "TRACK_A", "entry_price": 1.0, "sl_alerted": True, "closed_alerted": True, "realized_weighted_pct": -6.15, "sl_at": wk_now - 600},
+                f"W3_{wk_now - 3600}": {"symbol": "W3USDT", "created_at": wk_now - 3600, "track_type": "TRACK_A", "entry_price": 1.0, "be_closed": True, "closed_alerted": True, "realized_weighted_pct": -0.20, "be_at": wk_now - 600},
+                f"W4_{wk_now - 3600}": {"symbol": "W4USDT", "created_at": wk_now - 3600, "track_type": "TRACK_D", "is_long_term": True, "entry_price": 1.0, "max_high_price": 1.1},
+                f"PLWIN_{wk_now - 10 * 86400}": {"symbol": "PLWINUSDT", "created_at": wk_now - 10 * 86400, "track_type": "TRACK_D", "is_long_term": True, "entry_price": 1.0, "trailing_closed": True, "closed_alerted": True, "realized_weighted_pct": 25.0, "closed_at": wk_now - 3600},
+                f"PLBE_{wk_now - 10 * 86400}": {"symbol": "PLBEUSDT", "created_at": wk_now - 10 * 86400, "track_type": "TRACK_D", "is_long_term": True, "entry_price": 1.0, "be_closed": True, "closed_alerted": True, "realized_weighted_pct": -0.20, "be_at": wk_now - 3600},
+                f"PLGAP_{wk_now - 10 * 86400}": {"symbol": "PLGAPUSDT", "created_at": wk_now - 10 * 86400, "track_type": "TRACK_D", "is_long_term": True, "entry_price": 1.0, "sl_alerted": False, "be_closed": True, "closed_alerted": True, "realized_weighted_pct": -7.29, "be_at": wk_now - 3600},
+            },
+        }
+        wk_sent = []
+        with (
+            mock.patch.object(weekly_report, "load_merged_state_readonly", return_value=wk_state),
+            mock.patch.object(weekly_report, "backfill_in_memory_only"),
+            mock.patch.object(weekly_report, "get_scanner_candidates", return_value=([], 0.0, {})),
+            mock.patch.object(weekly_report, "send_telegram_weekly", side_effect=lambda txt: wk_sent.append(txt) or True),
+        ):
+            weekly_report.main()
+        self.assertEqual(len(wk_sent), 1)
+        self.assertIn("확정마감 3건 [수익 1 · 손절 1 · 본절/만료 1] / 실시간 홀딩 1건", wk_sent[0])
+        self.assertIn("과거 진입 장기 포지션 (3건)]: 익절 1건 · 손절 1건 · 본절 1건", wk_sent[0])
+
+        # state_manager 신규 필드 라운드트립
+        ep_ledger = {}
+        state_manager.sync_episode_ledger(ep_ledger, "CKBUSDT", ckb_item)
+        saved_ep = ep_ledger[f"CKBUSDT_{t0}"]
+        self.assertEqual(saved_ep["close_type"], "PROFIT_LOCK")
+        self.assertTrue(saved_ep["ratchet100_alerted"])
+        self.assertGreater(saved_ep["closed_at"], 0)
+        self.assertGreater(saved_ep["long_ratchet_armed_ts_ms"], 0)
+
+        # 10) DNA 레거시 마이그레이션 + BEAR 폴백 + _load_dna_summary_line
+        with tempfile.TemporaryDirectory() as td:
+            dna_p = os.path.join(td, "dna.json")
+            legacy_doc = {
+                "samples": [
+                    {
+                        "dna_version": binance_analyzer.DNA_VERSION,
+                        "symbol": f"LEG{i}USDT",
+                        "timestamp": t0 - 86400,
+                        "change_24h": 12.0 + i,
+                        "caught_by_scanner": False,
+                        "caught_track": "MISSED",
+                        "pre_bb_width": 5.0,
+                        "pre_vol_dry_ratio": 0.65,
+                        "launch_vol_mult": 3.0,
+                        "pre_rsi6": 50.0,
+                        "pre_1h_ma20_dist": 0.5,
+                        "pattern_tag": "초응축 돌파 폭발",
+                    }
+                    for i in range(6)
+                ]
+            }
+            Path(dna_p).write_text(json.dumps(legacy_doc), encoding="utf-8")
+            with (
+                mock.patch.object(binance_analyzer, "DNA_PROFILE_FILE", dna_p),
+                mock.patch.object(analyzer, "DNA_PROFILE_FILE", dna_p),
+                mock.patch.object(weekly_report, "DNA_PROFILE_FILE", dna_p),
+            ):
+                af = binance_analyzer.update_top5_dna_profile([], t0, active_btc_regime="BEAR")
+                self.assertEqual(af["total_sample_count"], 6)
+                analyzer._DNA_FORMULA_CACHE.clear()
+                loaded_f = analyzer._load_active_top5_dna_formula("BTC_BEAR_MACRO")
+                self.assertIsNotNone(loaded_f)
+                self.assertEqual(loaded_f["sample_count"], 6)
+                dna_summary = weekly_report._load_dna_summary_line()
+                self.assertIn("전체누적 6건", dna_summary)
+
+        # 11) post_templates 상세 브리핑 100% 유지 + 레짐 + TP1 2단계 + TP3 35%
+        brief = post_templates.build_briefing_message({
+            "symbol": "TSTUSDT", "base_coin": "TST", "track_type": "TRACK_A", "is_long_term": False,
+            "macro_regime": "BTC_BEAR_MACRO", "track_title": "🚀 [Track A]", "score": 92,
+            "price": 1.0, "change_24h": 6.5, "turnover_m": 25.0, "oi_m": 6.0, "oi_ratio": 24.0,
+            "market_cap_m": 30.0, "oi_mc_pct": 20.0, "turn_mc_pct": 83.3, "ls_source": "OKX",
+            "top_ls": 1.6, "retail_ls": 0.85, "ls_divergence": 1.88,
+            "funding_pct": -0.01, "htf_status": "1H 정배열지지", "rsi6_15m": 58.0, "kdj_j_15m": 65.0,
+            "entry_low": 0.997, "entry_high": 1.0015, "stop_price": 0.94, "sl_pct": 6,
+            "tps": [1.08, 1.15, 1.24], "tp_pcts": [8.0, 15.0, 24.0],
+            "tp_labels": ["1차", "2차", "3차"], "reasons": ["근거1"],
+            "tp3_partial_pct": 35, "trail_drop_pct": 5.5,
+        })
+        self.assertIn("레짐: 1단 BEAR(방어)", brief)
+        self.assertIn("TP1·2단계방어", brief)
+        self.assertIn("TP3·35% 익절", brief)
+        self.assertIn("잔여 65%", brief)
+        self.assertIn("시총 30.0M", brief)
+
+        # 12) +5점 알파 캡핑 & 24h>=22% + RSI6>=70 => -4점 과열 감점 (소스 + 실실행)
+        an_src = (REPO_ROOT / "analyzer.py").read_text(encoding="utf-8")
+        self.assertIn("capped_pos_alpha = min(5,", an_src)
+        self.assertIn("change_24h >= 22.0 and rsi6_15m >= 70.0", an_src)
+
+        n_ov = 100
+        g_o, g_h, g_l, g_c, g_v = [], [], [], [], []
+        for idx in range(n_ov - 3):
+            base_px = 1.000 + (0.0015 if idx % 2 == 0 else -0.0015)
+            prev_px = 1.000 + (-0.0015 if idx % 2 == 0 else 0.0015)
+            g_o.append(prev_px)
+            g_c.append(base_px)
+            g_h.append(max(prev_px, base_px) + 0.0015)
+            g_l.append(min(prev_px, base_px) - 0.0015)
+            g_v.append(1000.0)
+        g_o += [1.0015, 0.9985, 1.0010]
+        g_c += [0.9985, 1.0010, 1.0090]
+        g_h += [1.0020, 1.0020, 1.0100]
+        g_l += [0.9975, 0.9980, 1.0005]
+        g_v += [800.0, 1100.0, 3000.0]
+        df15_ov = pd.DataFrame({"timestamp": [i * 900_000 for i in range(n_ov)], "open": g_o, "high": g_h, "low": g_l, "close": g_c, "volume": g_v})
+        df1h_ov = pd.DataFrame({"timestamp": [i * 3_600_000 for i in range(80)], "open": [0.95 + i * 0.0006 for i in range(80)], "high": [0.96 + i * 0.0006 for i in range(80)], "low": [0.94 + i * 0.0006 for i in range(80)], "close": [0.955 + i * 0.0006 for i in range(80)], "volume": [2000.0] * 80})
+        df1d_ov = df1h_ov.iloc[:40].copy()
+        ov_mock = {"score_adj": 0, "market_cap_m": 25.0, "oi_mc_pct": 12.0, "turn_mc_pct": 50.0, "ls_source": "OKX", "top_ls": 1.4, "retail_ls": 0.85, "ls_divergence": 1.65, "reasons": []}
+
+        def _ov_coin(chg24):
+            return {
+                "symbol": "OVHTUSDT", "price": 1.009, "change_24h": chg24,
+                "turnover_m": 10.0, "oi_m": 2.6, "funding_pct": -0.025,
+                "index_price": 1.012, "basis_pct": -0.30, "spread_pct": 0.05, "funding_interval_h": 4,
+            }
+
+        def _ov_router(s, interval="15", limit=120):
+            return df15_ov.copy() if interval == "15" else df1h_ov.copy()
+
+        with (
+            mock.patch.object(analyzer, "fetch_klines", side_effect=_ov_router),
+            mock.patch.object(analyzer, "_fetch_1d_and_1w", return_value=(df1d_ov.copy(), df1d_ov.copy())),
+            mock.patch.object(analyzer, "_evaluate_supply_overlay", return_value=ov_mock),
+            mock.patch.object(analyzer, "_evaluate_weekly_daily_pro_filter", return_value={"allow": True, "score_adj": -3, "reasons": [], "htf_tag": "1D강세"}),
+            mock.patch.object(analyzer, "_get_session_adjustment", return_value=(0, "")),
+            mock.patch.object(analyzer, "_calc_rsi", return_value=pd.Series([52.0] * (n_ov - 2) + [60.0, 73.2])),
+            mock.patch.object(analyzer.wave_engine, "evaluate_wave_bonus", return_value=(0, "")),
+            mock.patch.object(analyzer, "fetch_smart_money_ls_ratio", return_value=None),
+            mock.patch.object(analyzer.postmortem, "get_setup_penalty", return_value=0),
+        ):
+            r_cool = analyzer.analyze_symbol(_ov_coin(5.0), market_regime={"gate_mode": "COUNTER_TREND_ONLY", "macro_regime": "BTC_BULL_MACRO", "btc_1h_pct": 0.5, "btc_4h_pct": 1.0}, scan_long_term=False, min_score_short=88, min_score_long=88)
+            r_hot = analyzer.analyze_symbol(_ov_coin(25.7), market_regime={"gate_mode": "COUNTER_TREND_ONLY", "macro_regime": "BTC_BULL_MACRO", "btc_1h_pct": 0.5, "btc_4h_pct": 1.0}, scan_long_term=False, min_score_short=88, min_score_long=88)
+        self.assertIsNotNone(r_cool)
+        self.assertIsNotNone(r_hot)
+        self.assertEqual(r_cool["rsi6_15m"], 73.2)
+        self.assertEqual(r_cool["score"] - r_hot["score"], 4)
+        self.assertLess(r_cool["score"], 99)  # +5점 캡핑 없이는 100->99 클리핑될 점수대
+        self.assertEqual(r_hot["tp3_partial_pct"], 35)
+        self.assertEqual(r_hot["macro_regime"], "BTC_BULL_MACRO")
 
 
 if __name__ == "__main__":

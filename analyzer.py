@@ -72,7 +72,7 @@ def _safe_get_market_cap_m(symbol_or_base, allow_on_demand=False, turnover_m=0.0
 
 
 def _load_active_top5_dna_formula(macro_regime="BTC_NEUTRAL_MACRO"):
-    """스레드 안전 top5_dna_profile.json 로더 (레짐별 BEAR_DNA / BULL_DNA 분리 로드 · >=5건 표본 시 활성)"""
+    """스레드 안전 top5_dna_profile.json 로더 (레짐별 BEAR_DNA/BULL_DNA 우선 로드 + LEGACY_CLEAN 폴백 · >=5건 표본 시 활성)"""
     regime_u = str(macro_regime or "BTC_NEUTRAL_MACRO").upper()
     reg_key = "BEAR" if regime_u == "BTC_BEAR_MACRO" else "BULL"
     now = time.time()
@@ -80,6 +80,14 @@ def _load_active_top5_dna_formula(macro_regime="BTC_NEUTRAL_MACRO"):
         cached = _DNA_FORMULA_CACHE.get(reg_key)
         if isinstance(cached, dict) and (now - to_float(cached.get("ts"), 0.0)) < 600:
             return cached.get("formula")
+
+    def _is_valid_formula(cand_obj):
+        return bool(
+            isinstance(cand_obj, dict)
+            and cand_obj.get("enabled")
+            and str(cand_obj.get("dna_version") or "") == REQUIRED_DNA_VERSION
+            and int(to_float(cand_obj.get("sample_count"), 0)) >= 5
+        )
 
     formula = None
     if os.path.exists(DNA_PROFILE_FILE):
@@ -90,19 +98,22 @@ def _load_active_top5_dna_formula(macro_regime="BTC_NEUTRAL_MACRO"):
                 reg_formulas = raw.get("regime_formulas")
                 cand = None
                 if isinstance(reg_formulas, dict):
-                    cand = reg_formulas.get(f"{reg_key}_DNA") or reg_formulas.get(reg_key)
-                if cand is None:
+                    primary = reg_formulas.get(f"{reg_key}_DNA") or reg_formulas.get(reg_key)
+                    if _is_valid_formula(primary):
+                        cand = primary
+                    else:
+                        for fb_key in ("NEUTRAL_DNA", "LEGACY_CLEAN", "BULL_DNA" if reg_key == "BEAR" else "BEAR_DNA"):
+                            fb = reg_formulas.get(fb_key)
+                            if _is_valid_formula(fb):
+                                cand = fb
+                                break
+                if not _is_valid_formula(cand):
                     af = raw.get("active_dna_formula")
-                    if isinstance(af, dict):
+                    if _is_valid_formula(af):
                         af_reg = str(af.get("btc_regime") or "").upper()
-                        if (not af_reg) or (af_reg == reg_key):
+                        if af_reg in ("", reg_key, "LEGACY_CLEAN", "NEUTRAL", "BTC_NEUTRAL_MACRO"):
                             cand = af
-                if (
-                    isinstance(cand, dict)
-                    and cand.get("enabled")
-                    and str(cand.get("dna_version") or "") == REQUIRED_DNA_VERSION
-                    and int(to_float(cand.get("sample_count"), 0)) >= 5
-                ):
+                if _is_valid_formula(cand):
                     formula = cand
         except Exception:
             pass
@@ -800,6 +811,8 @@ def analyze_symbol(
                         "stop_price": stop_price,
                         "sl_pct": LONGTERM_SL_PCT,
                         "sl_note": f"장기 고정손절(-{LONGTERM_SL_PCT}%)",
+                        "tp3_partial_pct": int(round(float(getattr(cfg, "LONG_TP3_PARTIAL_WEIGHT", 0.35)) * 100)),
+                        "trail_drop_pct": float(policy.get("long_tp3_trail_drop", 12.0)),
                         "tps": tps,
                         "tp_pcts": tp_pcts,
                         "tp_labels": tp_labels,
@@ -824,7 +837,7 @@ def analyze_symbol(
     swing_high_ref = to_float(highs.iloc[-min(len(highs) - 1, 48):-1].max(), price * 1.03)
 
     supply_score = (6 if oi_ratio >= 20.0 else (5 if oi_ratio >= 9.0 else 3)) + (5 if funding_pct < -0.008 else (4 if funding_pct <= 0.012 else 2))
-    rsi_chase_pen = -2 if rsi6_15m >= 74.0 else 0
+    rsi_chase_pen = -4 if (change_24h >= 22.0 and rsi6_15m >= 70.0) else (-2 if rsi6_15m >= 74.0 else 0)
     btc_tail_bonus = 1 if btc_1h_pct >= 0.30 else (-2 if btc_1h_pct <= -1.20 else 0)
     basis_adj = -4 if basis_pct > 0.40 else (2 if (has_index_ref and basis_pct <= 0.10) else 0)
 
@@ -850,17 +863,18 @@ def analyze_symbol(
         capped_tech = min(83, int(tech_sc))
         btc_adj = 0 if tk in ("TRACK_E", "TRACK_F") else btc_tail_bonus
         bleed_pen = -2 if (alt_bleed and tk in ("TRACK_A", "TRACK_B", "TRACK_H")) else 0
+        struct_parts = (int(oi_q["bonus"]), int(btc_adj), int(basis_adj), int(extra_bonus))
+        capped_pos_alpha = min(5, sum(max(0, x) for x in struct_parts))
+        neg_alpha = sum(min(0, x) for x in struct_parts)
         raw_sc = (
             capped_tech
             + supply_score
-            + oi_q["bonus"]
+            + capped_pos_alpha
+            + neg_alpha
             + sess_adj
             + wave_bonus
             + rsi_chase_pen
-            + btc_adj
-            + basis_adj
             + bleed_pen
-            + int(extra_bonus)
             - _get_pm_penalty(tk, vol_metric)
         )
         tk_cut = short_fg_cut if tk in ("TRACK_F", "TRACK_G") else short_cut
@@ -1426,6 +1440,8 @@ def analyze_symbol(
         "stop_price": stop_price,
         "sl_pct": FIXED_SL_PCT,
         "sl_note": f"고정손절(-{FIXED_SL_PCT}%)",
+        "tp3_partial_pct": int(round(float(getattr(cfg, "SHORT_TP3_PARTIAL_WEIGHT", 0.35)) * 100)),
+        "trail_drop_pct": float(policy.get("short_tp3_trail_drop", 5.5)),
         "tps": tps,
         "tp_pcts": tp_pcts,
         "tp_labels": tp_labels,

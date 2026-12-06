@@ -55,11 +55,13 @@ ALL_LOCK_FLAGS = (
     "tp1_hit", "tp2_hit", "tp3_hit",
     "tp1_alerted", "tp2_alerted", "tp3_alerted",
     "tp1_be_armed", "long_stage1a_armed", "long_be_armed", "long_lock15_armed", "be_closed", "be_protected",
+    "defense_gap_sl", "ratchet60_alerted", "ratchet100_alerted",
     "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
 )
 _TS_MERGE_FIELDS = (
     "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
-    "tp2_armed_ts_ms", "tp3_armed_ts_ms", "be_at", "tp3_at", "sl_at", "expired_at", "last_checked_ts", "peak_ts_ms",
+    "long_ratchet_armed_ts_ms", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
+    "be_at", "tp3_at", "sl_at", "expired_at", "closed_at", "last_checked_ts", "peak_ts_ms",
 )
 _CLOSED_UI_TRIM_FIELDS = frozenset({
     "x_hook_ko", "x_hook_jp", "x_hook_en", "reasons", "entry_low", "entry_high", "swing_high_line",
@@ -67,8 +69,8 @@ _CLOSED_UI_TRIM_FIELDS = frozenset({
 _OPTIONAL_ZERO_FIELDS = frozenset({
     "exit_price", "realized_weighted_pct",
     "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
-    "tp2_armed_ts_ms", "tp3_armed_ts_ms",
-    "be_at", "tp3_at", "sl_at", "expired_at", "last_checked_ts",
+    "long_ratchet_armed_ts_ms", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
+    "be_at", "tp3_at", "sl_at", "expired_at", "closed_at", "last_checked_ts",
     "entry_low", "entry_high", "swing_high_line",
     "oi_m", "oi_ratio", "turnover_m", "hold_minutes",
 })
@@ -98,6 +100,7 @@ def _get_record_anchor_ts(rec):
         return 0
     return max(
         int(to_float(rec.get("created_at"), 0)),
+        int(to_float(rec.get("closed_at"), 0)),
         int(to_float(rec.get("sl_at"), 0)),
         int(to_float(rec.get("tp3_at"), 0)),
         int(to_float(rec.get("be_at"), 0)),
@@ -255,7 +258,7 @@ def _apply_state_cleanup(state, now_ts, rwa_blocked=None):
             continue
 
         is_done = _is_closed_record(t_item)
-        done_ts = int(to_float(t_item.get("sl_at") or t_item.get("tp3_at") or t_item.get("be_at") or t_item.get("expired_at") or c_at, c_at))
+        done_ts = int(to_float(t_item.get("closed_at") or t_item.get("sl_at") or t_item.get("tp3_at") or t_item.get("be_at") or t_item.get("expired_at") or c_at, c_at))
         if is_done and (now_ts - done_ts) > 86400:
             _record_pruned_tracked(state, sym, c_at, now_ts)
             del tracked[sym]
@@ -309,8 +312,8 @@ def _merge_position_record(dst, src):
     if is_long_record(src):
         dst["is_long_term"] = True
 
-    dst_close_ts = max(int(to_float(dst.get(k), 0)) for k in ("tp3_at", "sl_at", "be_at", "expired_at", "last_checked_ts"))
-    src_close_ts = max(int(to_float(src.get(k), 0)) for k in ("tp3_at", "sl_at", "be_at", "expired_at", "last_checked_ts"))
+    dst_close_ts = max(int(to_float(dst.get(k), 0)) for k in ("closed_at", "tp3_at", "sl_at", "be_at", "expired_at", "last_checked_ts"))
+    src_close_ts = max(int(to_float(src.get(k), 0)) for k in ("closed_at", "tp3_at", "sl_at", "be_at", "expired_at", "last_checked_ts"))
 
     src_exit = to_float(src.get("exit_price"), 0.0)
     dst_exit = to_float(dst.get("exit_price"), 0.0)
@@ -322,10 +325,15 @@ def _merge_position_record(dst, src):
     if abs(src_rw) > 0 and (abs(dst_rw) == 0 or src_close_ts >= dst_close_ts):
         dst["realized_weighted_pct"] = src_rw
 
+    if src.get("close_type") and (not dst.get("close_type") or src_close_ts >= dst_close_ts):
+        dst["close_type"] = str(src.get("close_type"))
+    if src.get("display_tps") and not dst.get("display_tps"):
+        dst["display_tps"] = list(src.get("display_tps"))
+
     for num_k in ("turnover_m", "oi_m", "oi_ratio"):
         if to_float(src.get(num_k), 0.0) > 0 and to_float(dst.get(num_k), 0.0) <= 0:
             dst[num_k] = to_float(src.get(num_k))
-    for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy"):
+    for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy", "snapshot_path", "recipe_path"):
         if src.get(str_k) and not dst.get(str_k):
             dst[str_k] = src.get(str_k)
     if src.get("reasons") and not dst.get("reasons"):
@@ -403,6 +411,23 @@ def _merge_state_dicts(base_state, incoming_state):
         if isinstance(ep_ref, dict):
             _merge_position_record(cur_t, ep_ref)
             _merge_position_record(ep_ref, cur_t)
+
+    inc_wm = incoming_state.get("weekly_meta")
+    if isinstance(inc_wm, dict) and inc_wm:
+        cur_wm = base_state.setdefault("weekly_meta", {})
+        for wk_k, wk_v in inc_wm.items():
+            prev_w = cur_wm.get(wk_k)
+            if isinstance(wk_v, dict) and isinstance(prev_w, dict):
+                cur_w_ts = max(int(to_float(prev_w.get("updated_at"), 0)), int(to_float(prev_w.get("published_at"), 0)))
+                inc_w_ts = max(int(to_float(wk_v.get("updated_at"), 0)), int(to_float(wk_v.get("published_at"), 0)))
+                if inc_w_ts >= cur_w_ts:
+                    merged_w = dict(prev_w)
+                    merged_w.update(copy.deepcopy(wk_v))
+                    cur_wm[wk_k] = merged_w
+            elif isinstance(wk_v, (int, float)) and not isinstance(wk_v, bool) and isinstance(prev_w, (int, float)) and not isinstance(prev_w, bool):
+                cur_wm[wk_k] = max(prev_w, wk_v)
+            elif wk_v is not None and (prev_w is None or wk_v):
+                cur_wm[wk_k] = copy.deepcopy(wk_v) if isinstance(wk_v, (dict, list)) else wk_v
     return base_state
 
 
@@ -410,7 +435,7 @@ def _sync_memory_state_in_place(target_state, fresh_state):
     """Git 병합 직후 main() 메모리의 state 및 하위 딕셔너리 참조를 제자리(in-place) 최신화"""
     if not isinstance(target_state, dict) or not isinstance(fresh_state, dict):
         return
-    for key in ("tracked", "alert_history", "sl_history", "signal_episodes", "oi_snapshot", "_pruned_tracked"):
+    for key in ("tracked", "alert_history", "sl_history", "signal_episodes", "oi_snapshot", "_pruned_tracked", "weekly_meta"):
         sub_t = target_state.setdefault(key, {})
         sub_f = fresh_state.get(key)
         if isinstance(sub_t, dict) and isinstance(sub_f, dict):
@@ -512,17 +537,23 @@ def split_and_compact_state(state, now_ts=None):
         else:
             short_s["alert_history"][h_sym] = h_ts
 
+    if isinstance(state.get("weekly_meta"), dict) and state.get("weekly_meta"):
+        short_s["weekly_meta"] = copy.deepcopy(state["weekly_meta"])
+
     return short_s, long_s
 
 
 def _build_git_clean_state(state):
     """Git 저장용 경량 상태 생성 (휘발성 oi_snapshot·런타임 툼스톤 제외)"""
-    return {
+    out = {
         "tracked": state.get("tracked") or {},
         "alert_history": state.get("alert_history") or {},
         "sl_history": state.get("sl_history") or {},
         "signal_episodes": state.get("signal_episodes") or {},
     }
+    if isinstance(state.get("weekly_meta"), dict) and state.get("weekly_meta"):
+        out["weekly_meta"] = state["weekly_meta"]
+    return out
 
 
 def _without_heartbeat(rec):
@@ -573,6 +604,7 @@ def load_state():
     merged = {
         "tracked": {}, "alert_history": {}, "sl_history": {},
         "signal_episodes": {}, "oi_snapshot": {}, "_pruned_tracked": {},
+        "weekly_meta": {},
     }
     _merge_state_dicts(merged, _read_json(LOCAL_RUNTIME_CACHE))
     for path in READ_STATE_FILES:
@@ -643,12 +675,18 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         "tp1_be_armed_ts_ms": int(to_float(t_item.get("tp1_be_armed_ts_ms"), 0)),
         "long_be_armed_ts_ms": int(to_float(t_item.get("long_be_armed_ts_ms"), 0)),
         "long_lock15_armed_ts_ms": int(to_float(t_item.get("long_lock15_armed_ts_ms"), 0)),
+        "long_ratchet_armed_ts_ms": int(to_float(t_item.get("long_ratchet_armed_ts_ms"), 0)),
         "tp2_armed_ts_ms": int(to_float(t_item.get("tp2_armed_ts_ms"), 0)),
         "tp3_armed_ts_ms": int(to_float(t_item.get("tp3_armed_ts_ms"), 0)),
         "be_at": int(to_float(t_item.get("be_at"), 0)),
         "tp3_at": int(to_float(t_item.get("tp3_at"), 0)),
         "sl_at": int(to_float(t_item.get("sl_at"), 0)),
         "expired_at": int(to_float(t_item.get("expired_at"), 0)),
+        "closed_at": int(to_float(t_item.get("closed_at"), 0)),
+        "close_type": str(t_item.get("close_type") or prev.get("close_type") or ""),
+        "snapshot_path": str(t_item.get("snapshot_path") or prev.get("snapshot_path") or ""),
+        "recipe_path": str(t_item.get("recipe_path") or prev.get("recipe_path") or ""),
+        "display_tps": list(t_item.get("display_tps") or prev.get("display_tps") or []),
         "last_checked_ts": int(to_float(t_item.get("last_checked_ts"), 0)),
         **{fg: bool(t_item.get(fg, False)) for fg in ALL_LOCK_FLAGS},
     }

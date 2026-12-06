@@ -87,6 +87,9 @@ LONG_STAGE2_MFE = 40.0
 LONG_STAGE2_LOCK_PCT = 18.0
 LONG_TP3_PARTIAL_WEIGHT = 0.35
 
+# STEP 1 / STEP 4 전환 스위치: 개별 익절 리플레이 영상 자동 발송 기본 비활성화 (Top3·주간 합본 전환 준비)
+AUTO_SEND_SINGLE_PROFIT_VIDEO = False
+
 # 실전 원장 정산용 왕복 테이커 수수료 + 슬리피지 보정치 (%)
 ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.15
 

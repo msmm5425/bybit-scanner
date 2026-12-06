@@ -351,21 +351,40 @@ def get_latest_symbol_close_info(sym_check, tracked, sl_history, signal_episodes
         if not isinstance(rec, dict):
             return
         is_lt = bool(rec.get("is_long_term") or rec.get("track_type") == "TRACK_D")
-        sl_ts = int(to_float(rec.get("sl_at") or rec.get("last_checked_ts") or rec.get("created_at"), 0))
-        tp_ts = int(to_float(rec.get("tp3_at") or rec.get("be_at") or rec.get("last_checked_ts") or rec.get("created_at"), 0))
+        sl_ts = max(
+            int(to_float(rec.get("sl_at"), 0)),
+            int(to_float(rec.get("closed_at"), 0)),
+            int(to_float(rec.get("last_checked_ts"), 0)),
+            int(to_float(rec.get("created_at"), 0)),
+        )
+        tp_ts = max(
+            int(to_float(rec.get("closed_at"), 0)),
+            int(to_float(rec.get("tp3_at"), 0)),
+            int(to_float(rec.get("be_at"), 0)),
+            int(to_float(rec.get("last_checked_ts"), 0)),
+            int(to_float(rec.get("created_at"), 0)),
+        )
 
         if rec.get("sl_alerted") and sl_ts > info["latest_sl_ts"]:
             info["latest_sl_ts"] = sl_ts
 
-        is_profit_close = bool(rec.get("tp3_completed") or rec.get("trailing_closed") or rec.get("closed_alerted"))
-        is_any_non_sl_close = is_profit_close or bool(rec.get("be_closed") or rec.get("be_protected"))
+        is_any_non_sl_close = bool(
+            rec.get("tp3_completed")
+            or rec.get("trailing_closed")
+            or rec.get("be_closed")
+            or rec.get("be_protected")
+            or rec.get("closed_alerted")
+        )
         if is_any_non_sl_close and not rec.get("sl_alerted") and not rec.get("expired_closed"):
             if tp_ts > info["latest_tp_ts"]:
                 info["latest_tp_ts"] = tp_ts
-            if is_profit_close:
-                p_ts = int(to_float(rec.get("tp3_at"), 0))
-                if p_ts > info["latest_profit_tp_ts"]:
-                    info["latest_profit_tp_ts"] = p_ts
+            p_ts = max(
+                int(to_float(rec.get("tp3_at"), 0)),
+                int(to_float(rec.get("closed_at"), 0)),
+                int(to_float(rec.get("be_at"), 0)),
+            ) or tp_ts
+            if p_ts > info["latest_profit_tp_ts"]:
+                info["latest_profit_tp_ts"] = p_ts
 
         if is_lt and (
             rec.get("sl_alerted")
@@ -380,6 +399,8 @@ def get_latest_symbol_close_info(sym_check, tracked, sl_history, signal_episodes
                 int(to_float(rec.get("sl_at"), 0)),
                 int(to_float(rec.get("tp3_at"), 0)),
                 int(to_float(rec.get("be_at"), 0)),
+                int(to_float(rec.get("closed_at"), 0)),
+                int(to_float(rec.get("expired_at"), 0)),
                 int(to_float(rec.get("last_checked_ts"), 0)),
             )
             if c_ts > info["latest_long_close_ts"]:
@@ -403,6 +424,15 @@ def get_latest_symbol_close_info(sym_check, tracked, sl_history, signal_episodes
 
 def _get_symbol_close_history(sym, tracked, sl_history, signal_episodes):
     return get_latest_symbol_close_info(sym, tracked, sl_history, signal_episodes)
+
+
+def is_closed_profit_recently(close_info, now_ts, cooldown_sec=TP_CLOSE_REENTRY_COOLDOWN_SEC):
+    """비-SL(익절·트레일링·본절보호) 마감 후 재진입 쿨다운 이내 여부"""
+    p_ts = max(
+        int(to_float((close_info or {}).get("latest_profit_tp_ts"), 0)),
+        int(to_float((close_info or {}).get("latest_tp_ts"), 0)),
+    )
+    return bool(p_ts > 0 and (int(now_ts) - p_ts) < int(cooldown_sec))
 
 
 def compute_allow_longterm_for_symbol(
@@ -1066,8 +1096,7 @@ def main(scan_long_term=True):
         return _close_info(sym_check)["latest_sl_ts"]
 
     def _closed_profit_recently(sym_check):
-        p_ts = _close_info(sym_check)["latest_profit_tp_ts"]
-        return bool(p_ts > 0 and (now_ts - p_ts) < TP_CLOSE_REENTRY_COOLDOWN_SEC)
+        return is_closed_profit_recently(_close_info(sym_check), now_ts)
 
     to_analyze = []
     allow_long_map = {}

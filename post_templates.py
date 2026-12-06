@@ -187,11 +187,26 @@ def build_briefing_message(res, now_str):
 
     tps, tp_pcts, tp_labels = _safe_tp_triplet(res.get("tps"), res.get("tp_pcts"), price, res.get("tp_labels"))
     reasons = res.get("reasons") or []
-    trail_drop = 10 if is_long else 4
+    default_trail = 12.0 if is_long else 5.5
+    trail_drop = to_float(res.get("trail_drop_pct"), default_trail)
+    trail_str = f"{trail_drop:g}"
+    tp3_part = int(round(to_float(res.get("tp3_partial_pct"), 35)))
+    rem_part = 100 - tp3_part
+    macro_reg_u = str(res.get("macro_regime") or "BTC_NEUTRAL_MACRO").upper()
+    regime_label = (
+        "1단 BEAR(방어)"
+        if macro_reg_u == "BTC_BEAR_MACRO"
+        else ("3단 BULL(공격)" if macro_reg_u == "BTC_BULL_MACRO" else "2단 NEUTRAL(매집)")
+    )
+    tp1_rule = (
+        "+18% 도달시 -5% 완충 → 안착·+25%시 본절+1.5%"
+        if is_long
+        else "터치시 -2% 완충(-3.5%비상) → 안착·+10.5%시 본절+0.5%"
+    )
 
     lines = [
         f"{title} ${base} ({symbol})",
-        f"📌 포지션 구분: 【{horizon}】 | 종합점수: {score}점",
+        f"📌 포지션 구분: 【{horizon}】 | 종합점수: {score}점 | 레짐: {regime_label}",
         f"🕒 포착 시각: {now_str}",
         f"• 현재가: {fmt_price(price)} USDT (24h {chg:+.2f}%)",
         f"• 수급: 거래대금 {turn_m:.1f}M | OI {oi_m:.1f}M (비중 {oi_ratio:.0f}%) | 펀딩 {fund:+.4f}%",
@@ -206,9 +221,9 @@ def build_briefing_message(res, now_str):
         f"🎯 [{'장기 포지션 매매 전략 가이드' if is_long else '매매 전략 가이드'}]",
         f"• 진입 구간: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT",
         f"• 손절가(SL): {fmt_price(sl_p)} USDT (-{sl_pct}% | {sl_note})",
-        f"• 1차 구간(TP1·전량 홀딩): {fmt_price(tps[0])} USDT (+{to_float(tp_pcts[0]):.1f}% | {tp_labels[0]} · 익절 없이 100% 홀딩)",
+        f"• 1차 구간(TP1·2단계방어): {fmt_price(tps[0])} USDT (+{to_float(tp_pcts[0]):.1f}% | {tp_labels[0]} · {tp1_rule})",
         f"• 2차 구간(TP2·전량 홀딩): {fmt_price(tps[1])} USDT (+{to_float(tp_pcts[1]):.1f}% | {tp_labels[1]} · 돌파시 방어선 TP1({fmt_price(tps[0])}) 상향 고정)",
-        f"• 3차 목표(TP3·50% 익절): {fmt_price(tps[2])} USDT (+{to_float(tp_pcts[2]):.1f}% | {tp_labels[2]} · 방어선 TP2 상향 & 잔여 50% 고점 -{trail_drop}% 트레일링)",
+        f"• 3차 목표(TP3·{tp3_part}% 익절): {fmt_price(tps[2])} USDT (+{to_float(tp_pcts[2]):.1f}% | {tp_labels[2]} · 방어선 TP2 상향 & 잔여 {rem_part}% 고점 -{trail_str}% 트레일링)",
     ])
     if reasons:
         lines.append("\n🔍 [포착 근거]")

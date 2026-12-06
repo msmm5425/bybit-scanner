@@ -553,22 +553,54 @@ def _build_regime_dna_formula(pool_samples, reg_tag, now_ts):
     return formula
 
 
+def _is_valid_legacy_migrated_dna(dna):
+    """구 스키마(post_sustain_pct / regime 미기재) 정상 정제 표본 보존 검증"""
+    if not isinstance(dna, dict):
+        return False
+    pre_rsi6 = to_float(dna.get("pre_rsi6"), 99.0)
+    pre_vol_dry = to_float(dna.get("pre_vol_dry_ratio"), 9.9)
+    launch_vol = to_float(dna.get("launch_vol_mult"), 0.0)
+    pre_bb = to_float(dna.get("pre_bb_width"), 99.0)
+    dist_1h = to_float(dna.get("pre_1h_ma20_dist"), 99.0)
+    return (
+        (pre_rsi6 < 68.0)
+        and (0.05 <= pre_vol_dry <= 1.0)
+        and (1.5 <= launch_vol <= 15.0)
+        and (0.5 <= pre_bb <= 12.0)
+        and (-8.0 <= dist_1h <= 8.0)
+    )
+
+
 def update_top5_dna_profile(promoted_or_analyzed, now_ts, active_btc_regime="BULL"):
-    """24h 사후 생존 검증을 통과한 v4_clean_launchpad 표본만 레짐(BEAR/BULL)별로 분리 학습한다."""
+    """24h 사후 생존 검증을 통과한 v4_clean_launchpad 표본만 레짐(BEAR/BULL/LEGACY_CLEAN)별로 분리 학습한다."""
     active_reg = "BEAR" if "BEAR" in str(active_btc_regime or "BULL").upper() else "BULL"
     profile = load_json_safe(DNA_PROFILE_FILE, {"samples": [], "active_dna_formula": {}, "regime_formulas": {}, "updated_at": 0})
     samples = []
     for s in (profile.get("samples") or []):
         if (
-            isinstance(s, dict)
-            and str(s.get("dna_version") or "") == DNA_VERSION
-            and (now_ts - int(to_float(s.get("timestamp"), 0))) <= DNA_RETENTION_SEC
-            and not is_stock_or_tradfi_symbol(s.get("symbol", ""))
-            and _is_clean_dna_sample(s)
+            not isinstance(s, dict)
+            or str(s.get("dna_version") or "") != DNA_VERSION
+            or (now_ts - int(to_float(s.get("timestamp"), 0))) > DNA_RETENTION_SEC
+            or is_stock_or_tradfi_symbol(s.get("symbol", ""))
         ):
-            s_copy = dict(s)
-            s_copy["btc_regime"] = "BEAR" if "BEAR" in str(s_copy.get("btc_regime") or "BULL").upper() else "BULL"
-            samples.append(s_copy)
+            continue
+        has_sustain = "post_sustain_pct" in s and not s.get("legacy_migrated")
+        is_valid = _is_clean_dna_sample(s) if has_sustain else _is_valid_legacy_migrated_dna(s)
+        if not is_valid:
+            continue
+        s_copy = dict(s)
+        raw_reg = str(s_copy.get("btc_regime") or "").upper()
+        if raw_reg in ("BEAR", "BULL"):
+            s_copy["btc_regime"] = raw_reg
+        elif raw_reg in ("LEGACY_CLEAN", "NEUTRAL", "BTC_NEUTRAL_MACRO"):
+            s_copy["btc_regime"] = "LEGACY_CLEAN"
+            s_copy.setdefault("regime", "BTC_NEUTRAL_MACRO")
+            s_copy["legacy_migrated"] = True
+        else:
+            s_copy["btc_regime"] = "LEGACY_CLEAN"
+            s_copy.setdefault("regime", "BTC_NEUTRAL_MACRO")
+            s_copy["legacy_migrated"] = True
+        samples.append(s_copy)
 
     for item in (promoted_or_analyzed or []):
         if not isinstance(item, dict):
@@ -589,12 +621,19 @@ def update_top5_dna_profile(promoted_or_analyzed, now_ts, active_btc_regime="BUL
     samples = samples[:120]
     bear_samples = [s for s in samples if s.get("btc_regime") == "BEAR"]
     bull_samples = [s for s in samples if s.get("btc_regime") == "BULL"]
+    leg_samples = [s for s in samples if s.get("btc_regime") == "LEGACY_CLEAN"]
     bear_formula = _build_regime_dna_formula(bear_samples, "BEAR", now_ts)
     bull_formula = _build_regime_dna_formula(bull_samples, "BULL", now_ts)
+    leg_formula = _build_regime_dna_formula(leg_samples, "LEGACY_CLEAN", now_ts)
 
-    active_formula = bear_formula if active_reg == "BEAR" else bull_formula
+    active_formula = dict(bear_formula if active_reg == "BEAR" else bull_formula)
+    active_formula["total_sample_count"] = len(samples)
     profile["samples"] = samples
-    profile["regime_formulas"] = {"BEAR_DNA": bear_formula, "BULL_DNA": bull_formula}
+    profile["regime_formulas"] = {
+        "BEAR_DNA": bear_formula,
+        "BULL_DNA": bull_formula,
+        "LEGACY_CLEAN": leg_formula,
+    }
     profile["active_dna_formula"] = active_formula
     profile["updated_at"] = now_ts
     save_json_safe(DNA_PROFILE_FILE, profile)
@@ -788,7 +827,7 @@ def main():
     log_lines = [
         f"🧬 [Bybit 백그라운드 학습 완료 ({DNA_VERSION})] ({now_str})",
         f"• 시가총액 캐시(충돌티커 배제): 총 {mc_total}종목 (금회 {mc_fresh}종목) | 자체 MFE({ep_n}건·무편향) 백업 TP: +{p1_l:.1f}% / +{p2_l:.1f}% / +{p3_l:.1f}%",
-        f"• 48h 검증 {len(verified_48h_lines)}건 | 정제 DNA 표본: {dna_formula.get('sample_count', 0)}건 (활성={dna_formula.get('enabled')})",
+        f"• 48h 검증 {len(verified_48h_lines)}건 | 현재레짐 DNA 표본: {dna_formula.get('sample_count', 0)}건 (활성={dna_formula.get('enabled')} | 전체누적 {dna_formula.get('total_sample_count', dna_formula.get('sample_count', 0))}건)",
     ]
     for idx, it in enumerate(analyzed_top5, 1):
         dna = it.get("dna")
