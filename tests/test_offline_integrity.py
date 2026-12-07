@@ -1846,8 +1846,17 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("syncPriceLine('tp'+k", en_html)
             self.assertIn("DISTANCE FROM DETECTION", en_html)
             self.assertIn("cinema-sub-wrap", en_html)
-            self.assertIn("bottom:132px", en_html)
-            self.assertIn("font-size:16.5px", en_html)
+            self.assertIn("bottom:128px", en_html)
+            self.assertIn("font-size:28px", en_html)
+            self.assertIn("font-size:20px", en_html)
+            self.assertIn("font-size:16px", en_html)
+            self.assertEqual(
+                video_signal_v2.V2_TOP_H
+                + video_signal_v2.V2_CHAP_H
+                + video_signal_v2.V2_STAGE_H
+                + video_signal_v2.V2_FOOT_H,
+                1080,
+            )
             self.assertIn(".tv-tag", en_html)
             self.assertIn("barSpacing: 4", en_html)
             self.assertIn("nCand * 0.62", en_html)

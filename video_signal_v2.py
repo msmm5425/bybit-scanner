@@ -60,10 +60,10 @@ RECIPES_DIR = "audio_recipes"
 # 16:9 1920x1080 분할 규격 (우측 폭 480px로 슬림화 + 큰 글씨/황소, 좌측 1440px + 영화 자막)
 V2_LEFT_W = 1440
 V2_RIGHT_W = 480
-V2_TOP_H = 58
-V2_CHAP_H = 28
-V2_STAGE_H = 956
-V2_FOOT_H = 38
+V2_TOP_H = 64
+V2_CHAP_H = 32
+V2_STAGE_H = 942
+V2_FOOT_H = 42
 
 
 def _fmt_usd_compact(v):
@@ -493,64 +493,69 @@ def _render_v2_html(cfg_obj, display_tps, coin_meta, icon_b64, lang="en"):
 *{{box-sizing:border-box;margin:0;padding:0}}
 body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:#050814;color:#e2e8f0;font-family:'Inter','Noto Sans CJK KR','Noto Sans CJK JP','Noto Sans KR',sans-serif;display:flex}}
 .left-col{{width:{V2_LEFT_W}px;height:{VIDEO_H_16X9}px;display:flex;flex-direction:column;border-right:1.5px solid rgba(56,189,248,0.22);position:relative}}
-.right-col{{width:{V2_RIGHT_W}px;height:{VIDEO_H_16X9}px;display:flex;flex-direction:column;padding:12px 16px;gap:9px;background:linear-gradient(180deg,#081124 0%,#050915 100%)}}
-.topbar{{height:{V2_TOP_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#09142b;border-bottom:1px solid rgba(56,189,248,0.2)}}
-.sym-main{{font-size:24px;font-weight:900;color:#fff;letter-spacing:0.4px}}
-.tf-pill{{font-size:12.5px;font-weight:800;color:#38bdf8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.38);padding:4px 12px;border-radius:999px}}
-.tv-ohlc{{display:flex;gap:10px;font-size:12.5px;font-weight:800;color:#94a3b8}}
+.right-col{{width:{V2_RIGHT_W}px;height:{VIDEO_H_16X9}px;display:flex;flex-direction:column;padding:10px 14px;gap:7px;background:linear-gradient(180deg,#081124 0%,#050915 100%);overflow:hidden}}
+.topbar{{height:{V2_TOP_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#09142b;border-bottom:1px solid rgba(56,189,248,0.2);white-space:nowrap}}
+.sym-main{{font-size:28px;font-weight:900;color:#fff;letter-spacing:0.4px;white-space:nowrap}}
+.tf-pill{{font-size:15px;font-weight:800;color:#38bdf8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.38);padding:4px 13px;border-radius:999px;white-space:nowrap}}
+.tv-ohlc{{display:flex;gap:10px;font-size:15.5px;font-weight:800;color:#94a3b8;white-space:nowrap}}
 .tv-val-up{{color:#26a69a}}.tv-val-dn{{color:#ef5350}}
-.chap-bar{{height:{V2_CHAP_H}px;background:#060c1d;display:flex;align-items:center;padding:0 18px;gap:12px;border-bottom:1px solid rgba(148,163,184,0.14)}}
-.chap-track{{flex:1;height:6px;background:rgba(148,163,184,0.2);border-radius:999px;overflow:hidden}}
+.chap-bar{{height:{V2_CHAP_H}px;background:#060c1d;display:flex;align-items:center;padding:0 18px;gap:12px;border-bottom:1px solid rgba(148,163,184,0.14);white-space:nowrap}}
+.chap-track{{flex:1;height:7px;background:rgba(148,163,184,0.2);border-radius:999px;overflow:hidden}}
 .chap-fill{{height:100%;width:0%;background:linear-gradient(90deg,#00e5ff,#00ff9d);border-radius:999px}}
-.chap-lbl{{font-size:12px;font-weight:800;color:#67e8f9;min-width:270px}}
+.chap-lbl{{font-size:15px;font-weight:800;color:#67e8f9;min-width:340px;white-space:nowrap}}
 .chart-stage{{position:relative;width:{V2_LEFT_W}px;height:{V2_STAGE_H}px;background:#050814;overflow:hidden}}
 #chart-el{{position:absolute;inset:4px 4px 4px 4px}}
-.ma-legend{{position:absolute;top:10px;left:14px;z-index:8;display:flex;gap:14px;background:rgba(6,12,28,0.88);border:1px solid #24304a;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:800}}
+.ma-legend{{position:absolute;top:12px;left:16px;z-index:8;display:flex;gap:16px;background:rgba(6,12,28,0.90);border:1px solid #24304a;border-radius:8px;padding:6px 15px;font-size:15.5px;font-weight:800}}
 #zone-overlay{{position:absolute;inset:4px;pointer-events:none;z-index:6}}
 .tv-zone-green{{position:absolute;background:rgba(16,185,129,0.10);border-top:1px dashed rgba(16,185,129,0.45)}}
 .tv-zone-red{{position:absolute;background:rgba(239,68,68,0.13);border-bottom:1.5px dashed rgba(248,113,113,0.65)}}
 #arrow-svg{{position:absolute;inset:4px;width:{V2_LEFT_W - 8}px;height:{V2_STAGE_H - 8}px;pointer-events:none;z-index:10;opacity:0}}
-.tp-tag,.tv-tag{{position:absolute;padding:5px 11px;border-radius:7px;font-size:13px;font-weight:900;color:#04101f;box-shadow:0 4px 14px rgba(0,0,0,0.45);opacity:0;white-space:nowrap;z-index:11}}
-.tv-measure-box{{position:absolute;background:rgba(16,185,129,0.94);color:#fff;font-size:14px;font-weight:900;padding:6px 13px;border-radius:8px;border:1.5px solid #34d399;opacity:0;z-index:12;white-space:nowrap}}
+.tp-tag,.tv-tag{{position:absolute;padding:6px 13px;border-radius:8px;font-size:16px;font-weight:900;color:#04101f;box-shadow:0 4px 14px rgba(0,0,0,0.45);opacity:0;white-space:nowrap;z-index:11}}
+.tv-measure-box{{position:absolute;background:rgba(16,185,129,0.94);color:#fff;font-size:17px;font-weight:900;padding:7px 15px;border-radius:9px;border:1.5px solid #34d399;opacity:0;z-index:12;white-space:nowrap}}
 
-/* 요청사항 #7: 영화처럼 전체 영상(차트) 하단 거래량 위에 가로로 떠있는 시네마 자막! */
-.cinema-sub-wrap{{position:absolute;left:28px;right:96px;bottom:132px;z-index:45;pointer-events:none;display:flex;justify-content:center}}
-.cinema-sub-box{{background:rgba(4,8,20,0.86);backdrop-filter:blur(7px);border:1.5px solid rgba(56,189,248,0.52);border-radius:14px;padding:10px 26px;font-size:23px;font-weight:900;color:#ffffff;text-align:center;line-height:1.34;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1200px;box-shadow:0 8px 26px rgba(0,0,0,0.65)}}
+/* 요청사항 #7: 영화처럼 전체 영상(차트) 하단 거래량 위에 가로로 떠있는 시네마 자막 (전체 확대 폰트 반영)! */
+.cinema-sub-wrap{{position:absolute;left:24px;right:108px;bottom:128px;z-index:45;pointer-events:none;display:flex;justify-content:center}}
+.cinema-sub-box{{background:rgba(4,8,20,0.88);backdrop-filter:blur(7px);border:1.5px solid rgba(56,189,248,0.56);border-radius:15px;padding:12px 30px;font-size:28px;font-weight:900;color:#ffffff;text-align:center;line-height:1.34;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1240px;box-shadow:0 8px 26px rgba(0,0,0,0.65)}}
 
-.footbar{{height:{V2_FOOT_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#060c1d;border-top:1px solid rgba(148,163,184,0.14);font-size:12px;color:#94a3b8}}
+.footbar{{height:{V2_FOOT_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#060c1d;border-top:1px solid rgba(148,163,184,0.14);font-size:14.5px;font-weight:700;color:#94a3b8;white-space:nowrap}}
 
-/* 우측 슬림 정보 패널 (480px) — 큰 폰트(#5) + 큰 AI 황소 */
-.kpi-card{{background:linear-gradient(135deg,#0d1b38,#091229);border:1.5px solid rgba(0,229,255,0.48);border-radius:13px;padding:11px 15px;flex-shrink:0}}
-.kpi-title{{font-size:13.5px;font-weight:900;color:#67e8f9;letter-spacing:0.5px}}
-.kpi-val{{font-size:44px;font-weight:950;color:#00ff9d;line-height:1.06;margin-top:3px}}
-.kpi-sub{{font-size:13.5px;font-weight:800;color:#cbd5e1;margin-top:3px}}
-.profile-card{{background:rgba(15,23,42,0.90);border:1px solid rgba(148,163,184,0.26);border-radius:12px;padding:10px 13px;display:flex;gap:12px;align-items:center;flex-shrink:0}}
+/* 우측 슬림 정보 패널 (480px) — 전체 문구 확대 + 오버플로우 방지 레이아웃 */
+.kpi-card{{background:linear-gradient(135deg,#0d1b38,#091229);border:1.5px solid rgba(0,229,255,0.48);border-radius:13px;padding:9px 14px;flex-shrink:0}}
+.kpi-title{{font-size:16px;font-weight:900;color:#67e8f9;letter-spacing:0.4px;line-height:1.2}}
+.kpi-val{{font-size:50px;font-weight:950;color:#00ff9d;line-height:1.05;margin-top:2px}}
+.kpi-sub{{font-size:16px;font-weight:800;color:#cbd5e1;margin-top:3px;line-height:1.25}}
+.profile-card{{background:rgba(15,23,42,0.90);border:1px solid rgba(148,163,184,0.26);border-radius:12px;padding:8px 12px;display:flex;gap:11px;align-items:center;flex-shrink:0}}
 .coin-icon-img,.coin-icon-fallback{{width:44px;height:44px;border-radius:50%;object-fit:cover;flex-shrink:0;border:2px solid #00e5ff}}
-.coin-icon-fallback{{display:flex;align-items:center;justify-content:center;font-weight:900;font-size:12px;color:#04101f;background:linear-gradient(135deg,#00e5ff,#00ff9d)}}
-.prof-meta{{font-size:13px;font-weight:900;color:#93c5fd}}
-.prof-sum{{font-size:12.5px;color:#e2e8f0;line-height:1.30;margin-top:3px}}
+.coin-icon-fallback{{display:flex;align-items:center;justify-content:center;font-weight:900;font-size:14px;color:#04101f;background:linear-gradient(135deg,#00e5ff,#00ff9d)}}
+.prof-meta{{font-size:15.5px;font-weight:900;color:#93c5fd;line-height:1.22}}
+.prof-sum{{font-size:15px;color:#e2e8f0;line-height:1.28;margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}}
 
-.tp-list{{display:flex;flex-direction:column;gap:6px;flex:1;justify-content:center}}
-.tp-row{{background:rgba(15,23,42,0.78);border:1.2px solid rgba(148,163,184,0.20);border-radius:11px;padding:9px 12px;transition:all 0.15s}}
+.tp-list{{display:flex;flex-direction:column;gap:5px;flex:1;justify-content:center;min-height:0}}
+.tp-row{{background:rgba(15,23,42,0.78);border:1.2px solid rgba(148,163,184,0.20);border-radius:10px;padding:7px 11px;transition:all 0.15s}}
 .tp-row.waiting{{opacity:0.46}}
 .tp-row.arrived{{opacity:1.0;border-color:rgba(56,189,248,0.52)}}
 .tp-row.active{{opacity:1.0;border-color:#00ff9d;background:rgba(16,185,129,0.18);box-shadow:0 0 16px rgba(0,255,157,0.26)}}
-.tp-row-top{{display:flex;justify-content:space-between;align-items:center;font-size:16.5px;font-weight:950}}
-.tp-badge{{padding:3px 9px;border-radius:6px;font-size:13.5px;color:#04101f}}
+.tp-row-top{{display:flex;justify-content:space-between;align-items:center;font-size:20px;font-weight:950}}
+.tp-badge{{padding:3px 9px;border-radius:6px;font-size:15px;color:#04101f}}
 .tp-col-1{{background:#4cc9f0;color:#4cc9f0}}.tp-col-2{{background:#38bdf8;color:#38bdf8}}.tp-col-3{{background:#00e5ff;color:#00e5ff}}.tp-col-4{{background:#ffd166;color:#ffd166}}.tp-col-5{{background:#00ff9d;color:#00ff9d}}
 .tp-badge.tp-col-1,.tp-badge.tp-col-2,.tp-badge.tp-col-3,.tp-badge.tp-col-4,.tp-badge.tp-col-5{{color:#04101f}}
-.tp-row-top .tp-pct{{background:transparent;font-size:17.5px}}
-.tp-px{{color:#f8fafc;font-size:16.5px}}
-.tp-exp{{font-size:13.5px;color:#cbd5e1;margin-top:4px;line-height:1.32;word-break:keep-all}}
+.tp-row-top .tp-pct{{background:transparent;font-size:21.5px}}
+.tp-px{{color:#f8fafc;font-size:20px}}
+.tp-exp{{font-size:16px;color:#cbd5e1;margin-top:3px;line-height:1.26;word-break:keep-all}}
 .tp-row.active .tp-exp{{color:#ecfdf5;font-weight:800}}
 
-.bot-bull-panel{{display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(9,18,38,0.94);border:1.5px solid rgba(0,229,255,0.38);border-radius:14px;padding:8px 12px 10px 12px;flex-shrink:0;margin-top:auto}}
+.bot-bull-panel{{display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(9,18,38,0.94);border:1.5px solid rgba(0,229,255,0.38);border-radius:14px;padding:6px 10px 8px 10px;flex-shrink:0;margin-top:auto}}
 .bot-bull-meta{{display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 10px;margin-top:-2px}}
 .wave-row{{display:flex;align-items:center;gap:4px;height:20px}}
 .wbar{{width:4px;background:#00ff9d;border-radius:2px}}
 
 {AI_INTRO_CSS}
 #ai-intro,#ai-intro-cv{{width:{V2_LEFT_W}px;height:{V2_STAGE_H}px}}
+.ai-sys-kicker{{font-size:15px;letter-spacing:2.4px}}
+.ai-target-sym{{font-size:38px}}
+.ai-target-badge{{font-size:17px;padding:6px 16px}}
+.ai-hub-pill{{font-size:16px;padding:6px 16px}}
+.ai-bot-status{{font-size:16px}}
 </style></head><body>
 <div class="left-col">
   <div class="topbar">
@@ -560,14 +565,14 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
       <div class="tv-ohlc"><span>O <span id="oh-o">-</span></span><span>H <span id="oh-h">-</span></span><span>L <span id="oh-l">-</span></span><span>C <span id="oh-c">-</span></span></div>
     </div>
     <div style="display:flex;align-items:center;gap:14px">
-      <span id="bar-time-lbl" style="font-size:12px;font-weight:800;color:#93c5fd">-</span>
-      <div id="hdr-leg-txt" style="font-size:12px;font-weight:800;color:#94a3b8">{zone_leg}</div>
+      <span id="bar-time-lbl" style="font-size:15px;font-weight:800;color:#93c5fd;white-space:nowrap">-</span>
+      <div id="hdr-leg-txt" style="font-size:14.5px;font-weight:800;color:#94a3b8;white-space:nowrap">{zone_leg}</div>
     </div>
   </div>
   <div class="chap-bar">
     <span class="chap-lbl" id="chap-lbl">CHAPTER 1 · 15M LIVE SCAN</span>
     <div class="chap-track"><div class="chap-fill" id="chap-fill"></div></div>
-    <span style="font-size:12px;font-weight:800;color:#94a3b8" id="clock-lbl">00:00 / 01:42</span>
+    <span style="font-size:15px;font-weight:800;color:#94a3b8;white-space:nowrap" id="clock-lbl">00:00 / 01:42</span>
   </div>
   <div class="chart-stage">
     <div id="chart-el"></div>
@@ -610,9 +615,9 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
   </div>
   <div class="tp-list">{tier_html}</div>
   <div class="bot-bull-panel">
-    <canvas id="bot-bull-cv" width="544" height="472" style="width:272px;height:236px;display:block"></canvas>
+    <canvas id="bot-bull-cv" width="544" height="456" style="width:272px;height:228px;display:block"></canvas>
     <div class="bot-bull-meta">
-      <span id="bot-mode-tag" style="font-size:12px;font-weight:900;color:#00e5ff;border:1px solid #00e5ff;padding:3px 12px;border-radius:999px">SCANNING</span>
+      <span id="bot-mode-tag" style="font-size:15px;font-weight:900;color:#00e5ff;border:1px solid #00e5ff;padding:4px 14px;border-radius:999px">SCANNING</span>
       <div class="wave-row">{wave_bars}</div>
     </div>
   </div>
@@ -625,10 +630,10 @@ const pf={{type:'custom',minMove:Math.pow(10,-C.decimals),formatter:fmtReal}};
 
 const chart = LightweightCharts.createChart(document.getElementById('chart-el'), {{
   width: {V2_LEFT_W - 8}, height: {V2_STAGE_H - 8},
-  layout: {{ background: {{ color: '#050814' }}, textColor: '#cbd5e1', fontSize: 12 }},
+  layout: {{ background: {{ color: '#050814' }}, textColor: '#cbd5e1', fontSize: 15 }},
   grid: {{ vertLines: {{ color: 'rgba(56,189,248,0.08)' }}, horzLines: {{ color: 'rgba(56,189,248,0.08)' }} }},
   watermark: {{ visible: true, fontSize: 54, horzAlign: 'center', vertAlign: 'center', color: 'rgba(148,163,184,0.10)', text: '{WATERMARK_HANDLE}', fontStyle: 'bold' }},
-  rightPriceScale: {{ borderColor: 'rgba(148,163,184,0.28)', autoScale: true, scaleMargins: {{ top: 0.06, bottom: 0.16 }}, entireTextOnly: true, ticksVisible: true, minimumWidth: 84 }},
+  rightPriceScale: {{ borderColor: 'rgba(148,163,184,0.28)', autoScale: true, scaleMargins: {{ top: 0.06, bottom: 0.16 }}, entireTextOnly: true, ticksVisible: true, minimumWidth: 96 }},
   timeScale: {{ borderColor: 'rgba(148,163,184,0.34)', timeVisible: true, secondsVisible: false, rightOffset: 2, barSpacing: 4, minBarSpacing: 1 }},
   localization: {{ locale: 'en-US', priceFormatter: fmtReal }}
 }});
@@ -707,11 +712,11 @@ function drawArrows(t){{
   const firstStart = timings['1'] ? timings['1'].drawStart : 36.0;
   svg.style.opacity = t >= firstStart ? '1' : '0';
   const y0 = cSeries.priceToCoordinate(C.entryY) || 640;
-  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 84;
-  const plotRight = Math.max(620, {V2_LEFT_W - 8} - (psW || 84) - 10);
+  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 96;
+  const plotRight = Math.max(620, {V2_LEFT_W - 8} - (psW || 96) - 10);
   let x0 = (C.candles.length > 0) ? chart.timeScale().timeToCoordinate(C.candles[C.candles.length-1].time) : null;
   if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.62;
-  const maxTagX = plotRight - 118;
+  const maxTagX = plotRight - 138;
   const tipSpan = Math.max(125, maxTagX - x0 - 10);
 
   let drawingOrArrivedMax = 0;
@@ -740,7 +745,7 @@ function drawArrows(t){{
       pEl.style.opacity = (t >= tm.arrivedAt && i < 5 && timings[String(i+1)] && t >= timings[String(i+1)].drawStart) ? '0.45' : '1';
       pEl.style.strokeDashoffset = (len * (1.0 - ease)).toFixed(1);
       pEl.setAttribute('marker-end', frac >= 0.90 ? 'url(#arr-hd)' : 'none');
-      tEl.style.left = Math.min(plotRight - 108, xt + 8).toFixed(1) + 'px';
+      tEl.style.left = Math.min(plotRight - 128, xt + 8).toFixed(1) + 'px';
       tEl.style.top = Math.max(20, Math.min({V2_STAGE_H - 56}, yt - 14)).toFixed(1) + 'px';
       tEl.style.opacity = (t >= tm.arrivedAt) ? '1' : '0';
       if(t >= tm.arrivedAt) arrivedMax = i;
@@ -749,7 +754,7 @@ function drawArrows(t){{
   const mb = document.getElementById('measure-box');
   if(timings['5'] && t >= timings['5'].arrivedAt){{
     const y5 = cSeries.priceToCoordinate(C.tps[4].yScaled) || 90;
-    mb.style.left = Math.max(160, Math.min(plotRight - 360, x0 - 40)).toFixed(1) + 'px';
+    mb.style.left = Math.max(160, Math.min(plotRight - 400, x0 - 60)).toFixed(1) + 'px';
     mb.style.top = Math.max(16, y5 - 46).toFixed(1) + 'px';
     mb.style.opacity = '1';
   }} else {{ mb.style.opacity = '0'; }}
