@@ -144,8 +144,8 @@ def _apply_audio_post_fx(src_path, dst_path, dub_eq="", atempo=None):
     return False
 
 
-def synth_bull_voice_v2(text, out_mp3, lang="en", max_slot_sec=None):
-    """5개국 황소봇 보이스 합성 + EQ + 초과 시 atempo<=1.28 슬롯 자동 압축."""
+def synth_bull_voice_v2(text, out_mp3, lang="en", max_slot_sec=None, fixed_atempo=None):
+    """5개국 황소봇 보이스 합성 + EQ + 고정 배속(1.1x) 또는 슬롯 초과 시 atempo<=1.28 압축."""
     clean_text = str(text or "").strip()
     if not clean_text:
         return False, 0.0, "empty tts text"
@@ -179,8 +179,10 @@ def synth_bull_voice_v2(text, out_mp3, lang="en", max_slot_sec=None):
         return False, 0.0, ("; ".join(errs)[:180] or "tts synth failed")
 
     raw_dur = probe_audio_duration_sec(raw_tmp, default_sec=3.0)
-    atempo = None
-    if max_slot_sec is not None and float(max_slot_sec) > 0.25 and raw_dur > float(max_slot_sec):
+    base_tempo = float(fixed_atempo) if (fixed_atempo is not None and float(fixed_atempo) > 0.5) else None
+    eff_dur = raw_dur / (base_tempo or 1.0)
+    atempo = base_tempo
+    if max_slot_sec is not None and float(max_slot_sec) > 0.25 and eff_dur > float(max_slot_sec):
         atempo = min(1.28, raw_dur / float(max_slot_sec))
 
     if _apply_audio_post_fx(raw_tmp, fx_tmp, dub_eq=prof["dub_eq"], atempo=atempo):

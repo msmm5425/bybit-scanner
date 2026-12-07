@@ -1768,7 +1768,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             spec = video_signal_v2._build_v2_signal_narration_spec(sample_res, meta1, tps5)
             self.assertGreaterEqual(spec["total_sec"], 102.0)
             self.assertTrue(any(sg["key"] == "teaser" for sg in spec["segments"]))
-            # 요구사항 #2/#3/#8/#9: 음성 무중첩 + 화살표 도달 후 TP 음성 시작 + 긴 발화 시 동적 길이 확장
+            # 요구사항 #6: AI 화면 종료(aiEnd)는 감지(detectAt) 정확히 3.0초 전
+            self.assertAlmostEqual(spec["phase_bounds"]["detectAt"] - spec["phase_bounds"]["aiEnd"], 3.0, places=2)
+            # 음성 무중첩 + 화살표 도달 후 TP 음성 시작 + 긴 발화 시 동적 길이 확장
             segs = spec["segments"]
             for idx_s in range(len(segs) - 1):
                 self.assertLess(segs[idx_s]["t1"], segs[idx_s + 1]["t0"], f"overlap between {segs[idx_s]['key']} and {segs[idx_s+1]['key']}")
@@ -1798,7 +1800,8 @@ class TestOfflineIntegrity(unittest.TestCase):
                 "base_coin": "SOON",
                 "is_long": False,
                 "isEn": True,
-                "tf_name": "1H",
+                "score": 93,
+                "tf_name": "15m",
                 "decimals": 4,
                 "inFps": 8,
                 "totalSec": spec["total_sec"],
@@ -1812,8 +1815,10 @@ class TestOfflineIntegrity(unittest.TestCase):
                 "highPiv": 1.05,
                 "upComp": 0.5,
                 "downComp": 1.0,
-                "yBot": 0.88,
-                "yTop": 1.4,
+                "candLowBound": 0.88,
+                "candHighBound": 1.08,
+                "slBound": 0.90,
+                "topPad": 0.05,
                 "tps": tps5,
                 "tpTimings": {str(k): v for k, v in spec["tp_timings"].items()},
                 "phaseBounds": spec["phase_bounds"],
@@ -1826,18 +1831,27 @@ class TestOfflineIntegrity(unittest.TestCase):
                 "ma20": [],
                 "tAll": [],
                 "segs": [],
-                "defaultSub": "$SOON TP1-TP5",
+                "defaultSub": "$SOON · 15m LIVE SCAN",
             }
             en_html = video_signal_v2._render_v2_html(cfg_probe, tps5, meta1, None, lang="en")
             self.assertIn("$SOONUSDT.P", en_html)
-            self.assertIn("DISTANCE FROM DETECTION", en_html)
+            self.assertIn("15m CANDLES", en_html)
             self.assertIn(f"width:{video_signal_v2.V2_RIGHT_W}px", en_html)
             self.assertLess(video_signal_v2.V2_RIGHT_W, 500)
-            # #7: AI 황소 아래 자막 배치 순서 검증
-            self.assertLess(en_html.index('id="bot-bull-cv"'), en_html.index('id="sub-box"'))
+            # #1/#2/#3: 초기 화면에 스포일러 잠금(🔒 WAIT) + 동적 가로선/감지/SL 제어 + 시네마 자막(거래량 위) + 확대 폰트 검증
+            self.assertIn("🔒 ••••", en_html)
+            self.assertIn("🔒 WAIT", en_html)
+            self.assertIn("syncPriceLine('detect'", en_html)
+            self.assertIn("syncPriceLine('sl'", en_html)
+            self.assertIn("syncPriceLine('tp'+k", en_html)
+            self.assertIn("DISTANCE FROM DETECTION", en_html)
+            self.assertIn("cinema-sub-wrap", en_html)
+            self.assertIn("bottom:132px", en_html)
+            self.assertIn("font-size:16.5px", en_html)
+            self.assertLess(en_html.index('class="cinema-sub-wrap"'), en_html.index('class="right-col"'))
             ko_html = video_signal_v2._render_v2_html(dict(cfg_probe, isEn=False), tps5, meta1, None, lang="ko_jp")
-            self.assertIn("감지 후 최대 도달 거리", ko_html)
-            self.assertIn("시간봉", ko_html)
+            self.assertIn("15m 시간봉", ko_html)
+            self.assertIn("감지 후 도달 거리", ko_html)
 
             fake_snap_root = os.path.join(tmpdir, "v2_out")
 
@@ -1886,8 +1900,8 @@ class TestOfflineIntegrity(unittest.TestCase):
 
             captured_synth_calls = []
 
-            def _rec_synth(txt, mp3_p, lang="en", max_slot_sec=None):
-                captured_synth_calls.append(max_slot_sec)
+            def _rec_synth(txt, mp3_p, lang="en", max_slot_sec=None, fixed_atempo=None):
+                captured_synth_calls.append((max_slot_sec, fixed_atempo))
                 return (True, 8.2, "")
 
             with (
@@ -1896,8 +1910,8 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mock.patch.object(video_signal_v2, "_ensure_playwright", return_value=True),
                 mock.patch.object(video_signal_v2, "fetch_coin_meta", return_value=meta1),
                 mock.patch.object(video_signal_v2, "download_coin_icon_b64", return_value=None),
-                mock.patch.object(video_signal_v2, "_load_signal_chart_df", return_value=(None, "60")),
-                mock.patch.object(video_signal_v2, "fetch_exact_bybit_klines", return_value=None),
+                mock.patch.object(video_signal_v2, "_load_signal_chart_df", return_value=(None, "15")),
+                mock.patch.object(video_signal_v2, "fetch_exact_bybit_klines", return_value=None) as kline_mock,
                 mock.patch.object(video_signal_v2, "synth_bull_voice_v2", side_effect=_rec_synth),
                 mock.patch.object(video_signal_v2, "render_bgm_sfx_bed", return_value=(True, "")),
                 mock.patch.object(video_signal_v2, "mix_bed_with_tts_track", return_value=(True, "")),
@@ -1910,13 +1924,14 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(v2_out["width"], 1920)
             self.assertEqual(v2_out["height"], 1080)
             self.assertGreaterEqual(v2_out["duration"], 102.0)
-            self.assertTrue(all(x is None for x in captured_synth_calls))  # #8: 무가속 자연음성 검증
+            self.assertTrue(all(ms is None and fa == 1.10 for ms, fa in captured_synth_calls))  # 균일 1.1배속 검증
+            self.assertTrue(any(c.args[1] == "15" for c in kline_mock.call_args_list))  # 15분봉 조회 우선 확인
             self.assertTrue(os.path.exists(v2_out["snapshot_path"]))
             self.assertTrue(os.path.exists(v2_out["recipe_path"]))
             with open(v2_out["recipe_path"], "r", encoding="utf-8") as rf:
                 rec_doc = json.load(rf)
             self.assertGreaterEqual(rec_doc["total_sec"], 102.0)
-            self.assertTrue(any(x["key"] == "bull_snort" and x["at"] == 1.05 for x in rec_doc["sfx_schedule"]))
+            self.assertTrue(any(x["key"] == "bull_snort" and abs(x["at"] - rec_doc["bull_snort_at"]) < 0.02 for x in rec_doc["sfx_schedule"]))
 
     def test_step3_mla_and_weekly_report_builders(self):
         import tempfile
@@ -1979,7 +1994,7 @@ class TestOfflineIntegrity(unittest.TestCase):
 
             mla_sig_dir = os.path.join(tmpdir, "mla_sig")
 
-            def _fake_synth_mla(text, out_mp3, lang="en", max_slot_sec=None):
+            def _fake_synth_mla(text, out_mp3, lang="en", max_slot_sec=None, fixed_atempo=None):
                 os.makedirs(os.path.dirname(os.path.abspath(out_mp3)), exist_ok=True)
                 with open(out_mp3, "wb") as f:
                     f.write(b"ID3" + b"\x00" * 512)

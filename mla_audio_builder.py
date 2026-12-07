@@ -643,7 +643,7 @@ def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path
             t1 = to_float(sg.get("t1"), t0 + 3.0)
             slot_sec = max(1.0, t1 - t0)
             seg_mp3 = os.path.join(tmpdir, f"{canon}_{idx:02d}.mp3")
-            ok_v, _, err_v = synth_bull_voice_v2(txt, seg_mp3, lang=canon, max_slot_sec=slot_sec)
+            ok_v, _, err_v = synth_bull_voice_v2(txt, seg_mp3, lang=canon, max_slot_sec=slot_sec, fixed_atempo=1.10)
             if ok_v:
                 tts_tracks.append((seg_mp3, t0, 1.0))
             elif err_v:
