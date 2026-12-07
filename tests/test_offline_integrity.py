@@ -1766,9 +1766,13 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertLess(tps5[k]["price"], tps5[k + 1]["price"])
 
             spec = video_signal_v2._build_v2_signal_narration_spec(sample_res, meta1, tps5)
-            self.assertEqual(spec["total_sec"], 102.0)
+            self.assertGreaterEqual(spec["total_sec"], 102.0)
             self.assertTrue(any(sg["key"] == "teaser" for sg in spec["segments"]))
-            for sg in spec["segments"]:
+            # 요구사항 #2/#3/#8/#9: 음성 무중첩 + 화살표 도달 후 TP 음성 시작 + 긴 발화 시 동적 길이 확장
+            segs = spec["segments"]
+            for idx_s in range(len(segs) - 1):
+                self.assertLess(segs[idx_s]["t1"], segs[idx_s + 1]["t0"], f"overlap between {segs[idx_s]['key']} and {segs[idx_s+1]['key']}")
+            for sg in segs:
                 for lk in ("tts_en", "tts_ko", "tts_ja", "tts_de", "tts_zh_tw"):
                     mla_audio_builder.assert_zero_tip_text(sg[lk])
                 self.assertFalse(mla_audio_builder.contains_simplified_cn(sg["tts_zh_tw"]))
@@ -1776,30 +1780,64 @@ class TestOfflineIntegrity(unittest.TestCase):
                     self.assertNotIn(secret_kw.lower(), sg["tts_en"].lower())
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(sg["sub_en"]))
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(sg["tts_en"]))
+                if str(sg.get("key", "")).startswith("tp"):
+                    t_num = int(sg["tier"])
+                    self.assertGreaterEqual(sg["t0"], spec["tp_timings"][t_num]["arrivedAt"])
 
+            long_spec = video_signal_v2._build_v2_signal_narration_spec(
+                sample_res, meta1, tps5, measured_durs={"profile": 18.0, "tp1": 16.0, "tp2": 15.0, "tp3": 15.0}
+            )
+            self.assertGreater(long_spec["total_sec"], 105.0)
+            for idx_s in range(len(long_spec["segments"]) - 1):
+                self.assertLess(long_spec["segments"][idx_s]["t1"], long_spec["segments"][idx_s + 1]["t0"])
+
+            for lv in tps5:
+                lv["yScaled"] = lv["price"]
             cfg_probe = {
                 "symbol": "SOONUSDT",
                 "base_coin": "SOON",
                 "is_long": False,
+                "isEn": True,
                 "tf_name": "1H",
                 "decimals": 4,
                 "inFps": 8,
-                "totalSec": 102.0,
+                "totalSec": spec["total_sec"],
                 "entryPrice": 1.0,
                 "entryStr": "1.0000",
                 "slPrice": 0.94,
-                "minLow": 0.9,
-                "maxHigh": 1.2,
+                "slStr": "0.9400",
+                "entryY": 1.0,
+                "slY": 0.94,
+                "lowPiv": 0.9,
+                "highPiv": 1.05,
+                "upComp": 0.5,
+                "downComp": 1.0,
+                "yBot": 0.88,
+                "yTop": 1.4,
                 "tps": tps5,
+                "tpTimings": {str(k): v for k, v in spec["tp_timings"].items()},
+                "phaseBounds": spec["phase_bounds"],
+                "aiNodes": [{"id": 0, "x": 180, "y": 220, "side": "L", "name": "AI SCORE", "val": "93 / 100", "bar": 93, "col": "#00ff9d", "order": 0, "freq": 5.0, "phase": 0.0, "spd": 1.0, "pOff": 0.0, "dir": 1}],
                 "candles": [],
+                "wsTail": [],
                 "vol": [],
+                "ma5": [],
+                "ma9": [],
                 "ma20": [],
+                "tAll": [],
                 "segs": [],
                 "defaultSub": "$SOON TP1-TP5",
             }
             en_html = video_signal_v2._render_v2_html(cfg_probe, tps5, meta1, None, lang="en")
             self.assertIn("$SOONUSDT.P", en_html)
-            self.assertIn("TP5", en_html)
+            self.assertIn("DISTANCE FROM DETECTION", en_html)
+            self.assertIn(f"width:{video_signal_v2.V2_RIGHT_W}px", en_html)
+            self.assertLess(video_signal_v2.V2_RIGHT_W, 500)
+            # #7: AI 황소 아래 자막 배치 순서 검증
+            self.assertLess(en_html.index('id="bot-bull-cv"'), en_html.index('id="sub-box"'))
+            ko_html = video_signal_v2._render_v2_html(dict(cfg_probe, isEn=False), tps5, meta1, None, lang="ko_jp")
+            self.assertIn("감지 후 최대 도달 거리", ko_html)
+            self.assertIn("시간봉", ko_html)
 
             fake_snap_root = os.path.join(tmpdir, "v2_out")
 
@@ -1846,6 +1884,12 @@ class TestOfflineIntegrity(unittest.TestCase):
             fake_pw_sync.sync_playwright = lambda: _FakePW()
             fake_pw_mod.sync_api = fake_pw_sync
 
+            captured_synth_calls = []
+
+            def _rec_synth(txt, mp3_p, lang="en", max_slot_sec=None):
+                captured_synth_calls.append(max_slot_sec)
+                return (True, 8.2, "")
+
             with (
                 mock.patch.dict(sys.modules, {"playwright": fake_pw_mod, "playwright.sync_api": fake_pw_sync}),
                 mock.patch.object(video_signal_v2.shutil, "which", return_value="/usr/bin/ffmpeg"),
@@ -1854,7 +1898,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mock.patch.object(video_signal_v2, "download_coin_icon_b64", return_value=None),
                 mock.patch.object(video_signal_v2, "_load_signal_chart_df", return_value=(None, "60")),
                 mock.patch.object(video_signal_v2, "fetch_exact_bybit_klines", return_value=None),
-                mock.patch.object(video_signal_v2, "synth_bull_voice_v2", return_value=(True, 2.5, "")),
+                mock.patch.object(video_signal_v2, "synth_bull_voice_v2", side_effect=_rec_synth),
                 mock.patch.object(video_signal_v2, "render_bgm_sfx_bed", return_value=(True, "")),
                 mock.patch.object(video_signal_v2, "mix_bed_with_tts_track", return_value=(True, "")),
                 mock.patch.object(video_signal_v2, "encode_16x9_mp4_with_audio", return_value=(b"\x00\x00\x00\x18ftypmp42", "")),
@@ -1865,12 +1909,13 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIsNotNone(v2_out)
             self.assertEqual(v2_out["width"], 1920)
             self.assertEqual(v2_out["height"], 1080)
-            self.assertEqual(v2_out["duration"], 102.0)
+            self.assertGreaterEqual(v2_out["duration"], 102.0)
+            self.assertTrue(all(x is None for x in captured_synth_calls))  # #8: 무가속 자연음성 검증
             self.assertTrue(os.path.exists(v2_out["snapshot_path"]))
             self.assertTrue(os.path.exists(v2_out["recipe_path"]))
             with open(v2_out["recipe_path"], "r", encoding="utf-8") as rf:
                 rec_doc = json.load(rf)
-            self.assertEqual(rec_doc["total_sec"], 102.0)
+            self.assertGreaterEqual(rec_doc["total_sec"], 102.0)
             self.assertTrue(any(x["key"] == "bull_snort" and x["at"] == 1.05 for x in rec_doc["sfx_schedule"]))
 
     def test_step3_mla_and_weekly_report_builders(self):
