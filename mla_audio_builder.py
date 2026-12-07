@@ -69,7 +69,7 @@ FORBIDDEN_TIP_PATTERNS = (
 )
 
 # zh-TW 내에 절대 들어가면 안 되는 흔한 간체자(Simplified Chinese) 글자 검사용
-SIMPLIFIED_CN_FORBIDDEN_CHARS = set("扫测条开侦标复盘与档遗损训频订阅钟观战顾选错币龙涨额仅建议费区撑无效结胜")
+SIMPLIFIED_CN_FORBIDDEN_CHARS = set("扫测条开侦标复盘与档遗损训频订阅钟观战顾选错币龙涨额仅议费区撑无结胜")
 
 
 def assert_zero_tip_text(text):
