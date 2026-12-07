@@ -53,6 +53,7 @@ V2_AI_PRE_DETECT_SEC = 3.00  # 요청사항 #6: AI 블러 퇴장 완료 = 감지
 V2_AI_WINDOW_SEC = 2.60  # 2.0s 풀표시 + 0.6s 블러 페이드아웃
 V2_ARROW_DRAW_SEC = 1.25
 V2_SNAPSHOT_AT_SEC = 84.0
+V2_CHART_CANDLE_LIMIT = 260  # 15분봉 약 2.7일(65시간) 매크로 큰 프레임 표기
 SNAPSHOTS_DIR = "snapshots"
 RECIPES_DIR = "audio_recipes"
 
@@ -509,7 +510,7 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
 .tv-zone-green{{position:absolute;background:rgba(16,185,129,0.10);border-top:1px dashed rgba(16,185,129,0.45)}}
 .tv-zone-red{{position:absolute;background:rgba(239,68,68,0.13);border-bottom:1.5px dashed rgba(248,113,113,0.65)}}
 #arrow-svg{{position:absolute;inset:4px;width:{V2_LEFT_W - 8}px;height:{V2_STAGE_H - 8}px;pointer-events:none;z-index:10;opacity:0}}
-.tp-tag{{position:absolute;padding:5px 11px;border-radius:7px;font-size:13px;font-weight:900;color:#04101f;box-shadow:0 4px 14px rgba(0,0,0,0.45);opacity:0;white-space:nowrap;z-index:11}}
+.tp-tag,.tv-tag{{position:absolute;padding:5px 11px;border-radius:7px;font-size:13px;font-weight:900;color:#04101f;box-shadow:0 4px 14px rgba(0,0,0,0.45);opacity:0;white-space:nowrap;z-index:11}}
 .tv-measure-box{{position:absolute;background:rgba(16,185,129,0.94);color:#fff;font-size:14px;font-weight:900;padding:6px 13px;border-radius:8px;border:1.5px solid #34d399;opacity:0;z-index:12;white-space:nowrap}}
 
 /* 요청사항 #7: 영화처럼 전체 영상(차트) 하단 거래량 위에 가로로 떠있는 시네마 자막! */
@@ -628,7 +629,7 @@ const chart = LightweightCharts.createChart(document.getElementById('chart-el'),
   grid: {{ vertLines: {{ color: 'rgba(56,189,248,0.08)' }}, horzLines: {{ color: 'rgba(56,189,248,0.08)' }} }},
   watermark: {{ visible: true, fontSize: 54, horzAlign: 'center', vertAlign: 'center', color: 'rgba(148,163,184,0.10)', text: '{WATERMARK_HANDLE}', fontStyle: 'bold' }},
   rightPriceScale: {{ borderColor: 'rgba(148,163,184,0.28)', autoScale: true, scaleMargins: {{ top: 0.06, bottom: 0.16 }}, entireTextOnly: true, ticksVisible: true, minimumWidth: 84 }},
-  timeScale: {{ borderColor: 'rgba(148,163,184,0.34)', timeVisible: true, secondsVisible: false, rightOffset: 4, barSpacing: 11 }},
+  timeScale: {{ borderColor: 'rgba(148,163,184,0.34)', timeVisible: true, secondsVisible: false, rightOffset: 2, barSpacing: 4, minBarSpacing: 1 }},
   localization: {{ locale: 'en-US', priceFormatter: fmtReal }}
 }});
 const cSeries = chart.addCandlestickSeries({{ upColor:'#10b981', downColor:'#ef4444', borderUpColor:'#10b981', borderDownColor:'#ef4444', wickUpColor:'#10b981', wickDownColor:'#ef4444', priceLineVisible:false, lastValueVisible:false, priceFormat:pf }});
@@ -710,6 +711,8 @@ function drawArrows(t){{
   const plotRight = Math.max(620, {V2_LEFT_W - 8} - (psW || 84) - 10);
   let x0 = (C.candles.length > 0) ? chart.timeScale().timeToCoordinate(C.candles[C.candles.length-1].time) : null;
   if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.62;
+  const maxTagX = plotRight - 118;
+  const tipSpan = Math.max(125, maxTagX - x0 - 10);
 
   let drawingOrArrivedMax = 0;
   let arrivedMax = 0;
@@ -719,7 +722,7 @@ function drawArrows(t){{
     const pEl = document.getElementById('p'+i);
     const tEl = document.getElementById('tag'+i);
     const yt = cSeries.priceToCoordinate(C.tps[i-1].yScaled) || (y0 - i*95);
-    const xt = Math.min(plotRight - 42, x0 + 55 + i * 62);
+    const xt = Math.min(maxTagX, x0 + 24 + ((tipSpan - 24) * i) / 5.0);
     const d = 'M '+x0.toFixed(1)+' '+y0.toFixed(1)+' Q '+(x0+(xt-x0)*0.52).toFixed(1)+' '+(y0-(y0-yt)*0.24).toFixed(1)+' '+xt.toFixed(1)+' '+yt.toFixed(1);
     pEl.setAttribute('d', d);
     const len = Math.max(1, pEl.getTotalLength());
@@ -737,7 +740,7 @@ function drawArrows(t){{
       pEl.style.opacity = (t >= tm.arrivedAt && i < 5 && timings[String(i+1)] && t >= timings[String(i+1)].drawStart) ? '0.45' : '1';
       pEl.style.strokeDashoffset = (len * (1.0 - ease)).toFixed(1);
       pEl.setAttribute('marker-end', frac >= 0.90 ? 'url(#arr-hd)' : 'none');
-      tEl.style.left = Math.min(plotRight - 105, xt + 8).toFixed(1) + 'px';
+      tEl.style.left = Math.min(plotRight - 108, xt + 8).toFixed(1) + 'px';
       tEl.style.top = Math.max(20, Math.min({V2_STAGE_H - 56}, yt - 14)).toFixed(1) + 'px';
       tEl.style.opacity = (t >= tm.arrivedAt) ? '1' : '0';
       if(t >= tm.arrivedAt) arrivedMax = i;
@@ -746,8 +749,8 @@ function drawArrows(t){{
   const mb = document.getElementById('measure-box');
   if(timings['5'] && t >= timings['5'].arrivedAt){{
     const y5 = cSeries.priceToCoordinate(C.tps[4].yScaled) || 90;
-    mb.style.left = Math.max(plotRight - 360, x0 + 180).toFixed(1) + 'px';
-    mb.style.top = Math.max(20, y5 - 42).toFixed(1) + 'px';
+    mb.style.left = Math.max(160, Math.min(plotRight - 360, x0 - 40)).toFixed(1) + 'px';
+    mb.style.top = Math.max(16, y5 - 46).toFixed(1) + 'px';
     mb.style.opacity = '1';
   }} else {{ mb.style.opacity = '0'; }}
   return {{ drawingOrArrivedMax, arrivedMax }};
@@ -776,7 +779,7 @@ window.__renderFrame = function(fi){{
   if(nCand > 0){{
     if(t < aiStart){{
       const u = Math.max(0.0, Math.min(1.0, t / Math.max(1.0, aiStart)));
-      showBarCount = Math.max(16, Math.floor(nCand * 0.38 + (freezeCount - nCand * 0.38) * u));
+      showBarCount = Math.max(24, Math.floor(nCand * 0.62 + (freezeCount - nCand * 0.62) * u));
     }} else if(t < aiEnd){{
       showBarCount = freezeCount;
     }} else if(t < detectAt){{
@@ -915,8 +918,8 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{{
 
 
 def _load_v2_15m_chart_df(symbol, is_long, allow_synthetic_candles=False, ts_tag=None, orig_price=1.0):
-    """요청사항 #4: 15분봉(15m) 우선 로드 + MA5/9/20 계산, 미수신 시 폴백"""
-    df = fetch_exact_bybit_klines(symbol, "15", limit=110, min_rows=20)
+    """요청사항 #4 + 큰 프레임: 15분봉(15m) 최대 V2_CHART_CANDLE_LIMIT(260)봉 우선 로드 + MA5/9/20 계산, 미수신 시 폴백"""
+    df = fetch_exact_bybit_klines(symbol, "15", limit=V2_CHART_CANDLE_LIMIT, min_rows=20)
     tf_str = "15"
     if df is None or getattr(df, "empty", True) or len(df) < 20:
         df_fb, tf_fb = _load_signal_chart_df(symbol, is_long)
@@ -924,16 +927,18 @@ def _load_v2_15m_chart_df(symbol, is_long, allow_synthetic_candles=False, ts_tag
             df, tf_str = df_fb, str(tf_fb)
     if (df is None or getattr(df, "empty", True) or len(df) < 20) and allow_synthetic_candles:
         rows = []
-        base_t = (int(ts_tag or time.time()) - 96 * 900) * 1000
-        px_cur = orig_price * 0.93
-        for i in range(96):
-            nxt = px_cur * (1.0 + 0.0006 + (0.0014 if i % 3 == 0 else -0.0005))
-            rows.append({"timestamp": base_t + i * 900000, "open": px_cur, "high": max(px_cur, nxt) * 1.004, "low": min(px_cur, nxt) * 0.996, "close": nxt, "volume": 1000.0 + i * 25})
+        n_syn = V2_CHART_CANDLE_LIMIT
+        base_t = (int(ts_tag or time.time()) - n_syn * 900) * 1000
+        px_cur = orig_price * 0.91
+        for i in range(n_syn):
+            wave = 0.0018 * float(np.sin(i / 14.0))
+            nxt = px_cur * (1.0 + 0.00035 + wave + (0.0011 if i % 3 == 0 else -0.0005))
+            rows.append({"timestamp": base_t + i * 900000, "open": px_cur, "high": max(px_cur, nxt) * 1.0045, "low": min(px_cur, nxt) * 0.9955, "close": nxt, "volume": 1000.0 + i * 18})
             px_cur = nxt
         df = pd.DataFrame(rows)
         tf_str = "15"
     if df is not None and not getattr(df, "empty", True):
-        df = df.copy()
+        df = df.iloc[-V2_CHART_CANDLE_LIMIT:].copy().reset_index(drop=True)
         df["ma5"] = df["close"].rolling(5, min_periods=1).mean()
         df["ma9"] = df["close"].rolling(9, min_periods=1).mean()
         df["ma20"] = df["close"].rolling(20, min_periods=1).mean()
@@ -1066,9 +1071,10 @@ def generate_signal_chart_video_bytes_v2(res, lang="en", out_root=".", allow_syn
             ma20_js.append({"time": t_s, "value": _fwd(ma20_val)} if pd.notna(ma20_val) else None)
             time_strs.append(datetime.fromtimestamp(ts_ms / 1000.0, tz=tz_use).strftime(f"%Y-%m-%d %H:%M {tz_suffix}"))
 
-        ws_tail = [{"time": candles_js[-1]["time"] + (i * step_sec)} for i in range(1, 32)]
-        cand_low_bound = _fwd(candle_min_low) - core_span * 0.08
-        cand_high_bound = _fwd(candle_max_high) + core_span * 0.08
+        ws_count = max(36, min(110, int(round(len(candles_js) * 0.32))))
+        ws_tail = [{"time": candles_js[-1]["time"] + (i * step_sec)} for i in range(1, ws_count + 1)]
+        cand_low_bound = _fwd(candle_min_low) - core_span * 0.12
+        cand_high_bound = _fwd(candle_max_high) + core_span * 0.12
         sl_bound = _fwd(sl_price) - core_span * 0.06
         top_pad = core_span * 0.08
 

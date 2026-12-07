@@ -1848,6 +1848,10 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("cinema-sub-wrap", en_html)
             self.assertIn("bottom:132px", en_html)
             self.assertIn("font-size:16.5px", en_html)
+            self.assertIn(".tv-tag", en_html)
+            self.assertIn("barSpacing: 4", en_html)
+            self.assertIn("nCand * 0.62", en_html)
+            self.assertEqual(video_signal_v2.V2_CHART_CANDLE_LIMIT, 260)
             self.assertLess(en_html.index('class="cinema-sub-wrap"'), en_html.index('class="right-col"'))
             ko_html = video_signal_v2._render_v2_html(dict(cfg_probe, isEn=False), tps5, meta1, None, lang="ko_jp")
             self.assertIn("15m 시간봉", ko_html)
@@ -1925,7 +1929,14 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(v2_out["height"], 1080)
             self.assertGreaterEqual(v2_out["duration"], 102.0)
             self.assertTrue(all(ms is None and fa == 1.10 for ms, fa in captured_synth_calls))  # 균일 1.1배속 검증
-            self.assertTrue(any(c.args[1] == "15" for c in kline_mock.call_args_list))  # 15분봉 조회 우선 확인
+            self.assertTrue(any(c.args[1] == "15" and c.kwargs.get("limit") == 260 for c in kline_mock.call_args_list))  # 15분봉 260봉 우선 조회 확인
+            with (
+                mock.patch.object(video_signal_v2, "fetch_exact_bybit_klines", return_value=None),
+                mock.patch.object(video_signal_v2, "_load_signal_chart_df", return_value=(None, "15")),
+            ):
+                df_syn, tf_syn = video_signal_v2._load_v2_15m_chart_df("SOONUSDT", False, allow_synthetic_candles=True, orig_price=1.0)
+                self.assertEqual(tf_syn, "15")
+                self.assertEqual(len(df_syn), 260)
             self.assertTrue(os.path.exists(v2_out["snapshot_path"]))
             self.assertTrue(os.path.exists(v2_out["recipe_path"]))
             with open(v2_out["recipe_path"], "r", encoding="utf-8") as rf:
