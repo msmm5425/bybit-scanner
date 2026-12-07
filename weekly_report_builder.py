@@ -59,7 +59,6 @@ from video_signal_v2 import (
     V2_FOOT_H,
     V2_VOICE_TEMPO,
     _contains_non_english_cjk,
-    build_display_tp5_levels,
 )
 from post_templates import (
     fmt_price,
@@ -1910,7 +1909,8 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{{
 </body></html>"""
     assert_zero_tip_text(html_doc)
     if is_en:
-        probe_plain = re.sub(r"<style>.*?</style>", "", html_doc, flags=re.DOTALL)
+        probe_plain = html_doc.replace(bull_js, "")
+        probe_plain = re.sub(r"<style>.*?</style>", "", probe_plain, flags=re.DOTALL)
         probe_plain = re.sub(r"data:image/[^\"'\s]+", "", probe_plain)
         if _contains_non_english_cjk(probe_plain):
             raise ValueError("Non-English CJK detected in lang=en weekly report HTML")
