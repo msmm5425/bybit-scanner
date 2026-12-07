@@ -12,9 +12,7 @@
     "ARIAUSDT": 1796536636,
     "ATOMUSDT": 1796571771,
     "BLESSUSDT": 1796521924,
-    "ETCUSDT": 1796576385,
-    "MOVEUSDT": 1796467265,
-    "VVVUSDT": 1796467265
+    "ETCUSDT": 1796576385
   },
   "sl_history": {
     "CAKEUSDT_1795260794": {"symbol":"CAKEUSDT","track_type":"TRACK_A","score":93,"entry_price":1.4467,"stop_price":1.359898,"sl_trigger_price":1.354,"sl_pct":6,"actual_sl_pct":-6.56,"created_at":1795260794,"sl_at":1796407265,"hold_minutes":19107,"max_high_price":1.6367,"max_favorable_pct":13.13,"vol_mult":5.28,"rsi6_15m":70.6,"oi_m":1.1,"oi_ratio":42.0,"funding_pct":-0.0145,"change_24h":-8.9,"btc_1h_pct":0.0,"reasons":["TTM Squeeze(BB<KC) 발사(응축폭 2.0%) + 15m PPO(+0.01%) 상방","15m 매수 델타(CVD)·OBV 바닥 흡수 확인","OI 집중도 최상(42%)","음수 펀딩 숏스퀴즈(-0.0145%)"]},
