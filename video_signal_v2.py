@@ -899,5 +899,12 @@ if __name__ == "__main__":
             f"({out['duration']:.1f}s · {out['width']}x{out['height']})\n"
             f"snapshot={out['snapshot_path']} | recipe={out['recipe_path']}"
         )
-        notifier.send_telegram_video_with_caption(out["video"], caption_text=cap, filename=fn)
+        notifier.send_telegram_video_with_caption(
+            out["video"],
+            caption_text=cap,
+            filename=fn,
+            width=out["width"],
+            height=out["height"],
+            duration=int(round(out["duration"])),
+        )
         print(cap)
