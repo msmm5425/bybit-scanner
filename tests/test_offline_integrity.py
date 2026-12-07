@@ -2467,6 +2467,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         import state_manager
         import position_tracker
         import postmortem
+        import api
 
         # 1) scan.yml 3시간 간격 비중첩 스케줄 & 170분(<180분) 예산 검증
         scan_yml_txt = (REPO_ROOT / ".github" / "workflows" / "scan.yml").read_text(encoding="utf-8")
@@ -2482,11 +2483,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             work_dir = os.path.join(tmpdir, "work")
             stage_dir = os.path.join(tmpdir, "stage")
             os.makedirs(stage_dir, exist_ok=True)
-            subprocess.run(["git", "init", "--bare", bare_dir], check=True, capture_output=True)
+            subprocess.run(["git", "init", "--bare", "-b", "main", bare_dir], check=True, capture_output=True)
             subprocess.run(["git", "clone", bare_dir, work_dir], check=True, capture_output=True)
             subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=work_dir, check=True, capture_output=True)
             subprocess.run(["git", "config", "user.name", "Test User"], cwd=work_dir, check=True, capture_output=True)
-            subprocess.run(["git", "checkout", "-b", "main"], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "checkout", "-B", "main"], cwd=work_dir, check=True, capture_output=True)
 
             for fn in (
                 "bot_state_short.json",
@@ -2562,6 +2563,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                     mock.patch.object(state_manager, "GIT_LONG_STAGE_TMP", os.path.join(stage_dir, "long.json")),
                     mock.patch.object(state_manager, "GIT_PM_STAGE_TMP", os.path.join(stage_dir, "pm.json")),
                     mock.patch.object(state_manager, "READ_STATE_FILES", ["bot_state_short.json", "bot_state_long.json", os.path.join(stage_dir, "runtime.json")]),
+                    mock.patch.object(api, "_ensure_dynamic_tradfi_blocklist", return_value=None),
                     mock.patch.object(scanner, "get_valid_bybit_linear_symbols", return_value=(all_syms, {s.replace("USDT", "") for s in all_syms})),
                     mock.patch.object(scanner, "get_scanner_candidates", return_value=(fake_cands, set(), set())),
                     mock.patch.object(scanner, "fetch_btc_reference_klines", return_value={"15m": btc_df, "1h": btc_df, "4h": btc_df, "1d": btc_df}),
@@ -2580,7 +2582,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                     new_ts = int(after_short["tracked"][tracked_syms[0]].get("last_checked_ts", 0))
                     self.assertGreater(new_ts, prev_ts)
 
-                    log_out = subprocess.run(["git", "log", "-n", "2", "--oneline"], cwd=bare_dir, capture_output=True, text=True, check=True).stdout
+                    log_out = subprocess.run(["git", "log", "main", "-n", "2", "--oneline"], cwd=bare_dir, capture_output=True, text=True, check=True).stdout
                     self.assertIn("chore: update scanner state [skip ci]", log_out)
             finally:
                 os.chdir(old_cwd)
