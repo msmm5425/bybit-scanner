@@ -1652,6 +1652,583 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(r_hot["tp3_partial_pct"], 35)
         self.assertEqual(r_hot["macro_regime"], "BTC_BULL_MACRO")
 
+    def test_step2_coin_meta_voice_v2_and_signal_v2_isolated(self):
+        import tempfile
+        import shutil
+        import json
+        import coin_meta_fetcher
+        import voice_bull_v2
+        import video_signal_v2
+        import mla_audio_builder
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 1) coin_meta_fetcher: 정규화 튜플 + CoinGecko 모킹 + 24h 캐시 + Bybit 폴백
+            self.assertEqual(coin_meta_fetcher.normalize_base_coin("1000PEPEUSDT"), ("1000PEPE", "PEPE"))
+            self.assertEqual(coin_meta_fetcher.normalize_base_coin("SOONUSDT"), ("SOON", "SOON"))
+
+            cache_path = os.path.join(tmpdir, "coin_meta_cache.json")
+            mock_cg = {
+                "name": "Soon Network",
+                "market_cap": 125_000_000.0,
+                "volume_24h": 42_500_000.0,
+                "sector": "Layer 2",
+                "description_en": "<p>High throughput modular SVM rollup network.</p>",
+                "icon_url": "https://example.com/soon.png",
+            }
+            with mock.patch.object(coin_meta_fetcher, "_fetch_coingecko_meta", return_value=mock_cg) as cg_fn:
+                meta1 = coin_meta_fetcher.fetch_coin_meta("SOONUSDT", cache_file=cache_path)
+                meta2 = coin_meta_fetcher.fetch_coin_meta("SOONUSDT", cache_file=cache_path)
+            self.assertEqual(cg_fn.call_count, 1)
+            self.assertEqual(meta1["base_coin"], "SOON")
+            self.assertEqual(meta1["sector"], "Layer 2")
+            self.assertEqual(meta2["market_cap"], 125_000_000.0)
+            self.assertNotIn("<p>", meta1["summary_en"])
+
+            with (
+                mock.patch.object(coin_meta_fetcher, "_fetch_coingecko_meta", return_value=None),
+                mock.patch.object(
+                    coin_meta_fetcher,
+                    "_fetch_bybit_public_ticker",
+                    return_value={"volume_24h": 9_100_000.0, "oi_usd": 3_200_000.0, "funding_pct": 0.01},
+                ),
+            ):
+                fb_meta = coin_meta_fetcher.fetch_coin_meta("NEWCOINUSDT", cache_file=cache_path)
+            self.assertEqual(fb_meta["source"], "bybit_fallback")
+            self.assertEqual(fb_meta["volume_24h"], 9_100_000.0)
+
+            # 2) voice_bull_v2: 5개국 프로필 + zh-TW 번체 음성 + atempo<=1.28 슬롯 압축 + bull_snort SFX
+            self.assertEqual(set(voice_bull_v2.MLA_VOICE_PROFILES.keys()), {"en", "ko", "ja", "de", "zh_tw"})
+            self.assertEqual(voice_bull_v2.canonical_lang("ko_jp"), "ja")
+            self.assertEqual(voice_bull_v2.canonical_lang("zh-TW"), "zh_tw")
+            zh_prof = voice_bull_v2.get_bull_voice_profile("zh_tw")
+            self.assertEqual(zh_prof["voice"], "zh-TW-HsiaoChenNeural")
+            self.assertEqual(zh_prof["gtts_lang"], "zh-TW")
+            self.assertNotIn("zh-CN", zh_prof["voice"])
+
+            def _fake_tts(clean_text, voice, rate, pitch, out_raw):
+                with open(out_raw, "wb") as f:
+                    f.write(b"ID3" + b"\x00" * 512)
+                return True, ""
+
+            captured_atempo = []
+
+            def _fake_fx(src_path, dst_path, dub_eq="", atempo=None):
+                captured_atempo.append(atempo)
+                with open(dst_path, "wb") as f:
+                    f.write(b"ID3" + b"\x01" * 512)
+                return True
+
+            out_slot_mp3 = os.path.join(tmpdir, "slot.mp3")
+            with (
+                mock.patch.object(voice_bull_v2, "_run_edge_tts_to_file", side_effect=_fake_tts),
+                mock.patch.object(voice_bull_v2, "probe_audio_duration_sec", side_effect=[7.2, 3.9]),
+                mock.patch.object(voice_bull_v2, "_apply_audio_post_fx", side_effect=_fake_fx),
+            ):
+                ok_v, dur_v, _ = voice_bull_v2.synth_bull_voice_v2("Testing bull slot", out_slot_mp3, lang="en", max_slot_sec=4.0)
+            self.assertTrue(ok_v)
+            self.assertLessEqual(captured_atempo[0], 1.28)
+            self.assertGreater(captured_atempo[0], 1.0)
+
+            sfx_pack = voice_bull_v2.generate_sfx_pack_v2(os.path.join(tmpdir, "sfx"), total_sec=12.0)
+            self.assertTrue(os.path.exists(sfx_pack["bull_snort"]))
+            self.assertTrue(os.path.exists(sfx_pack["bgm"]))
+            if shutil.which("ffmpeg"):
+                bed_wav = os.path.join(tmpdir, "bed.wav")
+                ok_b, err_b = voice_bull_v2.render_bgm_sfx_bed(
+                    bed_wav, total_sec=6.0, sfx_tracks=[(sfx_pack["bull_snort"], 0.4, 0.7)], bgm_wav=sfx_pack["bgm"], bgm_vol=0.14
+                )
+                self.assertTrue(ok_b, err_b)
+                bed_dur = voice_bull_v2.probe_audio_duration_sec(bed_wav, default_sec=0.0)
+                self.assertAlmostEqual(bed_dur, 6.0, delta=0.3)
+
+            # 3) video_signal_v2: 102s>=100s, TP1~TP5, 조건 미노출 오픈루프, 0% 팁, 영어 0 CJK, recipe/snapshot
+            self.assertEqual(video_signal_v2.V2_TOTAL_SEC, 102.0)
+            self.assertGreaterEqual(video_signal_v2.V2_TOTAL_SEC, 100.0)
+            self.assertEqual(video_signal_v2.V2_BULL_SNORT_AT_SEC, 1.05)
+
+            sample_res = {
+                "symbol": "SOONUSDT",
+                "base_coin": "SOON",
+                "price": 1.0,
+                "stop_price": 0.94,
+                "sl_pct": 6,
+                "tps": [1.06, 1.12, 1.20],
+                "tp_pcts": [6.0, 12.0, 20.0],
+                "track_type": "TRACK_A",
+                "score": 93,
+                "reasons": ["TTM_SQUEEZE", "OI_RATIO"],
+                "created_at": 1796000000,
+            }
+            tps5 = video_signal_v2.build_display_tp5_levels(sample_res)
+            self.assertEqual(len(tps5), 5)
+            self.assertEqual(sample_res["tps"], [1.06, 1.12, 1.20])
+            for k in range(4):
+                self.assertLess(tps5[k]["price"], tps5[k + 1]["price"])
+
+            spec = video_signal_v2._build_v2_signal_narration_spec(sample_res, meta1, tps5)
+            self.assertEqual(spec["total_sec"], 102.0)
+            self.assertTrue(any(sg["key"] == "teaser" for sg in spec["segments"]))
+            for sg in spec["segments"]:
+                for lk in ("tts_en", "tts_ko", "tts_ja", "tts_de", "tts_zh_tw"):
+                    mla_audio_builder.assert_zero_tip_text(sg[lk])
+                self.assertFalse(mla_audio_builder.contains_simplified_cn(sg["tts_zh_tw"]))
+                for secret_kw in ("TTM", "Squeeze", "S-R Flip", "OI Ratio", "Funding", "RSI", "PPO"):
+                    self.assertNotIn(secret_kw.lower(), sg["tts_en"].lower())
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(sg["sub_en"]))
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(sg["tts_en"]))
+
+            cfg_probe = {
+                "symbol": "SOONUSDT",
+                "base_coin": "SOON",
+                "is_long": False,
+                "tf_name": "1H",
+                "decimals": 4,
+                "inFps": 8,
+                "totalSec": 102.0,
+                "entryPrice": 1.0,
+                "entryStr": "1.0000",
+                "slPrice": 0.94,
+                "minLow": 0.9,
+                "maxHigh": 1.2,
+                "tps": tps5,
+                "candles": [],
+                "vol": [],
+                "ma20": [],
+                "segs": [],
+                "defaultSub": "$SOON TP1-TP5",
+            }
+            en_html = video_signal_v2._render_v2_html(cfg_probe, tps5, meta1, None, lang="en")
+            self.assertIn("$SOONUSDT.P", en_html)
+            self.assertIn("TP5", en_html)
+
+            fake_snap_root = os.path.join(tmpdir, "v2_out")
+
+            class _FakePage:
+                def goto(self, *a, **kw):
+                    pass
+
+                def wait_for_function(self, *a, **kw):
+                    pass
+
+                def wait_for_timeout(self, *a, **kw):
+                    pass
+
+                def evaluate(self, *a, **kw):
+                    pass
+
+                def screenshot(self, path=None, **kw):
+                    if path:
+                        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+                        with open(path, "wb") as f:
+                            f.write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+
+            class _FakeBrowser:
+                def new_page(self, **kw):
+                    return _FakePage()
+
+                def close(self):
+                    pass
+
+            class _FakePW:
+                def __enter__(self):
+                    self.chromium = mock.Mock()
+                    self.chromium.launch.return_value = _FakeBrowser()
+                    return self
+
+                def __exit__(self, *a):
+                    pass
+
+            import sys
+            import types
+
+            fake_pw_mod = types.ModuleType("playwright")
+            fake_pw_sync = types.ModuleType("playwright.sync_api")
+            fake_pw_sync.sync_playwright = lambda: _FakePW()
+            fake_pw_mod.sync_api = fake_pw_sync
+
+            with (
+                mock.patch.dict(sys.modules, {"playwright": fake_pw_mod, "playwright.sync_api": fake_pw_sync}),
+                mock.patch.object(video_signal_v2.shutil, "which", return_value="/usr/bin/ffmpeg"),
+                mock.patch.object(video_signal_v2, "_ensure_playwright", return_value=True),
+                mock.patch.object(video_signal_v2, "fetch_coin_meta", return_value=meta1),
+                mock.patch.object(video_signal_v2, "download_coin_icon_b64", return_value=None),
+                mock.patch.object(video_signal_v2, "_load_signal_chart_df", return_value=(None, "60")),
+                mock.patch.object(video_signal_v2, "fetch_exact_bybit_klines", return_value=None),
+                mock.patch.object(video_signal_v2, "synth_bull_voice_v2", return_value=(True, 2.5, "")),
+                mock.patch.object(video_signal_v2, "render_bgm_sfx_bed", return_value=(True, "")),
+                mock.patch.object(video_signal_v2, "mix_bed_with_tts_track", return_value=(True, "")),
+                mock.patch.object(video_signal_v2, "encode_16x9_mp4_with_audio", return_value=(b"\x00\x00\x00\x18ftypmp42", "")),
+            ):
+                v2_out = video_signal_v2.generate_signal_chart_video_bytes_v2(
+                    sample_res, lang="en", out_root=fake_snap_root, allow_synthetic_candles=True
+                )
+            self.assertIsNotNone(v2_out)
+            self.assertEqual(v2_out["width"], 1920)
+            self.assertEqual(v2_out["height"], 1080)
+            self.assertEqual(v2_out["duration"], 102.0)
+            self.assertTrue(os.path.exists(v2_out["snapshot_path"]))
+            self.assertTrue(os.path.exists(v2_out["recipe_path"]))
+            with open(v2_out["recipe_path"], "r", encoding="utf-8") as rf:
+                rec_doc = json.load(rf)
+            self.assertEqual(rec_doc["total_sec"], 102.0)
+            self.assertTrue(any(x["key"] == "bull_snort" and x["at"] == 1.05 for x in rec_doc["sfx_schedule"]))
+
+    def test_step3_mla_and_weekly_report_builders(self):
+        import tempfile
+        import json
+        import config
+        import mla_audio_builder
+        import weekly_report_builder
+
+        self.assertFalse(getattr(config, "USE_SIGNAL_VIDEO_V2", False))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 1) mla_audio_builder: _base_coin_str 튜플 언팩 + data URI 이중접두사 없음 + 5국 메타 + 0% 팁 + 번체 zh-TW
+            self.assertEqual(mla_audio_builder._base_coin_str("1000PEPEUSDT"), "1000PEPE")
+            fake_uri = "data:image/png;base64,AAAA"
+            badge_uri_html = mla_audio_builder._coin_badge_html({"base_coin": "SOON"}, fake_uri, size=80)
+            self.assertIn(f'src="{fake_uri}"', badge_uri_html)
+            self.assertNotIn("data:image/png;base64,data:", badge_uri_html)
+
+            rec_dir = os.path.join(tmpdir, "audio_recipes")
+            os.makedirs(rec_dir, exist_ok=True)
+            rec_path = os.path.join(rec_dir, "SOONUSDT_1796000000_signal.json")
+            sample_recipe = {
+                "symbol": "SOONUSDT",
+                "base_coin": "SOON",
+                "total_sec": 102.0,
+                "sfx_schedule": [{"key": "bull_snort", "at": 1.05, "vol": 0.72}],
+                "chapters": [
+                    {"t": 0.0, "label_en": "Hook"},
+                    {"t": 8.0, "label_en": "Overview"},
+                    {"t": 24.0, "label_en": "Zone"},
+                    {"t": 36.0, "label_en": "TP1-TP5"},
+                    {"t": 84.0, "label_en": "Teaser"},
+                ],
+                "display_tps": [
+                    {"tier": 1, "pct": 6.0, "price": 1.06, "price_str": "1.0600"},
+                    {"tier": 2, "pct": 12.0, "price": 1.12, "price_str": "1.1200"},
+                    {"tier": 3, "pct": 20.0, "price": 1.20, "price_str": "1.2000"},
+                    {"tier": 4, "pct": 32.0, "price": 1.32, "price_str": "1.3200"},
+                    {"tier": 5, "pct": 50.0, "price": 1.50, "price_str": "1.5000"},
+                ],
+                "coin_meta": {"symbol": "SOONUSDT", "base_coin": "SOON", "sector": "Layer 2", "icon_url": ""},
+                "segments": [
+                    {
+                        "key": "hook",
+                        "t0": 1.2,
+                        "t1": 7.6,
+                        "tts_en": "Bullish alert on SOON up to plus 50 percent TP5.",
+                        "tts_ko": "SOON 종목 실시간 포착, 최대 TP5 플러스 50퍼센트입니다.",
+                        "tts_ja": "SOONを検出！最大TP5プラス50パーセントです。",
+                        "tts_de": "SOON Signal erkannt bis plus 50 Prozent bei TP5.",
+                        "tts_zh_tw": "即時偵測到 SOON，延伸目標高達 TP5 正 50%！",
+                    }
+                ],
+            }
+            with open(rec_path, "w", encoding="utf-8") as rf:
+                json.dump(sample_recipe, rf, ensure_ascii=False)
+
+            found_rec = mla_audio_builder.find_latest_signal_recipe("SOON", recipes_dir=rec_dir)
+            self.assertEqual(found_rec, rec_path)
+
+            mla_sig_dir = os.path.join(tmpdir, "mla_sig")
+
+            def _fake_synth_mla(text, out_mp3, lang="en", max_slot_sec=None):
+                os.makedirs(os.path.dirname(os.path.abspath(out_mp3)), exist_ok=True)
+                with open(out_mp3, "wb") as f:
+                    f.write(b"ID3" + b"\x00" * 512)
+                return True, 3.0, ""
+
+            def _fake_mix(bed_wav, tts_tracks, total_sec, out_audio_path, codec="mp3", bitrate="192k"):
+                os.makedirs(os.path.dirname(os.path.abspath(out_audio_path)), exist_ok=True)
+                with open(out_audio_path, "wb") as f:
+                    f.write(b"ID3" + b"\x01" * 1024)
+                return True, ""
+
+            def _fake_bed(out_wav, total_sec, sfx_tracks, bgm_wav=None, bgm_vol=0.14):
+                os.makedirs(os.path.dirname(os.path.abspath(out_wav)), exist_ok=True)
+                with open(out_wav, "wb") as f:
+                    f.write(b"RIFF" + b"\x00" * 256)
+                return True, ""
+
+            def _fake_thumb_png(html_doc, out_png_path, width=1920, height=1080):
+                mla_audio_builder.assert_zero_tip_text(html_doc)
+                os.makedirs(os.path.dirname(os.path.abspath(out_png_path)), exist_ok=True)
+                with open(out_png_path, "wb") as f:
+                    f.write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+                return True
+
+            with (
+                mock.patch.object(mla_audio_builder, "render_bgm_sfx_bed", side_effect=_fake_bed),
+                mock.patch.object(mla_audio_builder, "synth_bull_voice_v2", side_effect=_fake_synth_mla),
+                mock.patch.object(mla_audio_builder, "mix_bed_with_tts_track", side_effect=_fake_mix),
+                mock.patch.object(mla_audio_builder, "render_thumbnail_png_from_html", side_effect=_fake_thumb_png),
+            ):
+                sig_pack = mla_audio_builder.build_signal_mla_pack(
+                    rec_path, out_dir=mla_sig_dir, synth_audio=True, render_thumbs=True
+                )
+            self.assertEqual(set(sig_pack["audio_files"].keys()), {"ko", "ja", "de", "zh_tw"})
+            self.assertEqual(set(sig_pack["thumb_files"].keys()), {"ko", "ja", "de", "zh_tw"})
+            self.assertTrue(os.path.exists(sig_pack["meta_txt_path"]))
+            self.assertTrue(os.path.exists(sig_pack["meta_json_path"]))
+            with open(sig_pack["meta_json_path"], "r", encoding="utf-8") as mf:
+                meta_j = json.load(mf)
+            self.assertEqual(set(meta_j.keys()), {"en", "ko", "ja", "de", "zh_tw"})
+            with open(sig_pack["meta_txt_path"], "r", encoding="utf-8") as tf:
+                meta_txt_blob = tf.read()
+            mla_audio_builder.assert_zero_tip_text(meta_txt_blob)
+            self.assertFalse(mla_audio_builder.contains_simplified_cn(meta_j["zh_tw"]["title"] + meta_j["zh_tw"]["description"]))
+            self.assertIn("00:00", meta_j["en"]["description"])
+            self.assertNotIn("ttm", meta_j["en"]["description"].lower())
+
+            for lcode in ("ko", "ja", "de", "zh_tw"):
+                th_html = mla_audio_builder.render_signal_thumbnail_html(
+                    "SOONUSDT", "SOON", sample_recipe["display_tps"], sample_recipe["coin_meta"], icon_b64=fake_uri, lang=lcode
+                )
+                self.assertIn("window.renderCyberBull3D", th_html)
+                self.assertIn("$SOON", th_html)
+                self.assertNotIn("('SOON'", th_html)
+                mla_audio_builder.assert_zero_tip_text(th_html)
+
+            # 2) weekly_report_builder: 명령 파서 + TOP3 SL 배제 + Monday Regret Score TOP 2
+            parsed_top3 = weekly_report_builder.parse_manual_picks_cmd("/top3 soon beam link")
+            self.assertEqual(parsed_top3["mode"], "top3")
+            self.assertEqual(parsed_top3["picks"], ["SOONUSDT", "BEAMUSDT", "LINKUSDT"])
+
+            parsed_mon = weekly_report_builder.parse_manual_picks_cmd("/monday --top2 soon beam --missed aero vvv")
+            self.assertEqual(parsed_mon["mode"], "monday")
+            self.assertEqual(parsed_mon["top2"], ["SOONUSDT", "BEAMUSDT"])
+            self.assertEqual(parsed_mon["missed"], ["AEROUSDT", "VVVUSDT"])
+
+            now_ts = 1796600000.0
+            synth_state = {
+                "signal_episodes": {
+                    "SLBAITUSDT:1": {
+                        "symbol": "SLBAITUSDT",
+                        "sl_alerted": True,
+                        "max_favorable_pct": 55.0,
+                        "created_at": now_ts - 2 * 86400,
+                        "closed_at": now_ts - 86400,
+                    },
+                    "GAPSLUSDT:1": {
+                        "symbol": "GAPSLUSDT",
+                        "defense_gap_sl": True,
+                        "max_favorable_pct": 42.0,
+                        "created_at": now_ts - 2 * 86400,
+                    },
+                    "SOONUSDT:1": {
+                        "symbol": "SOONUSDT",
+                        "price": 1.0,
+                        "stop_price": 0.94,
+                        "tp1": 1.06,
+                        "tp2": 1.12,
+                        "tp3": 1.24,
+                        "tp1_hit": True,
+                        "tp2_hit": True,
+                        "tp3_hit": True,
+                        "max_favorable_pct": 48.2,
+                        "track_type": "TRACK_A",
+                        "score": 94,
+                        "vol_mult": 2.9,
+                        "oi_ratio": 16.5,
+                        "funding_pct": -0.015,
+                        "created_at": now_ts - 3 * 86400,
+                        "closed_at": now_ts - 86400,
+                    },
+                    "BEAMUSDT:1": {
+                        "symbol": "BEAMUSDT",
+                        "price": 0.02,
+                        "tp1_hit": True,
+                        "tp2_hit": True,
+                        "tp3_hit": True,
+                        "max_favorable_pct": 35.1,
+                        "track_type": "TRACK_G",
+                        "score": 92,
+                        "created_at": now_ts - 2 * 86400,
+                        "closed_at": now_ts - 43200,
+                    },
+                    "LINKUSDT:1": {
+                        "symbol": "LINKUSDT",
+                        "price": 15.0,
+                        "tp1_hit": True,
+                        "tp2_hit": True,
+                        "tp3_hit": True,
+                        "max_favorable_pct": 22.4,
+                        "track_type": "TRACK_B",
+                        "score": 91,
+                        "created_at": now_ts - 4 * 86400,
+                        "closed_at": now_ts - 86400,
+                    },
+                    "EXTRAUSDT:1": {
+                        "symbol": "EXTRAUSDT",
+                        "price": 2.0,
+                        "tp1_hit": True,
+                        "max_favorable_pct": 14.0,
+                        "created_at": now_ts - 4 * 86400,
+                        "closed_at": now_ts - 86400,
+                    },
+                    "AEROUSDT:1": {
+                        "symbol": "AEROUSDT",
+                        "price": 1.2,
+                        "stop_price": 1.12,
+                        "sl_alerted": True,
+                        "max_favorable_pct": 9.8,
+                        "score": 94,
+                        "btc_1h_pct": -1.4,
+                        "created_at": now_ts - 3 * 86400,
+                        "sl_at": now_ts - 2 * 86400,
+                    },
+                    "VVVUSDT:1": {
+                        "symbol": "VVVUSDT",
+                        "price": 4.0,
+                        "stop_price": 3.74,
+                        "sl_alerted": True,
+                        "max_favorable_pct": 6.4,
+                        "score": 91,
+                        "created_at": now_ts - 3 * 86400,
+                        "sl_at": now_ts - 2 * 86400,
+                    },
+                },
+                "tracked": {},
+            }
+            synth_pm_db = {
+                "records": [
+                    {
+                        "symbol": "AEROUSDT",
+                        "autopsy_type": "EARLY_ENTRY",
+                        "autopsy_post_high_pct": 26.5,
+                        "max_favorable_pct": 9.8,
+                        "cause": "STOP_HUNT_SWEEP",
+                        "btc_1h_pct": -1.4,
+                        "rsi6_15m": 62.0,
+                        "funding_pct": -0.02,
+                        "oi_ratio": 14.2,
+                        "actual_sl_pct": -6.5,
+                        "sl_at": now_ts - 2 * 86400,
+                    },
+                    {
+                        "symbol": "VVVUSDT",
+                        "autopsy_type": "SIDEWAYS_CHOP",
+                        "autopsy_post_high_pct": 14.0,
+                        "max_favorable_pct": 12.2,
+                        "cause": "PRE_TP2_REVERSAL",
+                        "btc_1h_pct": -0.9,
+                        "rsi6_15m": 68.4,
+                        "funding_pct": 0.01,
+                        "oi_ratio": 11.5,
+                        "actual_sl_pct": -6.3,
+                        "sl_at": now_ts - 2 * 86400,
+                    },
+                ],
+                "wins": [],
+            }
+
+            top3_picks = weekly_report_builder.select_top3_peak_picks(synth_state, now_ts=now_ts)
+            self.assertEqual([x["symbol"] for x in top3_picks], ["SOONUSDT", "BEAMUSDT", "LINKUSDT"])
+            self.assertFalse(any(x.get("sl_alerted") for x in top3_picks))
+
+            mon_sel = weekly_report_builder.select_monday_picks(synth_state, synth_pm_db, now_ts=now_ts)
+            self.assertEqual([x["symbol"] for x in mon_sel["top2"]], ["SOONUSDT", "BEAMUSDT"])
+            self.assertEqual(mon_sel["missed2"][0]["symbol"], "AEROUSDT")
+            self.assertEqual(mon_sel["missed2"][0]["autopsy_type"], "EARLY_ENTRY")
+            self.assertEqual(mon_sel["missed2"][0]["autopsy_post_high_pct"], 26.5)
+
+            for r_mode, expected_dur in (("top3", 210.0), ("monday", 240.0)):
+                rep = weekly_report_builder.generate_weekly_report(
+                    mode=r_mode,
+                    state=synth_state,
+                    pm_db=synth_pm_db,
+                    out_root=tmpdir,
+                    allow_synthetic_candles=True,
+                    render_video=False,
+                    render_mla=True,
+                    send_telegram=False,
+                    now_ts=now_ts,
+                )
+                self.assertEqual(rep["total_sec"], expected_dur)
+                bnd = rep["bundle"]
+                self.assertEqual(bnd["sfx_schedule"][0]["key"], "bull_snort")
+                self.assertEqual(bnd["sfx_schedule"][0]["at"], 0.40)
+                self.assertTrue(os.path.exists(rep["upload_texts_path"]))
+                with open(rep["upload_texts_path"], "r", encoding="utf-8") as uf:
+                    mla_audio_builder.assert_zero_tip_text(uf.read())
+                for sg in bnd["segments"]:
+                    for lk in ("tts_en", "tts_ko", "tts_ja", "tts_de", "tts_zh_tw"):
+                        mla_audio_builder.assert_zero_tip_text(sg[lk])
+                    self.assertFalse(mla_audio_builder.contains_simplified_cn(sg["tts_zh_tw"]))
+
+                # 썸네일 HTML 및 bed_wav 재사용 MLA 팩 검증
+                for lcode in ("en", "ko", "ja", "de", "zh_tw"):
+                    rth = mla_audio_builder.render_report_thumbnail_html(bnd, mode=r_mode, lang=lcode)
+                    self.assertIn("window.renderCyberBull3D", rth)
+                    self.assertIn("$SOON", rth)
+                    mla_audio_builder.assert_zero_tip_text(rth)
+
+                rep_bed = os.path.join(rep["out_dir"], "sfx_bgm_bed.wav")
+                _fake_bed(rep_bed, expected_dur, [])
+                with (
+                    mock.patch.object(mla_audio_builder, "synth_bull_voice_v2", side_effect=_fake_synth_mla),
+                    mock.patch.object(mla_audio_builder, "mix_bed_with_tts_track", side_effect=_fake_mix),
+                    mock.patch.object(mla_audio_builder, "render_thumbnail_png_from_html", side_effect=_fake_thumb_png),
+                ):
+                    rmla = mla_audio_builder.build_report_mla_pack(
+                        bnd, bed_wav_path=rep_bed, total_sec=expected_dur, out_dir=rep["out_dir"], mode=r_mode
+                    )
+                self.assertEqual(set(rmla["audio_files"].keys()), {"ko", "ja", "de", "zh_tw"})
+                self.assertEqual(set(rmla["thumb_files"].keys()), {"ko", "ja", "de", "zh_tw"})
+
+                rep_html = weekly_report_builder.render_weekly_report_html(
+                    bnd,
+                    [
+                        {
+                            "symbol": "SOONUSDT",
+                            "baseCoin": "SOON",
+                            "isMissed": False,
+                            "price": 1.0,
+                            "stopPrice": 0.94,
+                            "tp1": 1.06,
+                            "tp2": 1.12,
+                            "tp3": 1.24,
+                            "peakPct": 48.2,
+                            "slPct": -6.0,
+                            "maxFavorablePct": 48.2,
+                            "postHighPct": 0.0,
+                            "btc1hPct": 0.5,
+                            "rsi6": 62.0,
+                            "fundingPct": -0.015,
+                            "oiRatio": 16.5,
+                            "autopsyType": "",
+                            "cause": "",
+                            "lessonEn": "",
+                            "trackShort": "Track A",
+                            "score": 94,
+                            "volMult": 2.9,
+                            "reasons": ["Track A Confirmed"],
+                            "iconB64": fake_uri,
+                            "snapshotB64": "",
+                            "candles": [],
+                            "entryBarIdx": 10,
+                        }
+                    ],
+                )
+                self.assertIn("window.renderCyberBull3D", rep_html)
+                mla_audio_builder.assert_zero_tip_text(rep_html)
+
+            # 3) 워크플로우 YAML 존재 및 핵심 지시어 확인
+            repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            for wf_name, must_tokens in (
+                ("test_v2_media.yml", ("workflow_dispatch", "video_signal_v2.py")),
+                ("weekly_video_report.yml", ("0 0 * * 1", "workflow_dispatch", "upload-artifact@v4", "weekly_outputs/")),
+                ("mla_dub_pack.yml", ("workflow_dispatch", "mla_audio_builder.py", "upload-artifact@v4", "mla_outputs/")),
+            ):
+                wf_path = os.path.join(repo_root, ".github", "workflows", wf_name)
+                self.assertTrue(os.path.exists(wf_path), f"missing workflow {wf_path}")
+                with open(wf_path, "r", encoding="utf-8") as wf:
+                    wf_txt = wf.read()
+                for tok in must_tokens:
+                    self.assertIn(tok, wf_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

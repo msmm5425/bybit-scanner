@@ -1,0 +1,96 @@
+name: Test V2 Signal Video (16:9 102s Isolated)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lang:
+        description: '테스트할 언어 버전 (both / ko_jp / en)'
+        required: false
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - ko_jp
+          - en
+      symbol:
+        description: '선택 심볼 (비워두면 최신 포착 종목 자동 선택)'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: bcs-test-v2-media
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  render-v2-signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
+
+      - name: Install dependencies
+        run: pip install -q -r requirements.txt
+
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-1.49.1-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-1.49.1-
+
+      - name: Install Playwright Chromium & system deps
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            playwright install --with-deps chromium
+          else
+            playwright install-deps chromium
+            playwright install chromium
+          fi
+
+      - name: Cache lightweight-charts JS asset
+        id: lw-js-cache
+        uses: actions/cache@v4
+        with:
+          path: assets/lightweight-charts.standalone.production.js
+          key: lw-charts-js-4.2.0
+
+      - name: Download lightweight-charts JS asset if needed
+        if: ${{ steps.lw-js-cache.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p assets
+          curl -fsSL https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js -o assets/lightweight-charts.standalone.production.js || \
+          curl -fsSL https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js -o assets/lightweight-charts.standalone.production.js || true
+
+      - name: Ensure ffmpeg & fonts-noto-cjk
+        run: |
+          NEED_UPDATE=0
+          which ffmpeg >/dev/null 2>&1 || NEED_UPDATE=1
+          fc-list :lang=ko 2>/dev/null | grep -qi noto || NEED_UPDATE=1
+          if [ "$NEED_UPDATE" -eq 1 ]; then
+            sudo apt-get update -qq
+            which ffmpeg >/dev/null 2>&1 || sudo apt-get install -y -qq ffmpeg
+            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk
+          fi
+
+      - name: Run video_signal_v2.py --test
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+        run: python video_signal_v2.py --test --lang "${{ inputs.lang }}" --symbol "${{ inputs.symbol }}"

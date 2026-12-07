@@ -1,0 +1,82 @@
+name: MLA Multi-Language Dub & Thumbnail Pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      symbol:
+        description: 'Target symbol to dub from audio_recipes/ (e.g. SOON or SOONUSDT)'
+        required: true
+        default: 'SOON'
+        type: string
+
+concurrency:
+  group: bcs-mla-dub-pack
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-mla-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
+
+      - name: Install dependencies
+        run: pip install -q -r requirements.txt
+
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-1.49.1-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-1.49.1-
+
+      - name: Install Playwright Chromium & system deps
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            playwright install --with-deps chromium
+          else
+            playwright install-deps chromium
+            playwright install chromium
+          fi
+
+      - name: Ensure ffmpeg & fonts-noto-cjk
+        run: |
+          NEED_UPDATE=0
+          which ffmpeg >/dev/null 2>&1 || NEED_UPDATE=1
+          fc-list :lang=ko 2>/dev/null | grep -qi noto || NEED_UPDATE=1
+          if [ "$NEED_UPDATE" -eq 1 ]; then
+            sudo apt-get update -qq
+            which ffmpeg >/dev/null 2>&1 || sudo apt-get install -y -qq ffmpeg
+            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk
+          fi
+
+      - name: Run mla_audio_builder.py
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          TARGET_SYMBOL: ${{ inputs.symbol }}
+        run: python mla_audio_builder.py --symbol "$TARGET_SYMBOL"
+
+      - name: Upload MLA output pack
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mla-dub-pack-${{ inputs.symbol }}-${{ github.run_id }}
+          path: mla_outputs/
+          retention-days: 14
+          if-no-files-found: warn
