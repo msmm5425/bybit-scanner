@@ -22,7 +22,7 @@ import argparse
 import tempfile
 import subprocess
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -32,6 +32,7 @@ from coin_meta_fetcher import normalize_base_coin, fetch_coin_meta, download_coi
 from voice_bull_v2 import (
     VIDEO_W_16X9,
     VIDEO_H_16X9,
+    canonical_lang,
     synth_bull_voice_v2,
     generate_sfx_pack_v2,
     render_bgm_sfx_bed,
@@ -47,8 +48,27 @@ from mla_audio_builder import (
     build_report_mla_pack,
 )
 from video_assets_3d import BRAND_NAME, BRAND_FULL, WATERMARK_HANDLE, get_bull_3d_js
-from video_signal import _ensure_playwright, _fetch_replay_klines_window
-from post_templates import fmt_price
+from video_signal import _ensure_playwright, _fetch_replay_klines_window, _get_lw_charts_script_tags
+from video_signal_v2 import (
+    V2_CHART_CANDLE_LIMIT,
+    V2_LEFT_W,
+    V2_RIGHT_W,
+    V2_TOP_H,
+    V2_CHAP_H,
+    V2_STAGE_H,
+    V2_FOOT_H,
+    V2_VOICE_TEMPO,
+    _contains_non_english_cjk,
+    build_display_tp5_levels,
+)
+from post_templates import (
+    fmt_price,
+    VIDEO_FOOTER_NFA_KR,
+    VIDEO_FOOTER_NFA_EN,
+    X_POST_DISCLAIMER,
+    RUMBLE_DISCLAIMER_EN,
+    build_x_intent_reply_markup,
+)
 import state_manager
 import weekly_report
 import postmortem
@@ -73,6 +93,24 @@ TRACK_NAME_EN_MAP = {
     "TRACK_H": "Track H · Top5 Clean DNA",
 }
 
+TRACK_NAME_KO_MAP = {
+    "TRACK_A": "Track A · TTM 스퀴즈·델타",
+    "TRACK_B": "Track B · OBV 거래량 돌파",
+    "TRACK_C": "Track C · 박스권 매집 돌파",
+    "TRACK_D": "Track D · 장기 대시세 스윙",
+    "TRACK_E": "Track E · 유동성 스윕 반등",
+    "TRACK_F": "Track F · BTC 상대강도 주도",
+    "TRACK_G": "Track G · 숏 스퀴즈 추세전환",
+    "TRACK_H": "Track H · 정제 DNA 초응축",
+}
+
+AUTOPSY_KO_MAP = {
+    "EARLY_ENTRY": "조기 진입 · 스탑헌팅 헛털림",
+    "SIDEWAYS_CHOP": "횡보 변동성 · 목표 직전 반납",
+    "BTC_HEADWIND": "BTC 급락 · 시장 역풍 무효화",
+    "STRUCTURE_BREAK": "지지 이탈 · 전략 무효화",
+}
+
 
 def _to_ts_sec(val, default=0.0):
     v = to_float(val, 0.0)
@@ -95,6 +133,13 @@ def _track_label_en(track_type):
     if t in TRACK_NAME_EN_MAP:
         return TRACK_NAME_EN_MAP[t]
     return t.replace("_", " ").title() if t else "Track Quant"
+
+
+def _track_label_ko(track_type):
+    t = str(track_type or "").upper().strip()
+    if t in TRACK_NAME_KO_MAP:
+        return TRACK_NAME_KO_MAP[t]
+    return _track_label_en(t)
 
 
 def _ascii_clean(text, fallback=""):
@@ -495,77 +540,121 @@ def select_monday_picks(
     }
 
 
-def _make_synthetic_candles(price, target_peak_pct=25.0, sl_pct=-6.0, is_missed=False, post_high_pct=18.0, n_bars=72):
-    """오프라인 테스트 및 API 장애 시 안전 폴백 캔들 데이터 생성"""
-    base_ts = int(time.time() // 900 * 900) - n_bars * 900
-    entry_idx = 22
+def _make_synthetic_candles(
+    price,
+    target_peak_pct=25.0,
+    sl_pct=-6.0,
+    is_missed=False,
+    post_high_pct=18.0,
+    n_bars=V2_CHART_CANDLE_LIMIT,
+):
+    """오프라인 테스트 및 API 장애 시 포착영상 V2(260봉 · MA5/9/20 · 거래량) 동일 규격 안전 폴백 캔들 생성"""
+    step_sec = 900
+    n_total = max(60, int(n_bars or V2_CHART_CANDLE_LIMIT))
+    base_ts = int(time.time() // step_sec * step_sec) - n_total * step_sec
+    entry_idx = max(24, min(n_total - 24, int(round(n_total * 0.62))))
     candles = []
     p = max(1e-6, to_float(price, 1.0))
-    for i in range(n_bars):
-        t = base_ts + i * 900
-        if i < entry_idx:
-            rel = -0.02 + 0.02 * (i / max(1, entry_idx)) + (0.004 if i % 2 == 0 else -0.003)
+    pre_len = max(1, entry_idx)
+    post_len = max(1, n_total - 1 - entry_idx)
+    for i in range(n_total):
+        t = base_ts + i * step_sec
+        if i <= entry_idx:
+            rel = -0.05 + 0.05 * (i / pre_len) + float(np.sin(i / 11.0)) * 0.011 + (0.0025 if i % 3 == 0 else -0.0015)
             c = p * (1.0 + rel)
+            if i == entry_idx:
+                c = p
         elif not is_missed:
-            prog = (i - entry_idx) / max(1, n_bars - 1 - entry_idx)
+            prog = (i - entry_idx) / post_len
             peak_mul = max(0.08, target_peak_pct / 100.0)
-            wave = np.sin(prog * np.pi * 2.5) * 0.012
+            wave = float(np.sin(prog * np.pi * 2.5)) * 0.012
             c = p * (1.0 + peak_mul * (prog ** 0.85) + wave)
         else:
-            sl_bar = entry_idx + 18
+            sl_bar = entry_idx + max(8, int(round(post_len * 0.34)))
             if i <= sl_bar:
-                mid = (i - entry_idx) / 18.0
-                if mid < 0.45:
-                    c = p * (1.0 + 0.065 * (mid / 0.45))
+                mid = (i - entry_idx) / max(1, sl_bar - entry_idx)
+                if mid < 0.42:
+                    c = p * (1.0 + max(0.03, target_peak_pct / 100.0) * (mid / 0.42))
                 else:
-                    c = p * (1.0 + 0.065 - (0.065 + abs(sl_pct) / 100.0) * ((mid - 0.45) / 0.55))
+                    c = p * (1.0 + max(0.03, target_peak_pct / 100.0) - (max(0.03, target_peak_pct / 100.0) + abs(sl_pct) / 100.0 + 0.006) * ((mid - 0.42) / 0.58))
             else:
-                post = (i - sl_bar) / max(1, n_bars - 1 - sl_bar)
+                post = (i - sl_bar) / max(1, n_total - 1 - sl_bar)
                 reb = max(0.05, post_high_pct / 100.0)
-                c = p * (1.0 - abs(sl_pct) / 100.0 + (reb + abs(sl_pct) / 100.0) * post)
+                c = p * (1.0 - abs(sl_pct) / 100.0 + (reb + abs(sl_pct) / 100.0) * (post ** 0.85))
         o = candles[-1]["c"] if candles else c * 0.996
-        h = max(o, c) * 1.012
-        l = min(o, c) * 0.988
-        candles.append({"t": t, "o": round(o, 8), "h": round(h, 8), "l": round(l, 8), "c": round(c, 8)})
+        h = max(o, c) * (1.010 if i != entry_idx else 1.005)
+        l = min(o, c) * 0.990
+        v = 1200.0 + (i % 17) * 95.0 + (900.0 if i >= entry_idx else 0.0)
+        candles.append({
+            "t": t, "o": round(o, 8), "h": round(h, 8), "l": round(l, 8), "c": round(c, 8),
+            "v": round(v, 2), "tf": "15m", "step_sec": step_sec,
+        })
+
+    closes = pd.Series([b["c"] for b in candles], dtype=float)
+    ma5 = closes.rolling(5, min_periods=1).mean()
+    ma9 = closes.rolling(9, min_periods=1).mean()
+    ma20 = closes.rolling(20, min_periods=1).mean()
+    for idx_b, b in enumerate(candles):
+        b["ma5"] = round(float(ma5.iloc[idx_b]), 8)
+        b["ma9"] = round(float(ma9.iloc[idx_b]), 8)
+        b["ma20"] = round(float(ma20.iloc[idx_b]), 8)
     return candles, entry_idx
 
 
 def _load_report_coin_candles(item, is_missed=False, allow_synthetic=False):
+    """포착영상(V2 260봉 15m/1H · MA5/9/20 · 거래량)과 동일한 무손실 캔들 로더 (다운샘플링 생략 제거)"""
     symbol = item["symbol"]
     created_ms = int(_to_ts_sec(item.get("created_at"), time.time() - 3 * 86400) * 1000)
     end_ms = int(_to_ts_sec(item.get("sl_at") if is_missed else item.get("closed_at"), time.time()) * 1000)
     if is_missed:
-        end_ms += 24 * 3600 * 1000  # 24h 사후 경로 포함
+        end_ms += 24 * 3600 * 1000
+    if end_ms <= created_ms + 3600 * 1000:
+        end_ms = created_ms + 12 * 3600 * 1000
+
+    post_span_ms = max(3600 * 1000, end_ms - created_ms)
+    if post_span_ms <= 165 * 900 * 1000:
+        iv_plan = [("15", 900, "15m"), ("60", 3600, "1H")]
+    elif post_span_ms <= 175 * 3600 * 1000:
+        iv_plan = [("60", 3600, "1H"), ("240", 14400, "4H")]
+    else:
+        iv_plan = [("240", 14400, "4H"), ("60", 3600, "1H")]
 
     df = pd.DataFrame()
+    chosen_tf, chosen_step = iv_plan[0][2], iv_plan[0][1]
     if not allow_synthetic:
-        try:
-            df = _fetch_replay_klines_window(
-                symbol,
-                interval="60",
-                start_ms=created_ms - 36 * 3600 * 1000,
-                end_ms=end_ms + 2 * 3600 * 1000,
-                max_bars=180,
-            )
-            if df.empty or len(df) < 12:
-                df = _fetch_replay_klines_window(
+        for iv_code, step_s, tf_lbl in iv_plan:
+            try:
+                win_start = end_ms - V2_CHART_CANDLE_LIMIT * step_s * 1000
+                df_try = _fetch_replay_klines_window(
                     symbol,
-                    interval="15",
-                    start_ms=created_ms - 24 * 3600 * 1000,
-                    end_ms=end_ms + 3600 * 1000,
-                    max_bars=180,
+                    interval=iv_code,
+                    start_ms=win_start,
+                    end_ms=end_ms + step_s * 1000,
+                    max_bars=V2_CHART_CANDLE_LIMIT + 40,
                 )
-        except Exception as e:
-            print(f"[리포트 캔들 조회 경고] {symbol}: {e}")
+                if df_try is not None and not df_try.empty and len(df_try) >= 20:
+                    df = df_try
+                    chosen_tf, chosen_step = tf_lbl, step_s
+                    break
+            except Exception as e:
+                print(f"[리포트 캔들 조회 경고] {symbol} ({iv_code}): {e}")
 
-    if not df.empty and len(df) >= 12:
-        df = df.sort_values("timestamp", ascending=True).drop_duplicates(subset=["timestamp"], keep="last").reset_index(drop=True)
-        if len(df) > 90:
-            step = max(1, len(df) // 88)
-            df = df.iloc[::step].reset_index(drop=True)
+    if not df.empty and len(df) >= 20:
+        df = (
+            df.sort_values("timestamp", ascending=True)
+            .drop_duplicates(subset=["timestamp"], keep="last")
+            .iloc[-V2_CHART_CANDLE_LIMIT:]
+            .reset_index(drop=True)
+        )
+        df["ma5"] = df["close"].rolling(5, min_periods=1).mean()
+        df["ma9"] = df["close"].rolling(9, min_periods=1).mean()
+        df["ma20"] = df["close"].rolling(20, min_periods=1).mean()
+
         ts_arr = df["timestamp"].astype("int64").values
         matches = np.where(ts_arr <= created_ms)[0]
-        entry_idx = int(matches[-1]) if len(matches) > 0 else min(18, len(df) // 4)
+        entry_idx = int(matches[-1]) if len(matches) > 0 else min(len(df) // 2, len(df) - 12)
+        if entry_idx >= len(df) - 6 and len(df) >= 24:
+            entry_idx = max(12, len(df) - 12)
         candles = [
             {
                 "t": int(to_float(row["timestamp"]) // 1000),
@@ -573,6 +662,12 @@ def _load_report_coin_candles(item, is_missed=False, allow_synthetic=False):
                 "h": to_float(row["high"]),
                 "l": to_float(row["low"]),
                 "c": to_float(row["close"]),
+                "v": to_float(row.get("volume"), 1000.0),
+                "ma5": to_float(row.get("ma5"), to_float(row["close"])),
+                "ma9": to_float(row.get("ma9"), to_float(row["close"])),
+                "ma20": to_float(row.get("ma20"), to_float(row["close"])),
+                "tf": chosen_tf,
+                "step_sec": chosen_step,
             }
             for _, row in df.iterrows()
         ]
@@ -580,10 +675,11 @@ def _load_report_coin_candles(item, is_missed=False, allow_synthetic=False):
 
     return _make_synthetic_candles(
         item.get("price", 1.0),
-        target_peak_pct=to_float(item.get("peak_pct", 25.0), 25.0),
+        target_peak_pct=to_float(item.get("max_favorable_pct") if is_missed else item.get("peak_pct", 25.0), 25.0),
         sl_pct=to_float(item.get("sl_pct", -6.0), -6.0),
         is_missed=is_missed,
         post_high_pct=to_float(item.get("autopsy_post_high_pct", 15.0), 15.0),
+        n_bars=V2_CHART_CANDLE_LIMIT,
     )
 
 
@@ -627,6 +723,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             "key": "intro",
             "t0": 0.9,
             "t1": 14.2,
+            "sub_en": f"B.C.S TOP 3 PEAK WINNERS ({syms_en}) · Scanner Conditions Revealed at TP3",
+            "sub_ko_jp": f"B.C.S 실전 TOP 3 ({syms_en}) · TP3 도달 시 포착 조건 최초 공개!",
             "tts_en": f"Bullish Coin Scanner Weekly TOP 3 PEAK winners: {syms_en}! Today we unlock the exact scanner conditions when price hits TP3. Let's roll the tape!",
             "tts_ko": f"비씨에스 스캐너 실전 최고 수익 TOP 3, {syms_en} 종목입니다! 오늘 TP3 돌파 시점마다 스캐너 포착 조건을 최초 공개합니다!",
             "tts_ja": f"ビーシーエス・スキャナー実績TOP3、{syms_en}！今回はTP3到達時のスキャナー検出条件を初公開します！",
@@ -640,6 +738,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             peak = p["peak_pct"]
             cond_en = "; ".join(p.get("reasons") or [])
             c_track = p.get("track_short") or p.get("track_type")
+            c_track_ko = _track_label_ko(p.get("track_type"))
             score = p.get("score", 90)
             vol_m = p.get("vol_mult", 1.8)
             oi_r = p.get("oi_ratio", 12.0)
@@ -656,6 +755,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 "key": f"top3_{idx}_before",
                 "t0": t_base + 0.6,
                 "t1": t_base + 9.4,
+                "sub_en": f"#{idx + 1} ${base} · Peak +{peak:.1f}% · Original Before Alert Snapshot",
+                "sub_ko_jp": f"{idx + 1}위 ${base} (+{peak:.1f}%) · 포착 당시 Before 차트 확인",
                 "tts_en": f"Number {idx + 1}, {base}, reaching plus {peak:.1f} percent peak. Here was the original Before snapshot at alert time.",
                 "tts_ko": f"{idx + 1}위 {base}, 최고 플러스 {peak:.1f}퍼센트! 당시 텔레그램으로 전송된 실제 포착 직전 Before 차트입니다.",
                 "tts_ja": f"第{idx + 1}位、{base}、最大プラス{peak:.1f}パーセント！こちらが検出直前のBeforeスナップショットです。",
@@ -667,6 +768,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 "key": f"top3_{idx}_replay",
                 "t0": t_base + 10.6,
                 "t1": t_base + 37.2,
+                "sub_en": f"${base} Live Replay · Clearing TP1, TP2 & TP3 up to +{peak:.1f}% Peak",
+                "sub_ko_jp": f"${base} 실전 캔들 리플레이 · TP1 → TP2 → TP3 (+{peak:.1f}%) 돌파!",
                 "tts_en": f"Now watch the live Bybit candles unfold after detection. Momentum clears TP1, surges through TP2, and explodes past TP3 toward plus {peak:.1f} percent!",
                 "tts_ko": f"포착 이후 실제 바이비트 캔들 흐름입니다. 1차와 2차 저항선을 연달아 돌파한 뒤, 3차 목표 TP3까지 폭발적으로 도달했습니다!",
                 "tts_ja": f"検出後の実際のバイビット足リプレイです。TP1、TP2を次々と突破し、TP3そしてピークのプラス{peak:.1f}パーセントまで急伸！",
@@ -678,6 +781,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 "key": f"top3_{idx}_reveal",
                 "t0": t_base + 38.6,
                 "t1": t_base + 59.2,
+                "sub_en": f"TP3 Unlocked · ${base}: {c_track} | {score}pts · Vol x{vol_m:.1f} · OI {oi_r:.1f}%",
+                "sub_ko_jp": f"🔓 TP3 포착 조건 공개 · ${base}: {c_track_ko} | {score}점 · 거래량 {vol_m:.1f}x · OI {oi_r:.1f}%",
                 "tts_en": f"TP3 hit, condition reveal unlocked! {base} fired on {c_track}, score {score}, volume {vol_m:.1f}x, OI ratio {oi_r:.1f} percent. Key triggers: {cond_en}.",
                 "tts_ko": f"TP3 돌파 완료, 스캐너 포착 조건을 최초 공개합니다! {base} 종목은 {c_track} 트랙, {score}점, 거래량 {vol_m:.1f}배, OI 비중 {oi_r:.1f}퍼센트 조건이 겹쳤습니다.",
                 "tts_ja": f"TP3到達につき検出条件を公開！{base}は{c_track}、スコア{score}点、出来高{vol_m:.1f}倍、OI比率{oi_r:.1f}パーセントが揃いました。",
@@ -689,6 +794,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             "key": "outro",
             "t0": 195.8,
             "t1": tot - 1.0,
+            "sub_en": "TOP 3 PEAK Review Complete · Follow & Enable Alerts for Next Breakout 🔔",
+            "sub_ko_jp": "실전 TOP 3 급등 및 포착 조건 공개 완료 · 팔로우 + 알림설정 🔔",
             "tts_en": "There you have this cycle's TOP 3 PEAK winners with full scanner conditions revealed. Follow and enable alerts before the next breakout!",
             "tts_ko": "지금까지 실전 TOP 3 급등 종목과 포착 조건이었습니다. 다음 대시세 포착을 놓치지 않도록 팔로우와 알림 설정 부탁드립니다!",
             "tts_ja": "以上、実績TOP3と検出条件の公開でした。次の急騰アラートを見逃さないようフォローと通知オンをお願いします！",
@@ -712,6 +819,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             "key": "intro",
             "t0": 0.9,
             "t1": 19.2,
+            "sub_en": f"Monday Review ({date_str}) · {stats.get('total_signals', 0)} Alerts · Best Peak +{stats.get('best_peak_pct', 0):.1f}%",
+            "sub_ko_jp": f"{date_str} 주간 정량 복기 · 추적 {stats.get('total_signals', 0)}건 · 최고 +{stats.get('best_peak_pct', 0):.1f}% (TOP 2 & 아쉬운 2선)",
             "tts_en": (
                 f"Bullish Coin Scanner Monday Review for {date_str}! This week logged {stats.get('total_signals', 0)} tracked alerts, "
                 f"with our top runner hitting plus {stats.get('best_peak_pct', 0):.1f} percent. Let's review our TOP 2 peaks and 2 biggest regret invalidations."
@@ -739,6 +848,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             base = p["base_coin"]
             peak = p["peak_pct"]
             c_track = p.get("track_short") or p.get("track_type")
+            c_track_ko = _track_label_ko(p.get("track_type"))
             score = p.get("score", 90)
             sfx_schedule.extend([
                 {"key": "whoosh", "at": t_base + 0.2, "vol": 0.42},
@@ -751,6 +861,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "key": f"mon_top_{idx}_before",
                     "t0": t_base + 0.6,
                     "t1": t_base + 9.4,
+                    "sub_en": f"TOP #{idx + 1} ${base} (+{peak:.1f}%) · Original Before Alert Chart",
+                    "sub_ko_jp": f"주간 TOP {idx + 1} ${base} (+{peak:.1f}%) · 포착 직전 Before 차트",
                     "tts_en": f"Weekly TOP {idx + 1}: {base}, surging plus {peak:.1f} percent. Original Before alert chart.",
                     "tts_ko": f"주간 TOP {idx + 1} {base}, 플러스 {peak:.1f}퍼센트! 포착 당시 Before 차트입니다.",
                     "tts_ja": f"週間TOP{idx + 1}、{base}、プラス{peak:.1f}パーセント！検出時のBeforeチャートです。",
@@ -761,6 +873,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "key": f"mon_top_{idx}_replay",
                     "t0": t_base + 10.5,
                     "t1": t_base + 31.4,
+                    "sub_en": f"${base} Real Candle Replay · Clearing TP1, TP2 & TP3 (+{peak:.1f}%)",
+                    "sub_ko_jp": f"${base} 실전 캔들 리플레이 · TP1 · TP2 · TP3 (+{peak:.1f}%) 돌파",
                     "tts_en": f"Replaying {base} live through TP1, TP2, and TP3 breakout expansion up to plus {peak:.1f} percent.",
                     "tts_ko": f"{base} 종목이 TP1과 TP2를 넘어 TP3까지 돌파한 실전 리플레이입니다.",
                     "tts_ja": f"{base}がTP1・TP2を越えてTP3へ到達した実戦リプレイです。",
@@ -771,8 +885,10 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "key": f"mon_top_{idx}_reveal",
                     "t0": t_base + 32.6,
                     "t1": t_base + 49.4,
+                    "sub_en": f"TP3 Condition Reveal · ${base}: {c_track} · Score {score}",
+                    "sub_ko_jp": f"🔓 TP3 포착 조건 공개 · ${base}: {c_track_ko} · {score}점 타점",
                     "tts_en": f"TP3 condition reveal: {base} triggered via {c_track} at {score} points with volume expansion.",
-                    "tts_ko": f"TP3 달성으로 공개하는 조건: {base}는 {c_track}, {score}점 돌파 타점이었습니다.",
+                    "tts_ko": f"TP3 달성으로 공개하는 조건: {base}는 {c_track} 트랙, {score}점 돌파 타점이었습니다.",
                     "tts_ja": f"TP3到達で公開：{base}は{c_track}、スコア{score}点での検出でした。",
                     "tts_de": f"Bedingungen bei TP3: {base} über {c_track} mit {score} Punkten ausgelöst.",
                     "tts_zh_tw": f"成功站上 TP3，公開觸發條件：{base} 觸發於 {c_track} 評分 {score} 分。",
@@ -786,6 +902,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             mfe = m_it["max_favorable_pct"]
             post_hi = m_it["autopsy_post_high_pct"]
             atype = m_it["autopsy_type"]
+            atype_ko = AUTOPSY_KO_MAP.get(atype, atype)
             btc_1h = m_it["btc_1h_pct"]
             sfx_schedule.extend([
                 {"key": "whoosh", "at": t_base + 0.2, "vol": 0.42},
@@ -796,6 +913,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "key": f"mon_missed_{idx}_replay",
                     "t0": t_base + 0.6,
                     "t1": t_base + 21.4,
+                    "sub_en": f"Regret #{idx + 1} ${base} · +{mfe:.1f}% MFE -> {sl_p:.1f}% SL -> 24H Post +{post_hi:.1f}%",
+                    "sub_ko_jp": f"아쉬운 종목 {idx + 1} ${base} · +{mfe:.1f}% 반등 후 {sl_p:.1f}% 손절 (사후 +{post_hi:.1f}%)",
                     "tts_en": (
                         f"Missed regret number {idx + 1}: {base}, stopped at {sl_p:.1f} percent after touching plus {mfe:.1f} percent MFE. "
                         f"Watch the 24-hour post-stop path reaching plus {post_hi:.1f} percent."
@@ -817,6 +936,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "key": f"mon_missed_{idx}_card",
                     "t0": t_base + 22.5,
                     "t1": t_base + 44.2,
+                    "sub_en": f"{atype} (BTC {btc_1h:+.1f}%) · {m_it['lesson_en']}",
+                    "sub_ko_jp": f"[{atype_ko} · BTC {btc_1h:+.1f}%] {m_it['lesson_ko']}",
                     "tts_en": f"Postmortem verdict: {atype}, BTC 1H was {btc_1h:+.1f} percent. Key lesson: {m_it['lesson_en']}",
                     "tts_ko": f"사후 부검 판정 {atype}, 당시 비트 1시간 {btc_1h:+.1f}퍼센트. 핵심 교훈: {m_it['lesson_ko']}",
                     "tts_ja": f"事後検証は{atype}、BTC1時間足は{btc_1h:+.1f}%。教訓：{m_it['lesson_ja']}",
@@ -829,6 +950,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             "key": "outro",
             "t0": 210.8,
             "t1": tot - 1.0,
+            "sub_en": "Weekly 4-Coin Scorecard Complete · Subscribe & Enable Alerts 🔔",
+            "sub_ko_jp": "주간 4종목 스코어카드 완료 · 구독 & 알림설정으로 다음 포착을 받으세요 🔔",
             "tts_en": "That wraps our four-coin weekly scorecard! Keep risk tight, let data guide every filter update, and subscribe for the next scan!",
             "tts_ko": "4개 종목 주간 스코어카드를 마칩니다. 손실은 짧게, 데이터로 필터를 진화시키며 다음 주 포착으로 돌아오겠습니다!",
             "tts_ja": "今週の4銘柄レビューは以上です。リスクを厳格に抑え、データで進化を続けます。フォローをお忘れなく！",
@@ -861,323 +984,971 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
     return out
 
 
-def render_weekly_report_html(bundle, coin_chart_payloads):
+def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
     """
-    주간 TOP 3(210초) / 월요 복기(240초) 공용 1920x1080 6fps 영어 전용 HTML5/Canvas 렌더러.
+    주간 TOP 3(210초) / 월요 복기(240초) 공용 V2 포착영상 동일 차트(LightweightCharts · 260봉 · MA5/9/20 · 거래량 · 시네마 자막 · 3D 황소) 렌더러.
+    - lang="en": 100% 순수 영문·숫자 고정(UTC, CJK 0건 · 유튜브 MLA 마스터용)
+    - lang="ko_jp": 한국어 UI/자막/해설 + KST 기준(X/SNS 한·일 버전용, JP-3 보이스와 결합)
     """
+    canon = canonical_lang(lang)
+    is_en = (canon == "en")
     mode = bundle["mode"]
-    total_sec = bundle["total_sec"]
+    total_sec = float(bundle["total_sec"])
     bull_js = get_bull_3d_js()
+    lw_tags = _get_lw_charts_script_tags()
+
+    localized_items = []
+    for raw_it in coin_chart_payloads:
+        base_c = str(raw_it.get("baseCoin") or _base_coin_str(raw_it.get("symbol")))
+        sym_c = str(raw_it.get("symbol") or f"{base_c}USDT").upper()
+        is_m = bool(raw_it.get("isMissed"))
+        entry_p = max(1e-8, to_float(raw_it.get("price"), 1.0))
+        sl_p = to_float(raw_it.get("stopPrice"), entry_p * 0.94)
+        tp1_p = to_float(raw_it.get("tp1"), entry_p * 1.06)
+        tp2_p = to_float(raw_it.get("tp2"), entry_p * 1.12)
+        tp3_p = to_float(raw_it.get("tp3"), entry_p * 1.18)
+        peak_pct = to_float(raw_it.get("peakPct"), 0.0)
+        sl_pct = to_float(raw_it.get("slPct"), -6.0)
+        mfe_pct = to_float(raw_it.get("maxFavorablePct"), 0.0)
+        post_hi_pct = to_float(raw_it.get("postHighPct"), 0.0)
+
+        candles_raw = list(raw_it.get("candles") or [])
+        entry_idx = int(to_float(raw_it.get("entryBarIdx"), max(0, len(candles_raw) // 2)))
+        entry_idx = max(0, min(max(0, len(candles_raw) - 1), entry_idx)) if candles_raw else 0
+        tf_name = str(raw_it.get("tfName") or (candles_raw[-1].get("tf") if candles_raw else "15m") or "15m")
+        step_sec = int(to_float(raw_it.get("stepSec") or (candles_raw[-1].get("step_sec") if candles_raw else 900), 900))
+        tz_off = 0 if is_en else (9 * 3600)
+        tz_lbl = "UTC" if is_en else "KST"
+
+        c_list, v_list, m5_list, m9_list, m20_list, t_strs = [], [], [], [], [], []
+        last_t = -1
+        for b in candles_raw:
+            ts_raw = int(to_float(b.get("t"), 0))
+            t_s = ts_raw + tz_off
+            if t_s <= last_t:
+                t_s = last_t + max(60, step_sec)
+            last_t = t_s
+            o = to_float(b.get("o"), entry_p)
+            h = to_float(b.get("h"), o)
+            l = to_float(b.get("l"), o)
+            c = to_float(b.get("c"), o)
+            v = to_float(b.get("v"), 1000.0)
+            m5 = to_float(b.get("ma5"), c)
+            m9 = to_float(b.get("ma9"), c)
+            m20 = to_float(b.get("ma20"), c)
+            c_list.append({"time": t_s, "open": o, "high": h, "low": l, "close": c})
+            v_list.append({"time": t_s, "value": v, "color": "rgba(16,185,129,0.40)" if c >= o else "rgba(239,68,68,0.40)"})
+            m5_list.append({"time": t_s, "value": m5})
+            m9_list.append({"time": t_s, "value": m9})
+            m20_list.append({"time": t_s, "value": m20})
+            if ts_raw > 0:
+                t_strs.append(datetime.fromtimestamp(ts_raw + tz_off, tz=timezone.utc).strftime(f"%Y-%m-%d %H:%M {tz_lbl}"))
+            else:
+                t_strs.append(tz_lbl)
+
+        ws_cnt = max(36, min(110, int(round(len(c_list) * 0.30)))) if c_list else 0
+        ws_tail = [{"time": c_list[-1]["time"] + (i * step_sec)} for i in range(1, ws_cnt + 1)] if c_list else []
+
+        sl_bar_idx = entry_idx
+        mfe_bar_idx = entry_idx
+        post_bar_idx = entry_idx
+        peak_bar_idx = entry_idx
+        if c_list:
+            post_bars = list(enumerate(c_list))[entry_idx:]
+            if is_m:
+                sl_hits = [i for i, bb in post_bars if bb["low"] <= sl_p or bb["close"] <= sl_p]
+                sl_bar_idx = sl_hits[0] if sl_hits else min(len(c_list) - 1, entry_idx + max(4, (len(c_list) - entry_idx) // 3))
+                before_sl = c_list[entry_idx:max(entry_idx + 1, sl_bar_idx + 1)]
+                if before_sl:
+                    mfe_bar_idx = entry_idx + int(np.argmax([bb["high"] for bb in before_sl]))
+                after_sl = c_list[sl_bar_idx:]
+                if after_sl:
+                    post_bar_idx = sl_bar_idx + int(np.argmax([bb["high"] for bb in after_sl]))
+            elif post_bars:
+                peak_bar_idx = entry_idx + int(np.argmax([bb["high"] for _, bb in post_bars]))
+
+        dec = 6 if entry_p < 0.01 else (5 if entry_p < 1 else (4 if entry_p < 10 else (3 if entry_p < 1000 else 2)))
+        atype_raw = str(raw_it.get("autopsyType") or "STRUCTURE_BREAK")
+        atype_lbl = _ascii_clean(atype_raw, "STRUCTURE_BREAK") if is_en else AUTOPSY_KO_MAP.get(atype_raw, atype_raw)
+        track_en = _ascii_clean(raw_it.get("trackShort") or "Track Quant", "Track Quant")
+        track_ko = str(raw_it.get("trackKo") or raw_it.get("trackShort") or "Quant Track")
+        reasons_clean = [_ascii_clean(r, "Signal Trigger Confirmed") for r in (raw_it.get("reasons") or []) if _ascii_clean(r)]
+        if not reasons_clean:
+            reasons_clean = [f"{track_en} Trigger"]
+
+        lesson_txt = _ascii_clean(raw_it.get("lessonEn"), "Enforce regime filter & confirmation close.") if is_en else str(raw_it.get("lessonKo") or raw_it.get("lessonEn") or "")
+        cause_txt = _ascii_clean(raw_it.get("cause"), atype_lbl)
+        if is_en:
+            prof_meta = _ascii_clean(f"{raw_it.get('sector') or 'Perpetual Altcoin'} · MC {raw_it.get('mcStr') or 'N/A'} · 24H {raw_it.get('volStr') or 'N/A'}")
+        else:
+            prof_meta = f"{raw_it.get('sector') or 'Perpetual Altcoin'} · 시총 {raw_it.get('mcStr') or 'N/A'} · 24H {raw_it.get('volStr') or 'N/A'}"
+
+        localized_items.append({
+            "key": f"{sym_c}_{'M' if is_m else 'W'}_{len(localized_items)}",
+            "symbol": sym_c,
+            "baseCoin": base_c,
+            "isMissed": is_m,
+            "tfName": tf_name,
+            "stepSec": step_sec,
+            "decimals": dec,
+            "price": entry_p,
+            "stopPrice": sl_p,
+            "tp1": tp1_p,
+            "tp2": tp2_p,
+            "tp3": tp3_p,
+            "peakPrice": round(max(tp3_p, entry_p * (1.0 + max(0.05, peak_pct / 100.0))), 6),
+            "mfePrice": round(entry_p * (1.0 + max(0.0, mfe_pct / 100.0)), 6),
+            "postHighPrice": round(entry_p * (1.0 + max(0.0, post_hi_pct / 100.0)), 6),
+            "priceStr": fmt_price(entry_p),
+            "slStr": fmt_price(sl_p),
+            "tp1Str": fmt_price(tp1_p),
+            "tp2Str": fmt_price(tp2_p),
+            "tp3Str": fmt_price(tp3_p),
+            "tp1Pct": round(((tp1_p - entry_p) / entry_p) * 100.0, 1),
+            "tp2Pct": round(((tp2_p - entry_p) / entry_p) * 100.0, 1),
+            "tp3Pct": round(((tp3_p - entry_p) / entry_p) * 100.0, 1),
+            "peakPct": round(peak_pct, 1),
+            "slPct": round(sl_pct, 1),
+            "maxFavorablePct": round(mfe_pct, 1),
+            "postHighPct": round(post_hi_pct, 1),
+            "btc1hPct": round(to_float(raw_it.get("btc1hPct"), 0.0), 1),
+            "rsi6": round(to_float(raw_it.get("rsi6"), 0.0), 1),
+            "fundingPct": round(to_float(raw_it.get("fundingPct"), 0.0), 3),
+            "oiRatio": round(to_float(raw_it.get("oiRatio"), 0.0), 1),
+            "autopsyLabel": atype_lbl,
+            "cause": cause_txt,
+            "lesson": lesson_txt,
+            "trackLabel": track_en if is_en else track_ko,
+            "score": int(to_float(raw_it.get("score"), 90)),
+            "volMult": round(to_float(raw_it.get("volMult"), 1.5), 1),
+            "reasons": reasons_clean[:4],
+            "profMeta": prof_meta,
+            "iconB64": raw_it.get("iconB64") or "",
+            "snapshotB64": raw_it.get("snapshotB64") or "",
+            "entryBarIdx": entry_idx,
+            "slBarIdx": sl_bar_idx,
+            "mfeBarIdx": mfe_bar_idx,
+            "postBarIdx": post_bar_idx,
+            "peakBarIdx": peak_bar_idx,
+            "candles": c_list,
+            "wsTail": ws_tail,
+            "vol": v_list,
+            "ma5": m5_list,
+            "ma9": m9_list,
+            "ma20": m20_list,
+            "tAll": t_strs,
+        })
+
+    segs_ui = []
+    for sg in bundle.get("segments") or []:
+        sub_txt = sg.get("sub_en") if is_en else (sg.get("sub_ko_jp") or sg.get("tts_ko") or sg.get("sub_en"))
+        if is_en:
+            sub_txt = _ascii_clean(sub_txt or sg.get("tts_en"), "Bullish Coin Scanner Review")
+        segs_ui.append({"t0": float(sg["t0"]), "t1": float(sg["t1"]), "sub": str(sub_txt or "")})
+
+    ui_copy = {
+        "brandFull": BRAND_FULL,
+        "handle": WATERMARK_HANDLE,
+        "footerNfa": VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR,
+        "defaultSub": (
+            f"B.C.S {'TOP 3 PEAK Review' if mode == 'top3' else 'Monday Quant Review'}"
+            if is_en
+            else f"B.C.S {'실전 TOP 3 급등 복기' if mode == 'top3' else '월요 정량 리포트'}"
+        ),
+        "introTitle": (
+            ("TOP 3 PEAK WINNERS · CONDITION REVEAL" if mode == "top3" else f"WEEKLY REVIEW ({bundle['date_str']}) · TOP 2 & 2 LESSONS")
+            if is_en
+            else ("실전 TOP 3 급등 달성 · 포착 조건 최초 공개" if mode == "top3" else f"주간 리포트 ({bundle['date_str']}) · TOP 2 & 아쉬운 손절 2선")
+        ),
+        "outroTitle": (
+            "SUBSCRIBE & ENABLE ALERTS FOR NEXT BREAKOUT"
+            if is_en
+            else "구독 & 알림설정으로 다음 실시간 포착을 놓치지 마세요 🔔"
+        ),
+        "beforeLbl": "BEFORE DETECTION · ORIGINAL CHART" if is_en else "포착 당시 BEFORE · 차트 원형",
+        "replayHdr": "LIVE CANDLE REPLAY" if is_en else "실전 캔들 리플레이",
+        "revealHdr": "TP3 CONDITION REVEALED" if is_en else "TP3 포착 조건 최초 공개",
+        "missedHdr": "REGRET SL · 24H POST-PATH" if is_en else "아쉬운 손절 · 사후 24H 추적",
+        "lessonHdr": "24H POSTMORTEM LESSON" if is_en else "24시간 사후 부검 교훈",
+        "tfSuffix": " CANDLES" if is_en else " 시간봉",
+        "ptsSuffix": " PTS" if is_en else "점",
+        "detLock": "DETECTION LOCK" if is_en else "포착 기준가 확정",
+        "stratFired": "Strategy Signal Fired" if is_en else "스캐너 포착 발동",
+        "stratInv": "Strategy Invalidation" if is_en else "전략 무효화 기준",
+        "tp1Ref": "1st Reference Level" if is_en else "1차 목표 저항",
+        "tp3Gate": "Condition Reveal Gate" if is_en else "포착 조건 해금선",
+        "unlocksRep": "Unlocks in Replay" if is_en else "실전 리플레이에서 공개",
+        "liveGain": "LIVE GAIN FROM DETECTION" if is_en else "감지 후 실시간 상승폭",
+        "entryInvFix": "Entry & Invalidation Fixed" if is_en else "감지가 · 손절선 고정",
+        "tp1Clear": "15m/1H Swing Cleared" if is_en else "1차 저항 돌파",
+        "tp2Clear": "1H Volume Node Cleared" if is_en else "2차 핵심 매물대 돌파",
+        "tp3Unlock": "Unlocking Secret Triggers!" if is_en else "3차 돌파 · 조건 해금!",
+        "realPeak": "Realized Cycle High" if is_en else "최고 도달 고점",
+        "tp3RevPeak": "TP3 REVEAL · PEAK GAIN" if is_en else "TP3 조건 공개 · 최고 상승",
+        "volOiLbl": "Volume Spike & OI Share" if is_en else "거래량 배수 · OI 비중",
+        "k2Fallback": "Orderflow Delta Confirmed" if is_en else "수급 델타·체결 강도 일치",
+        "k3Fallback": "Low-Overheat Entry Structure" if is_en else "비과열 초응축 타점 일치",
+        "rfcWinKicker": "🔓 TP3 REACHED · SCANNER CONDITIONS REVEALED" if is_en else "🔓 TP3 달성 · 스캐너 실제 포착 조건 최초 공개",
+        "volWord": "Vol Spike " if is_en else "거래량 ",
+        "volUnit": "x · OI Ratio " if is_en else "배 · OI 비중 ",
+        "peakWord": "% · Peak +" if is_en else "% · 최고 +",
+        "slRebHdr": "SL HIT → 24H REBOUND" if is_en else "손절 후 24H 사후 흐름",
+        "regInvHdr": "REGRET INVALIDATION · SL" if is_en else "아쉬운 무효화 복기 · SL",
+        "preSlWord": "Pre-SL +" if is_en else "손절 전 +",
+        "mfeExp": "Max Gain Before Stop" if is_en else "손절 전 최고 반등폭",
+        "post24Exp": "Post-Stop 24H High" if is_en else "손절 후 24시간 최고 반등",
+        "lesRevTxt": "Revealing postmortem lesson..." if is_en else "사후 부검 교훈 정리 중...",
+        "rfcMissKicker": "🔍 24H POSTMORTEM · REGRET LESSON" if is_en else "🔍 24시간 사후 부검 · 놓친 포인트 복기",
+        "causePrefix": "Cause: " if is_en else "원인: ",
+        "postArrow": "% → 24H Post +" if is_en else "% → 손절 후 24H 최고 +",
+    }
+
     payload_json = json.dumps(
         {
             "mode": mode,
-            "dateStr": bundle["date_str"],
+            "isEn": is_en,
+            "dateStr": _ascii_clean(bundle["date_str"], ""),
             "totalSec": total_sec,
             "fps": REPORT_IN_FPS,
             "stats": bundle.get("stats") or {},
-            "items": coin_chart_payloads,
-            "segments": bundle["segments"],
+            "items": localized_items,
+            "segments": segs_ui,
+            "ui": ui_copy,
         },
         ensure_ascii=False,
     )
-    html_doc = f"""<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
+
+    wave_bars = "".join(f'<span class="wbar" style="height:{6 + (i % 5) * 2}px"></span>' for i in range(14))
+    font_stack = (
+        "'Inter','Segoe UI',-apple-system,sans-serif"
+        if is_en
+        else "'Inter','Noto Sans CJK KR','Noto Sans CJK JP','Noto Sans KR',sans-serif"
+    )
+
+    html_doc = f"""<!doctype html>
+<html><head><meta charset="utf-8"/>
+{lw_tags}
 <style>
 *{{box-sizing:border-box;margin:0;padding:0}}
-body{{
-  width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;
-  background:#05070d;color:#f8fafc;
-  font-family:'Inter','Segoe UI',-apple-system,sans-serif;
-  position:relative;
-}}
-.bg-fx{{
-  position:absolute;inset:0;
-  background:radial-gradient(circle at 14% 20%, rgba(0,230,118,0.14), transparent 42%),
-             radial-gradient(circle at 86% 24%, rgba(56,189,248,0.14), transparent 45%);
-}}
-.hdr{{
-  position:relative;z-index:2;height:78px;padding:0 44px;
-  display:flex;align-items:center;justify-content:space-between;
-  background:rgba(15,23,42,0.88);border-bottom:1.5px solid #1e293b;
-}}
-.hdr-left{{display:flex;align-items:center;gap:14px;font-size:24px;font-weight:900;color:#e0f2fe}}
-.hdr-pill{{background:#1e293b;border:1px solid #38bdf8;color:#38bdf8;padding:6px 16px;border-radius:999px;font-size:18px;font-weight:800}}
-.stage{{position:relative;z-index:2;width:1920px;height:916px;padding:24px 44px;display:flex;flex-direction:column;gap:18px}}
-.ftr{{
-  position:relative;z-index:2;height:86px;padding:0 44px;
-  display:flex;align-items:center;justify-content:space-between;
-  background:rgba(9,13,24,0.94);border-top:1.5px solid #1e293b;
-}}
-.sub-box{{font-size:26px;font-weight:800;color:#f8fafc;letter-spacing:0.2px}}
-.nfa-txt{{font-size:17px;color:#94a3b8;font-weight:700}}
-.hero-grid{{display:grid;grid-template-columns:1.35fr 0.65fr;gap:32px;align-items:center;height:100%}}
-.card{{background:rgba(15,23,42,0.92);border:1.5px solid #334155;border-radius:22px;padding:26px}}
-.snap-frame{{width:100%;height:780px;overflow:hidden;border-radius:20px;border:2px solid #38bdf8;background:#0b1120;display:flex;align-items:center;justify-content:center;position:relative}}
-.snap-img{{width:100%;height:100%;object-fit:contain;transform-origin:center center}}
-</style>
-</head>
-<body>
-<div class="bg-fx"></div>
-<div class="hdr">
-  <div class="hdr-left"><span>{html.escape(BRAND_FULL)}</span><span id="hdr-badge" class="hdr-pill">WEEKLY REPORT</span></div>
-  <div id="hdr-time" style="font-size:20px;font-weight:800;color:#94a3b8">{html.escape(bundle['date_str'])} · {html.escape(WATERMARK_HANDLE)}</div>
+body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:#050814;color:#e2e8f0;font-family:{font_stack};position:relative}}
+#v2-shell{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;display:flex;position:relative;z-index:10}}
+.left-col{{width:{V2_LEFT_W}px;height:{VIDEO_H_16X9}px;display:flex;flex-direction:column;border-right:1.5px solid rgba(56,189,248,0.22);position:relative}}
+.right-col{{width:{V2_RIGHT_W}px;height:{VIDEO_H_16X9}px;display:flex;flex-direction:column;padding:10px 14px;gap:7px;background:linear-gradient(180deg,#081124 0%,#050915 100%);overflow:hidden}}
+.topbar{{height:{V2_TOP_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#09142b;border-bottom:1px solid rgba(56,189,248,0.2);white-space:nowrap}}
+.sym-main{{font-size:28px;font-weight:900;color:#fff;letter-spacing:0.4px;white-space:nowrap}}
+.tf-pill{{font-size:15px;font-weight:800;color:#38bdf8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.38);padding:4px 13px;border-radius:999px;white-space:nowrap}}
+.tv-ohlc{{display:flex;gap:10px;font-size:15.5px;font-weight:800;color:#94a3b8;white-space:nowrap}}
+.tv-val-up{{color:#26a69a}}.tv-val-dn{{color:#ef5350}}
+.chap-bar{{height:{V2_CHAP_H}px;background:#060c1d;display:flex;align-items:center;padding:0 18px;gap:12px;border-bottom:1px solid rgba(148,163,184,0.14);white-space:nowrap}}
+.chap-track{{flex:1;height:7px;background:rgba(148,163,184,0.2);border-radius:999px;overflow:hidden}}
+.chap-fill{{height:100%;width:0%;background:linear-gradient(90deg,#00e5ff,#00ff9d);border-radius:999px}}
+.chap-lbl{{font-size:15px;font-weight:800;color:#67e8f9;min-width:360px;white-space:nowrap}}
+.chart-stage{{position:relative;width:{V2_LEFT_W}px;height:{V2_STAGE_H}px;background:#050814;overflow:hidden}}
+#chart-el{{position:absolute;inset:4px 4px 4px 4px}}
+.ma-legend{{position:absolute;top:12px;left:16px;z-index:8;display:flex;gap:16px;background:rgba(6,12,28,0.90);border:1px solid #24304a;border-radius:8px;padding:6px 15px;font-size:15.5px;font-weight:800}}
+#zone-overlay{{position:absolute;inset:4px;pointer-events:none;z-index:6}}
+.tv-zone-green{{position:absolute;background:rgba(16,185,129,0.10);border-top:1px dashed rgba(16,185,129,0.45)}}
+.tv-zone-amber{{position:absolute;background:rgba(250,204,21,0.09);border-top:1px dashed rgba(250,204,21,0.55)}}
+.tv-zone-red{{position:absolute;background:rgba(239,68,68,0.14);border-bottom:1.5px dashed rgba(248,113,113,0.68)}}
+#arrow-svg{{position:absolute;inset:4px;width:{V2_LEFT_W - 8}px;height:{V2_STAGE_H - 8}px;pointer-events:none;z-index:10;opacity:0}}
+.tp-tag,.tv-tag{{position:absolute;padding:6px 13px;border-radius:8px;font-size:16px;font-weight:900;color:#04101f;box-shadow:0 4px 14px rgba(0,0,0,0.45);opacity:0;white-space:nowrap;z-index:11}}
+.tv-measure-box{{position:absolute;background:rgba(16,185,129,0.95);color:#fff;font-size:17px;font-weight:900;padding:7px 15px;border-radius:9px;border:1.5px solid #34d399;opacity:0;z-index:12;white-space:nowrap}}
+
+#before-layer{{position:absolute;inset:0;background:#050814;z-index:22;display:none;align-items:center;justify-content:center;overflow:hidden}}
+.before-img{{width:100%;height:100%;object-fit:contain;transform-origin:center center}}
+.before-pill{{position:absolute;top:16px;left:18px;background:rgba(6,14,32,0.92);border:1.5px solid #38bdf8;color:#67e8f9;padding:8px 18px;border-radius:999px;font-size:17px;font-weight:900;letter-spacing:0.4px;z-index:25}}
+
+#reveal-float-card{{position:absolute;top:58px;left:18px;max-width:740px;background:rgba(6,14,32,0.93);backdrop-filter:blur(8px);border:2px solid #00ff9d;border-radius:16px;padding:16px 22px;z-index:28;display:none;box-shadow:0 12px 34px rgba(0,0,0,0.68)}}
+#reveal-float-card.missed{{border-color:#ff4d6d;background:rgba(24,8,16,0.93)}}
+.rfc-kicker{{font-size:16px;font-weight:900;letter-spacing:0.6px;margin-bottom:6px}}
+.rfc-title{{font-size:25px;font-weight:950;color:#ffffff;margin-bottom:8px}}
+.rfc-bullets{{list-style:none;display:flex;flex-direction:column;gap:5px;font-size:18px;font-weight:700;color:#e2e8f0;line-height:1.32}}
+
+.footbar{{height:{V2_FOOT_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#060c1d;border-top:1px solid rgba(148,163,184,0.14);font-size:14.5px;font-weight:700;color:#94a3b8;white-space:nowrap}}
+
+.kpi-card{{background:linear-gradient(135deg,#0d1b38,#091229);border:1.5px solid rgba(0,229,255,0.48);border-radius:13px;padding:9px 14px;flex-shrink:0}}
+.kpi-card.missed{{background:linear-gradient(135deg,#2a0d18,#150812);border-color:rgba(255,77,109,0.58)}}
+.kpi-title{{font-size:16px;font-weight:900;color:#67e8f9;letter-spacing:0.4px;line-height:1.2}}
+.kpi-val{{font-size:50px;font-weight:950;color:#00ff9d;line-height:1.05;margin-top:2px}}
+.kpi-sub{{font-size:16px;font-weight:800;color:#cbd5e1;margin-top:3px;line-height:1.25}}
+.profile-card{{background:rgba(15,23,42,0.90);border:1px solid rgba(148,163,184,0.26);border-radius:12px;padding:8px 12px;display:flex;gap:11px;align-items:center;flex-shrink:0}}
+.prof-meta{{font-size:15.5px;font-weight:900;color:#93c5fd;line-height:1.22}}
+.prof-sum{{font-size:15px;color:#e2e8f0;line-height:1.28;margin-top:2px}}
+
+.tp-list{{display:flex;flex-direction:column;gap:5px;flex:1;justify-content:center;min-height:0}}
+.tp-row{{background:rgba(15,23,42,0.78);border:1.2px solid rgba(148,163,184,0.20);border-radius:10px;padding:7px 11px;transition:all 0.15s}}
+.tp-row.waiting{{opacity:0.46}}
+.tp-row.arrived{{opacity:1.0;border-color:rgba(56,189,248,0.52)}}
+.tp-row.active{{opacity:1.0;border-color:#00ff9d;background:rgba(16,185,129,0.18);box-shadow:0 0 16px rgba(0,255,157,0.26)}}
+.tp-row.missed-active{{opacity:1.0;border-color:#ff4d6d;background:rgba(255,77,109,0.18);box-shadow:0 0 14px rgba(255,77,109,0.24)}}
+.tp-row-top{{display:flex;justify-content:space-between;align-items:center;font-size:20px;font-weight:950}}
+.tp-badge{{padding:3px 9px;border-radius:6px;font-size:15px;color:#04101f;font-weight:900}}
+.tp-px{{color:#f8fafc;font-size:20px;font-weight:900}}
+.tp-pct{{font-size:21.5px;font-weight:950}}
+.tp-exp{{font-size:16px;color:#cbd5e1;margin-top:3px;line-height:1.26;word-break:keep-all}}
+
+.bot-bull-panel{{display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(9,18,38,0.94);border:1.5px solid rgba(0,229,255,0.38);border-radius:14px;padding:6px 10px 8px 10px;flex-shrink:0;margin-top:auto}}
+.bot-bull-meta{{display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 10px;margin-top:-2px}}
+.wave-row{{display:flex;align-items:center;gap:4px;height:20px}}
+.wbar{{width:4px;background:#00ff9d;border-radius:2px}}
+
+#fullscreen-scene{{position:absolute;left:0;right:0;top:0;bottom:{V2_FOOT_H}px;z-index:55;background:radial-gradient(circle at 14% 20%, rgba(0,230,118,0.16), transparent 44%),radial-gradient(circle at 86% 24%, rgba(56,189,248,0.16), transparent 46%),#050814;display:none;flex-direction:column;padding:24px 48px 140px 48px;gap:20px}}
+.fs-hdr{{height:66px;display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid rgba(56,189,248,0.24);padding-bottom:12px}}
+.fs-grid{{flex:1;display:grid;grid-template-columns:1.35fr 0.65fr;gap:30px;align-items:center}}
+.fs-card{{background:rgba(15,23,42,0.92);border:1.8px solid #334155;border-radius:20px;padding:20px 24px}}
+
+/* 포착영상 V2 동일 하단 가로 시네마 자막 (거래량 위 · 모든 씬 최상위 고정) */
+.cinema-sub-wrap{{position:absolute;left:24px;right:{V2_RIGHT_W + 96}px;bottom:{V2_FOOT_H + 128}px;z-index:75;pointer-events:none;display:flex;justify-content:center}}
+.cinema-sub-wrap.fs-center{{right:48px;left:48px}}
+.cinema-sub-box{{background:rgba(4,8,20,0.90);backdrop-filter:blur(7px);border:1.5px solid rgba(56,189,248,0.58);border-radius:15px;padding:12px 30px;font-size:28px;font-weight:900;color:#ffffff;text-align:center;line-height:1.34;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1320px;box-shadow:0 8px 26px rgba(0,0,0,0.68)}}
+</style></head><body>
+<div id="v2-shell">
+  <div class="left-col">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:12px">
+        <span class="sym-main" id="sym-main">$ALTUSDT.P</span>
+        <span class="tf-pill" id="tf-pill">15m</span>
+        <div class="tv-ohlc"><span>O <span id="oh-o">-</span></span><span>H <span id="oh-h">-</span></span><span>L <span id="oh-l">-</span></span><span>C <span id="oh-c">-</span></span></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px">
+        <span id="bar-time-lbl" style="font-size:15px;font-weight:800;color:#93c5fd">-</span>
+        <div id="hdr-leg-txt" style="font-size:14.5px;font-weight:800;color:#94a3b8">WEEKLY REPLAY</div>
+      </div>
+    </div>
+    <div class="chap-bar">
+      <span class="chap-lbl" id="chap-lbl">CHAPTER</span>
+      <div class="chap-track"><div class="chap-fill" id="chap-fill"></div></div>
+      <span style="font-size:15px;font-weight:800;color:#94a3b8" id="clock-lbl">00:00 / 03:30</span>
+    </div>
+    <div class="chart-stage">
+      <div id="chart-el"></div>
+      <div class="ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span></div>
+      <div id="zone-overlay"></div>
+      <svg id="arrow-svg" viewBox="0 0 {V2_LEFT_W - 8} {V2_STAGE_H - 8}">
+        <defs><marker id="arr-hd" markerWidth="10" markerHeight="10" refX="7" refY="5" orient="auto"><path d="M0,1 L9,5 L0,9 Z" fill="#00ff9d"/></marker></defs>
+        <path id="p1" fill="none" stroke="#4cc9f0" stroke-width="3.8" marker-end="url(#arr-hd)"/>
+        <path id="p2" fill="none" stroke="#38bdf8" stroke-width="3.8" marker-end="url(#arr-hd)"/>
+        <path id="p3" fill="none" stroke="#00e5ff" stroke-width="4.2" marker-end="url(#arr-hd)"/>
+        <path id="p4" fill="none" stroke="#00ff9d" stroke-width="4.6" marker-end="url(#arr-hd)"/>
+      </svg>
+      <div class="tv-tag" id="tag1" style="background:#4cc9f0">TP1</div>
+      <div class="tv-tag" id="tag2" style="background:#38bdf8">TP2</div>
+      <div class="tv-tag" id="tag3" style="background:#00e5ff">TP3</div>
+      <div class="tv-tag" id="tag4" style="background:#00ff9d">PEAK</div>
+      <div class="tv-measure-box" id="measure-box">PEAK</div>
+      <div id="before-layer"><div class="before-pill" id="before-pill">BEFORE</div><img id="before-img" class="before-img" alt="before"/></div>
+      <div id="reveal-float-card">
+        <div class="rfc-kicker" id="rfc-kicker"></div>
+        <div class="rfc-title" id="rfc-title"></div>
+        <ul class="rfc-bullets" id="rfc-bullets"></ul>
+      </div>
+    </div>
+    <div class="footbar">
+      <span>{html.escape(BRAND_FULL)} · {html.escape(WATERMARK_HANDLE)}</span>
+      <span>{html.escape(ui_copy['footerNfa'])}</span>
+    </div>
+  </div>
+  <div class="right-col">
+    <div class="kpi-card" id="kpi-card">
+      <div class="kpi-title" id="kpi-title">REPLAY</div>
+      <div class="kpi-val" id="kpi-val">+0.0%</div>
+      <div class="kpi-sub" id="kpi-sub">-</div>
+    </div>
+    <div class="profile-card">
+      <div id="prof-icon-slot"></div>
+      <div style="min-width:0;flex:1">
+        <div class="prof-meta" id="prof-meta">-</div>
+        <div class="prof-sum" id="prof-sum">-</div>
+      </div>
+    </div>
+    <div class="tp-list" id="tp-list">
+      <div class="tp-row" id="rrow-1"><div class="tp-row-top"><span class="tp-badge" id="rbg-1">-</span><span class="tp-px" id="rpx-1">-</span><span class="tp-pct" id="rpct-1">-</span></div><div class="tp-exp" id="rexp-1">-</div></div>
+      <div class="tp-row" id="rrow-2"><div class="tp-row-top"><span class="tp-badge" id="rbg-2">-</span><span class="tp-px" id="rpx-2">-</span><span class="tp-pct" id="rpct-2">-</span></div><div class="tp-exp" id="rexp-2">-</div></div>
+      <div class="tp-row" id="rrow-3"><div class="tp-row-top"><span class="tp-badge" id="rbg-3">-</span><span class="tp-px" id="rpx-3">-</span><span class="tp-pct" id="rpct-3">-</span></div><div class="tp-exp" id="rexp-3">-</div></div>
+      <div class="tp-row" id="rrow-4"><div class="tp-row-top"><span class="tp-badge" id="rbg-4">-</span><span class="tp-px" id="rpx-4">-</span><span class="tp-pct" id="rpct-4">-</span></div><div class="tp-exp" id="rexp-4">-</div></div>
+      <div class="tp-row" id="rrow-5"><div class="tp-row-top"><span class="tp-badge" id="rbg-5">-</span><span class="tp-px" id="rpx-5">-</span><span class="tp-pct" id="rpct-5">-</span></div><div class="tp-exp" id="rexp-5">-</div></div>
+    </div>
+    <div class="bot-bull-panel">
+      <canvas id="bot-bull-cv" width="544" height="456" style="width:272px;height:228px;display:block"></canvas>
+      <div class="bot-bull-meta">
+        <span id="bot-mode-tag" style="font-size:15px;font-weight:900;color:#00e5ff;border:1px solid #00e5ff;padding:4px 14px;border-radius:999px">REPLAY</span>
+        <div class="wave-row">{wave_bars}</div>
+      </div>
+    </div>
+  </div>
 </div>
-<div id="stage" class="stage"></div>
-<div class="ftr">
-  <div id="sub-box" class="sub-box">Bullish Coin Scanner · Quantitative Review</div>
-  <div class="nfa-txt">DATA SIMULATION ONLY · NOT FINANCIAL ADVICE (NFA)</div>
-</div>
+<div id="fullscreen-scene"></div>
+<div class="cinema-sub-wrap" id="cinema-sub-wrap"><div class="cinema-sub-box" id="sub-box">{html.escape(ui_copy['defaultSub'])}</div></div>
 <script>
 {bull_js}
 const CFG = {payload_json};
-let bullEng = null;
 
 function esc(s) {{
   return String(s || '').replace(/[&<>"]/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]));
 }}
-
+function fmtPx(p, dec) {{
+  if(!isFinite(p) || p <= 0) return '0.0000';
+  return p >= 1000 ? p.toLocaleString('en-US',{{minimumFractionDigits:2,maximumFractionDigits:2}}) : p.toFixed(dec || 4);
+}}
+function fmtClock(sec){{
+  const s = Math.max(0, Math.floor(sec));
+  return String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
+}}
 function coinIconTag(it, sz) {{
   if (it.iconB64) {{
     const srcUri = String(it.iconB64).startsWith('data:') ? it.iconB64 : ('data:image/png;base64,' + it.iconB64);
-    return `<img src="${{esc(srcUri)}}" style="width:${{sz}}px;height:${{sz}}px;border-radius:50%;border:2px solid #38bdf8;object-fit:cover"/>`;
+    return `<img src="${{esc(srcUri)}}" style="width:${{sz}}px;height:${{sz}}px;border-radius:50%;border:2px solid #00e5ff;object-fit:cover;flex-shrink:0"/>`;
   }}
-  return `<div style="width:${{sz}}px;height:${{sz}}px;border-radius:50%;background:#1d4ed8;color:#fff;font-weight:900;font-size:${{Math.round(sz*0.36)}}px;display:flex;align-items:center;justify-content:center;border:2px solid #38bdf8">${{esc(it.baseCoin.slice(0,3))}}</div>`;
+  return `<div style="width:${{sz}}px;height:${{sz}}px;border-radius:50%;background:linear-gradient(135deg,#00e5ff,#00ff9d);color:#04101f;font-weight:900;font-size:${{Math.round(sz*0.36)}}px;display:flex;align-items:center;justify-content:center;border:2px solid #00e5ff;flex-shrink:0">${{esc((it.baseCoin||'ALT').slice(0,4))}}</div>`;
 }}
 
-function drawCandles(canvas, it, visibleFrac) {{
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#070b14';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#162033';
-  ctx.lineWidth = 1;
-  for (let gx = 80; gx < W; gx += 120) {{ ctx.beginPath(); ctx.moveTo(gx, 20); ctx.lineTo(gx, H - 30); ctx.stroke(); }}
-  for (let gy = 40; gy < H - 20; gy += 90) {{ ctx.beginPath(); ctx.moveTo(30, gy); ctx.lineTo(W - 110, gy); ctx.stroke(); }}
+let chart = null, cSeries = null, yBoundSeries = null, ma5S = null, ma9S = null, ma20S = null, vSeries = null;
+let curDecimals = 4;
+if(typeof LightweightCharts !== 'undefined'){{
+  chart = LightweightCharts.createChart(document.getElementById('chart-el'), {{
+    width: {V2_LEFT_W - 8}, height: {V2_STAGE_H - 8},
+    layout: {{ background: {{ color: '#050814' }}, textColor: '#cbd5e1', fontSize: 15 }},
+    grid: {{ vertLines: {{ color: 'rgba(56,189,248,0.08)' }}, horzLines: {{ color: 'rgba(56,189,248,0.08)' }} }},
+    watermark: {{ visible: true, fontSize: 54, horzAlign: 'center', vertAlign: 'center', color: 'rgba(148,163,184,0.10)', text: '{WATERMARK_HANDLE}', fontStyle: 'bold' }},
+    rightPriceScale: {{ borderColor: 'rgba(148,163,184,0.28)', autoScale: true, scaleMargins: {{ top: 0.06, bottom: 0.16 }}, entireTextOnly: true, ticksVisible: true, minimumWidth: 96 }},
+    timeScale: {{ borderColor: 'rgba(148,163,184,0.34)', timeVisible: true, secondsVisible: false, rightOffset: 2, barSpacing: 4, minBarSpacing: 1 }},
+    localization: {{ locale: 'en-US', priceFormatter: p => fmtPx(p, curDecimals) }}
+  }});
+  const pf0 = {{type:'custom',minMove:0.0001,formatter: p => fmtPx(p, curDecimals)}};
+  cSeries = chart.addCandlestickSeries({{ upColor:'#10b981', downColor:'#ef4444', borderUpColor:'#10b981', borderDownColor:'#ef4444', wickUpColor:'#10b981', wickDownColor:'#ef4444', priceLineVisible:false, lastValueVisible:false, priceFormat:pf0 }});
+  yBoundSeries = chart.addLineSeries({{ color:'rgba(0,0,0,0)', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false, priceFormat:pf0 }});
+  ma5S = chart.addLineSeries({{ color:'#00e5ff', lineWidth:1.8, priceLineVisible:false, lastValueVisible:false, priceFormat:pf0 }});
+  ma9S = chart.addLineSeries({{ color:'#ffd166', lineWidth:1.8, priceLineVisible:false, lastValueVisible:false, priceFormat:pf0 }});
+  ma20S = chart.addLineSeries({{ color:'#2962ff', lineWidth:2.2, priceLineVisible:false, lastValueVisible:false, priceFormat:pf0 }});
+  vSeries = chart.addHistogramSeries({{ priceFormat:{{type:'volume'}}, priceScaleId:'vol_s', priceLineVisible:false, lastValueVisible:false }});
+  chart.priceScale('vol_s').applyOptions({{ scaleMargins:{{top:0.87,bottom:0.0}} }});
+}}
 
-  const cs = it.candles || [];
-  const visCount = Math.max(4, Math.min(cs.length, Math.round(cs.length * Math.max(0.15, visibleFrac))));
-  const slice = cs.slice(0, visCount);
+const priceLineMap = {{}};
+function clearPriceLines(){{
+  if(!cSeries) return;
+  Object.keys(priceLineMap).forEach(k => {{
+    try {{ cSeries.removePriceLine(priceLineMap[k]); }} catch(e){{}}
+    delete priceLineMap[k];
+  }});
+}}
+function syncPriceLine(key, shouldShow, opts){{
+  if(!cSeries) return;
+  const ex = priceLineMap[key];
+  if(shouldShow && !ex){{
+    priceLineMap[key] = cSeries.createPriceLine(opts);
+  }} else if(!shouldShow && ex){{
+    try {{ cSeries.removePriceLine(ex); }} catch(e){{}}
+    delete priceLineMap[key];
+  }}
+}}
+
+let loadedCoinKey = '', lastBoundKey = '', lastFsScene = '';
+function loadCoinIfNeeded(it){{
+  if(!it || loadedCoinKey === it.key) return;
+  loadedCoinKey = it.key;
+  lastBoundKey = '';
+  clearPriceLines();
+  curDecimals = it.decimals || 4;
+  if(cSeries){{
+    const pfNew = {{type:'custom',minMove:Math.pow(10,-curDecimals),formatter: p => fmtPx(p, curDecimals)}};
+    cSeries.applyOptions({{priceFormat:pfNew}});
+    yBoundSeries.applyOptions({{priceFormat:pfNew}});
+    ma5S.applyOptions({{priceFormat:pfNew}});
+    ma9S.applyOptions({{priceFormat:pfNew}});
+    ma20S.applyOptions({{priceFormat:pfNew}});
+    if(it.candles.length > 0 && it.wsTail.length > 0){{
+      cSeries.setData(it.candles.concat(it.wsTail));
+      let lo = it.stopPrice || it.price * 0.9, hi = it.price * 1.1;
+      it.candles.forEach(b => {{ lo = Math.min(lo, b.low); hi = Math.max(hi, b.high); }});
+      const pad = Math.max((hi - lo) * 0.12, it.price * 0.02);
+      yBoundSeries.setData([{{time:it.candles[0].time,value:lo - pad}},{{time:it.wsTail[it.wsTail.length-1].time,value:hi + pad}}]);
+      chart.timeScale().fitContent();
+    }}
+  }}
+  document.getElementById('sym-main').textContent = '$' + it.baseCoin + 'USDT.P';
+  document.getElementById('tf-pill').textContent = it.tfName + CFG.ui.tfSuffix;
+  document.getElementById('prof-icon-slot').innerHTML = coinIconTag(it, 44);
+  document.getElementById('prof-meta').textContent = it.profMeta || it.trackLabel;
+  document.getElementById('prof-sum').textContent = it.isMissed ? it.autopsyLabel : (it.trackLabel + ' · ' + it.score + CFG.ui.ptsSuffix);
+}}
+
+function syncYBounds(it, showCount, includeTpLevel){{
+  if(!yBoundSeries || it.candles.length === 0 || it.wsTail.length === 0) return;
   let lo = Infinity, hi = -Infinity;
-  slice.forEach(b => {{ lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); }});
-  [it.price, it.stopPrice, it.tp1, it.tp2, it.tp3].forEach(lvl => {{
-    if (lvl > 0) {{ lo = Math.min(lo, lvl); hi = Math.max(hi, lvl); }}
-  }});
-  const pad = Math.max((hi - lo) * 0.12, 1e-6);
-  lo -= pad; hi += pad;
-  const toY = p => 36 + (H - 76) * (1 - (p - lo) / (hi - lo));
+  const lim = Math.max(1, Math.min(it.candles.length, showCount));
+  for(let i=0; i<lim; i++){{
+    lo = Math.min(lo, it.candles[i].low);
+    hi = Math.max(hi, it.candles[i].high);
+  }}
+  if(it.stopPrice > 0) lo = Math.min(lo, it.stopPrice);
+  if(it.price > 0) {{ lo = Math.min(lo, it.price); hi = Math.max(hi, it.price); }}
+  if(includeTpLevel >= 1) hi = Math.max(hi, it.tp1 || 0);
+  if(includeTpLevel >= 2) hi = Math.max(hi, it.tp2 || 0);
+  if(includeTpLevel >= 3) hi = Math.max(hi, it.tp3 || 0);
+  if(includeTpLevel >= 4) hi = Math.max(hi, it.peakPrice || 0);
+  if(it.isMissed && showCount > it.slBarIdx && it.postHighPrice > 0) hi = Math.max(hi, it.postHighPrice);
+  const span = Math.max(hi - lo, it.price * 0.03);
+  const key = (lo - span*0.12).toFixed(6) + '|' + (hi + span*0.12).toFixed(6);
+  if(key !== lastBoundKey){{
+    lastBoundKey = key;
+    yBoundSeries.setData([{{time:it.candles[0].time,value:lo - span*0.12}},{{time:it.wsTail[it.wsTail.length-1].time,value:hi + span*0.12}}]);
+  }}
+}}
 
-  // Level dashed lines
-  const lines = it.isMissed
-    ? [{{p: it.price, c:'#38bdf8', t:'ENTRY'}}, {{p: it.stopPrice, c:'#ff4d6d', t:'SL'}}, {{p: it.tp1, c:'#4cc9f0', t:'TP1'}}]
-    : [{{p: it.price, c:'#38bdf8', t:'ENTRY'}}, {{p: it.stopPrice, c:'#ff4d6d', t:'SL'}}, {{p: it.tp1, c:'#4cc9f0', t:'TP1'}}, {{p: it.tp2, c:'#06d6a0', t:'TP2'}}, {{p: it.tp3, c:'#facc15', t:'TP3'}}];
-  lines.forEach(ln => {{
-    if (!ln.p || ln.p <= 0) return;
-    const y = toY(ln.p);
-    if (y < 20 || y > H - 24) return;
-    ctx.save();
-    ctx.setLineDash([7, 6]);
-    ctx.strokeStyle = ln.c;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(30, y); ctx.lineTo(W - 108, y); ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = ln.c;
-    ctx.font = 'bold 17px sans-serif';
-    ctx.fillText(ln.t, W - 96, y + 6);
-  }});
-
-  const chartW = W - 150;
-  const bw = Math.max(4, Math.min(18, chartW / Math.max(12, cs.length) * 0.68));
-  const stepX = chartW / Math.max(12, cs.length);
-  slice.forEach((b, i) => {{
-    const x = 44 + i * stepX;
-    const up = b.c >= b.o;
-    const col = up ? '#00e676' : '#ff4d6d';
-    ctx.strokeStyle = col;
-    ctx.fillStyle = col;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x, toY(b.h)); ctx.lineTo(x, toY(b.l)); ctx.stroke();
-    const y1 = toY(b.o), y2 = toY(b.c);
-    ctx.fillRect(x - bw / 2, Math.min(y1, y2), bw, Math.max(2, Math.abs(y2 - y1)));
-    if (i === it.entryBarIdx) {{
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = 'bold 15px sans-serif';
-      ctx.fillText('DETECT', x - 28, Math.min(H - 12, toY(b.l) + 22));
+function updateZones(it, topPrice){{
+  const zOv = document.getElementById('zone-overlay');
+  zOv.innerHTML = '';
+  if(!cSeries || it.candles.length === 0) return;
+  const y0 = cSeries.priceToCoordinate(it.price);
+  const ySl = cSeries.priceToCoordinate(it.stopPrice);
+  if(y0 !== null && ySl !== null && isFinite(y0) && isFinite(ySl) && ySl > y0 + 3){{
+    const r = document.createElement('div'); r.className = 'tv-zone-red';
+    r.style.left = '16px'; r.style.right = '106px'; r.style.top = y0.toFixed(1)+'px'; r.style.height = (ySl - y0).toFixed(1)+'px';
+    zOv.appendChild(r);
+  }}
+  if(topPrice > it.price){{
+    const yTop = cSeries.priceToCoordinate(topPrice);
+    if(y0 !== null && yTop !== null && isFinite(y0) && isFinite(yTop) && y0 > yTop + 3){{
+      const g = document.createElement('div'); g.className = it.isMissed ? 'tv-zone-amber' : 'tv-zone-green';
+      g.style.left = '16px'; g.style.right = '106px'; g.style.top = yTop.toFixed(1)+'px'; g.style.height = (y0 - yTop).toFixed(1)+'px';
+      zOv.appendChild(g);
     }}
-  }});
-}}
-
-function subtitleAt(t) {{
-  for (const sg of CFG.segments) {{
-    if (t >= sg.t0 && t <= sg.t1) return sg.tts_en;
   }}
-  return 'Bullish Coin Scanner · Quantitative Review';
 }}
 
-function renderIntro(t) {{
-  const title = CFG.mode === 'top3' ? 'TOP 3 PEAK WINNERS · CONDITION REVEAL' : `WEEKLY REVIEW (${{esc(CFG.dateStr)}}) · TOP 2 & 2 LESSONS`;
-  document.getElementById('hdr-badge').textContent = CFG.mode === 'top3' ? 'TOP 3 PEAK' : 'MONDAY REVIEW';
-  const cards = CFG.items.map((it, i) => `
-    <div class="card" style="display:flex;align-items:center;justify-content:space-between;border-color:${{it.isMissed ? '#ff4d6d' : '#00e676'}}">
-      <div style="display:flex;align-items:center;gap:14px">${{coinIconTag(it, 62)}}<div><div style="font-size:28px;font-weight:950">$${{esc(it.baseCoin)}}</div><div style="font-size:17px;color:#94a3b8">${{esc(it.trackShort)}}</div></div></div>
-      <div style="font-size:34px;font-weight:950;color:${{it.isMissed ? '#ff4d6d' : '#00e676'}}">${{it.isMissed ? (it.slPct.toFixed(1)+'%') : ('+'+it.peakPct.toFixed(1)+'%')}}</div>
-    </div>`).join('');
-  document.getElementById('stage').innerHTML = `
-    <div class="hero-grid">
-      <div style="display:flex;flex-direction:column;gap:22px">
-        <div style="font-size:52px;font-weight:950;line-height:1.12;color:#fff">${{title}}</div>
-        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:16px">${{cards}}</div>
-      </div>
-      <div id="bull-stage-box" class="card" style="height:640px;display:flex;align-items:center;justify-content:center;border-color:#facc15"><canvas id="bull-stage-cv" width="520" height="540" style="width:100%;height:100%"></canvas></div>
-    </div>`;
-  try {{
-    if (typeof window.renderCyberBull3D === 'function') {{
-      window.renderCyberBull3D('bull-stage-cv', t, t < 4.0 ? 'bullish' : 'star', {{ phase: 0.0, showRing: true, steamBoost: t < 4.0 }});
+function drawWinnerArrows(it, prog, showArrows){{
+  const svg = document.getElementById('arrow-svg');
+  const mb = document.getElementById('measure-box');
+  if(!cSeries || !showArrows || it.candles.length === 0){{
+    svg.style.opacity = '0'; mb.style.opacity = '0';
+    for(let i=1;i<=4;i++) document.getElementById('tag'+i).style.opacity='0';
+    return;
+  }}
+  svg.style.opacity = '1';
+  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 96;
+  const plotRight = Math.max(620, {V2_LEFT_W - 8} - (psW || 96) - 10);
+  const entBar = it.candles[Math.min(it.candles.length-1, Math.max(0, it.entryBarIdx))];
+  let x0 = chart.timeScale().timeToCoordinate(entBar.time);
+  if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.56;
+  const y0 = cSeries.priceToCoordinate(it.price) || 640;
+  const lastCandleX = chart.timeScale().timeToCoordinate(it.candles[it.candles.length-1].time);
+  const arrowStartX = Math.max(x0, isFinite(lastCandleX) ? lastCandleX : x0);
+  const maxTagX = plotRight - 138;
+  const tipSpan = Math.max(120, maxTagX - arrowStartX - 10);
+
+  const lvls = [
+    {{ price: it.tp1, th: 0.22, label: 'TP1 +' + it.tp1Pct.toFixed(1) + '%' }},
+    {{ price: it.tp2, th: 0.48, label: 'TP2 +' + it.tp2Pct.toFixed(1) + '%' }},
+    {{ price: it.tp3, th: 0.74, label: 'TP3 +' + it.tp3Pct.toFixed(1) + '%' }},
+    {{ price: it.peakPrice, th: 0.88, label: 'PEAK +' + it.peakPct.toFixed(1) + '%' }},
+  ];
+  for(let i=1; i<=4; i++){{
+    const lv = lvls[i-1];
+    const pEl = document.getElementById('p'+i);
+    const tEl = document.getElementById('tag'+i);
+    const yt = cSeries.priceToCoordinate(lv.price) || (y0 - i * 85);
+    const xt = Math.min(maxTagX, arrowStartX + 24 + ((tipSpan - 24) * i) / 4.0);
+    const d = 'M '+x0.toFixed(1)+' '+y0.toFixed(1)+' Q '+(x0+(xt-x0)*0.52).toFixed(1)+' '+(y0-(y0-yt)*0.24).toFixed(1)+' '+xt.toFixed(1)+' '+yt.toFixed(1);
+    pEl.setAttribute('d', d);
+    const len = Math.max(1, pEl.getTotalLength());
+    pEl.style.strokeDasharray = len.toFixed(1);
+    if(prog < lv.th - 0.14){{
+      pEl.style.opacity = '0'; pEl.setAttribute('marker-end', 'none'); tEl.style.opacity = '0';
+    }} else {{
+      const frac = Math.min(1.0, (prog - (lv.th - 0.14)) / 0.14);
+      const ease = 1 - Math.pow(1 - Math.max(0, frac), 2.1);
+      pEl.style.opacity = (prog >= lv.th && i < 4 && prog >= lvls[i].th) ? '0.45' : '1';
+      pEl.style.strokeDashoffset = (len * (1.0 - ease)).toFixed(1);
+      pEl.setAttribute('marker-end', frac >= 0.88 ? 'url(#arr-hd)' : 'none');
+      tEl.textContent = lv.label;
+      tEl.style.left = Math.min(plotRight - 130, xt + 8).toFixed(1) + 'px';
+      tEl.style.top = Math.max(20, Math.min({V2_STAGE_H - 56}, yt - 14)).toFixed(1) + 'px';
+      tEl.style.opacity = (prog >= lv.th) ? '1' : '0';
     }}
-  }} catch (e) {{}}
+  }}
+  if(prog >= 0.88){{
+    const yPeak = cSeries.priceToCoordinate(it.peakPrice) || 90;
+    mb.textContent = 'PEAK +' + it.peakPct.toFixed(1) + '%';
+    mb.style.left = Math.max(160, Math.min(plotRight - 360, arrowStartX - 30)).toFixed(1) + 'px';
+    mb.style.top = Math.max(16, yPeak - 46).toFixed(1) + 'px';
+    mb.style.opacity = '1';
+  }} else {{
+    mb.style.opacity = '0';
+  }}
 }}
 
-function renderOutro(t) {{
-  document.getElementById('hdr-badge').textContent = 'WEEKLY SCORECARD';
-  const rows = CFG.items.map((it, i) => `
-    <div class="card" style="display:flex;flex-direction:column;gap:12px;border-color:${{it.isMissed ? '#ff4d6d' : '#00e676'}}">
-      <div style="display:flex;align-items:center;gap:14px">${{coinIconTag(it, 60)}}<div style="font-size:32px;font-weight:950">$${{esc(it.baseCoin)}}</div></div>
-      <div style="font-size:44px;font-weight:950;color:${{it.isMissed ? '#ff4d6d' : '#00e676'}}">${{it.isMissed ? (it.slPct.toFixed(1)+'% SL') : ('PEAK +'+it.peakPct.toFixed(1)+'%')}}</div>
-      <div style="font-size:18px;color:#cbd5e1">${{esc(it.isMissed ? it.lessonEn : it.trackShort)}}</div>
-    </div>`).join('');
-  document.getElementById('stage').innerHTML = `
-    <div style="display:flex;flex-direction:column;gap:24px;height:100%;justify-content:center">
-      <div style="font-size:50px;font-weight:950;color:#fff;text-align:center">SUBSCRIBE & ENABLE ALERTS FOR NEXT CATCH</div>
-      <div style="display:grid;grid-template-columns:repeat(${{Math.min(4, Math.max(1, CFG.items.length))}},1fr);gap:20px">${{rows}}</div>
-    </div>`;
+function setRow(idx, bg, bgCol, pxTxt, pctTxt, pctCol, expTxt, clsState){{
+  const row = document.getElementById('rrow-' + idx);
+  row.className = 'tp-row ' + (clsState || '');
+  const bEl = document.getElementById('rbg-' + idx);
+  bEl.textContent = bg; bEl.style.background = bgCol;
+  document.getElementById('rpx-' + idx).textContent = pxTxt;
+  const pEl = document.getElementById('rpct-' + idx);
+  pEl.textContent = pctTxt; pEl.style.color = pctCol;
+  document.getElementById('rexp-' + idx).textContent = expTxt;
 }}
 
-function renderTopCoinStage(it, localT, blockDur) {{
-  const isBefore = localT < 10.0;
-  const replayEnd = CFG.mode === 'top3' ? 38.0 : 32.0;
-  const isReplay = localT >= 10.0 && localT < replayEnd;
-  document.getElementById('hdr-badge').textContent = `${{it.baseCoin}} · ${{isBefore ? 'BEFORE SNAPSHOT' : (isReplay ? 'LIVE REPLAY' : 'TP3 CONDITION REVEAL')}}`;
+function renderWinnerRightAndOverlay(it, prog, phase){{
+  const kCard = document.getElementById('kpi-card');
+  kCard.className = 'kpi-card';
+  const kT = document.getElementById('kpi-title'), kV = document.getElementById('kpi-val'), kS = document.getElementById('kpi-sub');
+  const bullTag = document.getElementById('bot-mode-tag');
+  const rfc = document.getElementById('reveal-float-card');
 
-  if (isBefore) {{
-    const zoom = 1.0 + Math.min(0.14, localT * 0.014);
-    const snapInner = it.snapshotB64
-      ? `<img class="snap-img" style="transform:scale(${{zoom.toFixed(3)}})" src="data:image/png;base64,${{it.snapshotB64}}"/>`
-      : `<div style="text-align:center"><div style="font-size:54px;font-weight:950;color:#38bdf8">$${{esc(it.baseCoin)}} DETECTION ZONE</div><div style="font-size:32px;color:#cbd5e1;margin-top:16px">Entry ${{(it.price||0).toFixed(4)}} · SL ${{(it.stopPrice||0).toFixed(4)}} · Peak +${{it.peakPct.toFixed(1)}}%</div></div>`;
-    document.getElementById('stage').innerHTML = `<div class="snap-frame">${{snapInner}}</div>`;
-    return;
+  if(phase === 'before'){{
+    kT.textContent = CFG.ui.detLock;
+    kV.textContent = it.priceStr; kV.style.color = '#38bdf8';
+    kS.textContent = 'SL ' + it.slStr + ' (' + it.slPct.toFixed(1) + '%)';
+    setRow(1,'DETECT','#38bdf8',it.priceStr,'0.0%','#38bdf8', CFG.ui.stratFired,'arrived');
+    setRow(2,'SL','#ef4444',it.slStr,it.slPct.toFixed(1)+'%','#f87171', CFG.ui.stratInv,'arrived');
+    setRow(3,'TP1','#4cc9f0',it.tp1Str,'+'+it.tp1Pct.toFixed(1)+'%','#4cc9f0', CFG.ui.tp1Ref,'waiting');
+    setRow(4,'TP3','#00e5ff',it.tp3Str,'+'+it.tp3Pct.toFixed(1)+'%','#00e5ff', CFG.ui.tp3Gate,'waiting');
+    setRow(5,'PEAK','#00ff9d','🔒 ••••','🔒', '#00ff9d', CFG.ui.unlocksRep,'waiting');
+    bullTag.textContent = 'BEFORE'; bullTag.style.color='#38bdf8'; bullTag.style.borderColor='#38bdf8';
+    rfc.style.display = 'none';
+    return 'spotted';
   }}
 
-  if (isReplay) {{
-    const frac = 0.28 + 0.72 * ((localT - 10.0) / Math.max(1.0, replayEnd - 10.0));
-    document.getElementById('stage').innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between">
-        <div style="display:flex;align-items:center;gap:16px">${{coinIconTag(it, 62)}}<div style="font-size:40px;font-weight:950">$${{esc(it.baseCoin)}}USDT.P · PEAK +${{it.peakPct.toFixed(1)}}%</div></div>
-        <div style="font-size:24px;font-weight:800;color:#00e676">TP1 ✓ · TP2 ✓ · TP3 ✓</div>
-      </div>
-      <canvas id="rep-cv" width="1830" height="770" style="border-radius:18px;border:1.5px solid #334155"></canvas>`;
-    drawCandles(document.getElementById('rep-cv'), it, frac);
-    return;
+  if(phase === 'replay'){{
+    const curPct = Math.min(it.peakPct, Math.max(0.0, it.peakPct * prog));
+    kT.textContent = CFG.ui.liveGain;
+    kV.textContent = '+' + curPct.toFixed(1) + '%'; kV.style.color = '#00ff9d';
+    kS.textContent = it.priceStr + ' → ' + (prog >= 0.88 ? fmtPx(it.peakPrice, it.decimals) : it.tp3Str);
+    const h1 = prog >= 0.22, h2 = prog >= 0.48, h3 = prog >= 0.74, hp = prog >= 0.88;
+    setRow(1,'DETECT','#38bdf8',it.priceStr,'SL '+it.slPct.toFixed(1)+'%','#f87171', CFG.ui.entryInvFix,'arrived');
+    setRow(2,'TP1','#4cc9f0',it.tp1Str,'+'+it.tp1Pct.toFixed(1)+'%','#4cc9f0', CFG.ui.tp1Clear, h1?(h2?'arrived':'active'):'waiting');
+    setRow(3,'TP2','#38bdf8',it.tp2Str,'+'+it.tp2Pct.toFixed(1)+'%','#38bdf8', CFG.ui.tp2Clear, h2?(h3?'arrived':'active'):'waiting');
+    setRow(4,'TP3','#00e5ff',it.tp3Str,'+'+it.tp3Pct.toFixed(1)+'%','#00e5ff', CFG.ui.tp3Unlock, h3?(hp?'arrived':'active'):'waiting');
+    setRow(5,'PEAK','#00ff9d', hp?fmtPx(it.peakPrice,it.decimals):'🔒 ••••', hp?('+'+it.peakPct.toFixed(1)+'%'):'🔒', '#00ff9d', CFG.ui.realPeak, hp?'active':'waiting');
+    bullTag.textContent = h3 ? 'TP3 HIT! 🔓' : (h1 ? 'RUNNING 🚀' : 'BREAKOUT'); bullTag.style.color='#00ff9d'; bullTag.style.borderColor='#00ff9d';
+    rfc.style.display = 'none';
+    return h3 ? 'dollar' : 'bullish';
   }}
 
-  // TP3 Scanner Condition Reveal Card
-  const rItems = (it.reasons || []).map(r => `<li style="margin:10px 0;font-size:26px;color:#e2e8f0">✓ ${{esc(r)}}</li>`).join('');
-  document.getElementById('stage').innerHTML = `
-    <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:28px;height:100%;align-items:center">
-      <div class="card" style="height:760px;border-color:#00e676;display:flex;flex-direction:column;justify-content:space-between">
-        <div>
-          <div style="font-size:24px;font-weight:900;color:#00e676;letter-spacing:1px">TP3 ACHIEVED · SCANNER CONDITIONS REVEALED</div>
-          <div style="display:flex;align-items:center;gap:18px;margin-top:16px">${{coinIconTag(it, 82)}}<div><div style="font-size:56px;font-weight:950">$${{esc(it.baseCoin)}}</div><div style="font-size:26px;color:#38bdf8;font-weight:800">${{esc(it.trackShort)}} · Score ${{it.score}}</div></div></div>
+  // reveal phase
+  kT.textContent = CFG.ui.tp3RevPeak;
+  kV.textContent = '+' + it.peakPct.toFixed(1) + '%'; kV.style.color = '#00ff9d';
+  kS.textContent = it.trackLabel + ' · ' + it.score + CFG.ui.ptsSuffix;
+  setRow(1,'TRACK','#00ff9d',it.score+CFG.ui.ptsSuffix,'+'+it.peakPct.toFixed(1)+'%','#00ff9d', it.trackLabel,'active');
+  setRow(2,'VOL · OI','#38bdf8','x'+it.volMult.toFixed(1), it.oiRatio.toFixed(1)+'%','#67e8f9', CFG.ui.volOiLbl,'arrived');
+  setRow(3,'KEY #1','#00e5ff','','✓','#00ff9d', it.reasons[0] || it.trackLabel,'arrived');
+  setRow(4,'KEY #2','#4cc9f0','','✓','#00ff9d', it.reasons[1] || CFG.ui.k2Fallback,'arrived');
+  setRow(5,'KEY #3','#ffd166','','★','#ffd166', it.reasons[2] || CFG.ui.k3Fallback,'arrived');
+  bullTag.textContent = 'UNLOCKED 🔓'; bullTag.style.color='#ffd166'; bullTag.style.borderColor='#ffd166';
+
+  rfc.className = '';
+  rfc.style.display = 'block';
+  document.getElementById('rfc-kicker').textContent = CFG.ui.rfcWinKicker;
+  document.getElementById('rfc-kicker').style.color = '#00ff9d';
+  document.getElementById('rfc-title').textContent = '$' + it.baseCoin + ' · ' + it.trackLabel + ' (' + it.score + CFG.ui.ptsSuffix + ')';
+  const statLine = CFG.ui.volWord + it.volMult.toFixed(1) + CFG.ui.volUnit + it.oiRatio.toFixed(1) + CFG.ui.peakWord + it.peakPct.toFixed(1) + '%';
+  document.getElementById('rfc-bullets').innerHTML = [statLine].concat(it.reasons).slice(0,4).map(r => '<li>✓ ' + esc(r) + '</li>').join('');
+  return 'star';
+}}
+
+function renderMissedRightAndOverlay(it, prog, isLesson){{
+  const kCard = document.getElementById('kpi-card');
+  kCard.className = 'kpi-card missed';
+  const kT = document.getElementById('kpi-title'), kV = document.getElementById('kpi-val'), kS = document.getElementById('kpi-sub');
+  const bullTag = document.getElementById('bot-mode-tag');
+  const rfc = document.getElementById('reveal-float-card');
+
+  const hitSl = isLesson || prog >= 0.42;
+  const hitPost = isLesson || prog >= 0.72;
+  kT.textContent = (hitPost && it.postHighPct > 0) ? CFG.ui.slRebHdr : CFG.ui.regInvHdr;
+  kV.textContent = (isLesson && it.postHighPct > 0) ? ('+' + it.postHighPct.toFixed(1) + '% POST') : (it.slPct.toFixed(1) + '%');
+  kV.style.color = (isLesson && it.postHighPct > 0) ? '#ffd166' : '#ff4d6d';
+  kS.textContent = CFG.ui.preSlWord + it.maxFavorablePct.toFixed(1) + '% · SL ' + it.slPct.toFixed(1) + '%';
+
+  setRow(1,'MFE','#ffd166', fmtPx(it.mfePrice,it.decimals), '+'+it.maxFavorablePct.toFixed(1)+'%', '#ffd166', CFG.ui.mfeExp, (prog>=0.15||isLesson)?'arrived':'waiting');
+  setRow(2,'SL HIT','#ff4d6d', it.slStr, it.slPct.toFixed(1)+'%', '#ff4d6d', it.autopsyLabel, hitSl?(hitPost?'arrived':'missed-active'):'waiting');
+  setRow(3,'24H POST','#00ff9d', fmtPx(it.postHighPrice,it.decimals), '+'+it.postHighPct.toFixed(1)+'%', '#00ff9d', CFG.ui.post24Exp, hitPost?(isLesson?'arrived':'active'):'waiting');
+  setRow(4,'CONTEXT','#38bdf8', 'BTC '+it.btc1hPct.toFixed(1)+'%', 'RSI '+it.rsi6.toFixed(0), '#93c5fd', 'OI '+it.oiRatio.toFixed(1)+'% · Fund '+it.fundingPct.toFixed(3)+'%', isLesson?'active':'arrived');
+  setRow(5,'LESSON','#ff4d6d', '', hitPost?'★':'🔒', '#fecdd3', isLesson ? it.lesson : CFG.ui.lesRevTxt, isLesson?'missed-active':'waiting');
+
+  if(isLesson){{
+    bullTag.textContent = 'POSTMORTEM'; bullTag.style.color='#ffd166'; bullTag.style.borderColor='#ffd166';
+    rfc.className = 'missed';
+    rfc.style.display = 'block';
+    document.getElementById('rfc-kicker').textContent = CFG.ui.rfcMissKicker;
+    document.getElementById('rfc-kicker').style.color = '#ff8fa3';
+    document.getElementById('rfc-title').textContent = '$' + it.baseCoin + ' · ' + it.autopsyLabel + ' (' + it.slPct.toFixed(1) + '%)';
+    document.getElementById('rfc-bullets').innerHTML = [
+      CFG.ui.causePrefix + it.cause + ' (BTC 1H ' + it.btc1hPct.toFixed(1) + '% · RSI6 ' + it.rsi6.toFixed(0) + ')',
+      CFG.ui.preSlWord + it.maxFavorablePct.toFixed(1) + CFG.ui.postArrow + it.postHighPct.toFixed(1) + '%',
+      '💡 ' + it.lesson
+    ].map(x => '<li>' + esc(x) + '</li>').join('');
+    return 'spotted';
+  }}
+  bullTag.textContent = hitSl ? 'SL BREACH' : 'TRACKING'; bullTag.style.color='#ff4d6d'; bullTag.style.borderColor='#ff4d6d';
+  rfc.style.display = 'none';
+  return hitSl ? 'shock' : 'bullish';
+}}
+
+function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinnerArrows){{
+  const nCand = it.candles.length;
+  if(cSeries && nCand > 0){{
+    const safeCnt = Math.max(1, Math.min(nCand, showBarCount));
+    const dispC = [];
+    for(let i=0; i<safeCnt; i++) dispC.push(it.candles[i]);
+    for(let i=safeCnt; i<nCand; i++) dispC.push({{ time: it.candles[i].time }});
+    for(let i=0; i<it.wsTail.length; i++) dispC.push(it.wsTail[i]);
+    cSeries.setData(dispC);
+    vSeries.setData(it.vol.slice(0, safeCnt));
+    ma5S.setData(it.ma5.slice(0, safeCnt));
+    ma9S.setData(it.ma9.slice(0, safeCnt));
+    ma20S.setData(it.ma20.slice(0, safeCnt));
+
+    const lastIdx = Math.max(0, safeCnt - 1);
+    const lb = it.candles[lastIdx];
+    const cls = lb.close >= lb.open ? 'tv-val-up' : 'tv-val-dn';
+    const oEl = document.getElementById('oh-o'), hEl = document.getElementById('oh-h'), lEl = document.getElementById('oh-l'), cEl = document.getElementById('oh-c');
+    oEl.textContent = fmtPx(lb.open, it.decimals); oEl.className = cls;
+    hEl.textContent = fmtPx(lb.high, it.decimals); hEl.className = cls;
+    lEl.textContent = fmtPx(lb.low, it.decimals); lEl.className = cls;
+    cEl.textContent = fmtPx(lb.close, it.decimals); cEl.className = cls;
+    document.getElementById('bar-time-lbl').textContent = it.tAll[lastIdx] || '-';
+    document.getElementById('lg-m5').textContent = it.ma5[lastIdx] ? fmtPx(it.ma5[lastIdx].value, it.decimals) : '-';
+    document.getElementById('lg-m9').textContent = it.ma9[lastIdx] ? fmtPx(it.ma9[lastIdx].value, it.decimals) : '-';
+    document.getElementById('lg-m20').textContent = it.ma20[lastIdx] ? fmtPx(it.ma20[lastIdx].value, it.decimals) : '-';
+
+    const markers = [{{ time: it.candles[it.entryBarIdx].time, position:'belowBar', color:'#38bdf8', shape:'arrowUp', text:'DETECT', size:2 }}];
+    if(isMissed){{
+      if(safeCnt > it.slBarIdx){{
+        markers.push({{ time: it.candles[it.slBarIdx].time, position:'aboveBar', color:'#ff4d6d', shape:'arrowDown', text:'SL ' + it.slPct.toFixed(1)+'%', size:2 }});
+      }}
+      if(it.postHighPct > 0 && safeCnt > it.postBarIdx && it.postBarIdx > it.slBarIdx){{
+        markers.push({{ time: it.candles[it.postBarIdx].time, position:'aboveBar', color:'#00ff9d', shape:'arrowUp', text:'POST +'+it.postHighPct.toFixed(1)+'%', size:2 }});
+      }}
+      markers.sort((a,b) => a.time - b.time);
+    }} else if(safeCnt >= nCand - 2){{
+      markers.push({{ time: it.candles[it.peakBarIdx].time, position:'aboveBar', color:'#00ff9d', shape:'circle', text:'PEAK +'+it.peakPct.toFixed(1)+'%', size:2 }});
+      markers.sort((a,b) => a.time - b.time);
+    }}
+    cSeries.setMarkers(markers);
+
+    const tpLvl = isMissed ? 0 : (winnerProg >= 0.88 ? 4 : (winnerProg >= 0.74 ? 3 : (winnerProg >= 0.48 ? 2 : (winnerProg >= 0.22 ? 1 : 0))));
+    syncYBounds(it, safeCnt, showWinnerArrows ? tpLvl : 0);
+
+    syncPriceLine('detect', true, {{ price: it.price, color:'#38bdf8', lineWidth:2, lineStyle:0, axisLabelVisible:true, title:'DETECT' }});
+    syncPriceLine('sl', true, {{ price: it.stopPrice, color:'#ef4444', lineWidth:2, lineStyle:2, axisLabelVisible:true, title:'SL' }});
+    if(isMissed){{
+      syncPriceLine('tp1', false, {{}}); syncPriceLine('tp2', false, {{}}); syncPriceLine('tp3', false, {{}}); syncPriceLine('peak', false, {{}});
+      syncPriceLine('mfe', (safeCnt >= it.mfeBarIdx && it.maxFavorablePct > 0), {{ price: it.mfePrice, color:'#ffd166', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'MFE +' + it.maxFavorablePct.toFixed(1) + '%' }});
+      syncPriceLine('post', (safeCnt > it.slBarIdx + 3 && it.postHighPct > 0), {{ price: it.postHighPrice, color:'#00ff9d', lineWidth:2, lineStyle:2, axisLabelVisible:true, title:'POST +' + it.postHighPct.toFixed(1) + '%' }});
+      updateZones(it, it.mfePrice);
+      drawWinnerArrows(it, 0, false);
+    }} else {{
+      syncPriceLine('mfe', false, {{}}); syncPriceLine('post', false, {{}});
+      const s1 = showWinnerArrows && winnerProg >= 0.22;
+      const s2 = showWinnerArrows && winnerProg >= 0.48;
+      const s3 = showWinnerArrows && winnerProg >= 0.74;
+      const sp = showWinnerArrows && winnerProg >= 0.88;
+      syncPriceLine('tp1', s1, {{ price: it.tp1, color:'#4cc9f0', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'TP1' }});
+      syncPriceLine('tp2', s2, {{ price: it.tp2, color:'#38bdf8', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'TP2' }});
+      syncPriceLine('tp3', s3, {{ price: it.tp3, color:'#00e5ff', lineWidth:2.0, lineStyle:2, axisLabelVisible:true, title:'TP3' }});
+      syncPriceLine('peak', sp, {{ price: it.peakPrice, color:'#00ff9d', lineWidth:2.2, lineStyle:0, axisLabelVisible:true, title:'PEAK' }});
+      const zTop = sp ? it.peakPrice : (s3 ? it.tp3 : (s2 ? it.tp2 : (s1 ? it.tp1 : 0)));
+      updateZones(it, zTop);
+      drawWinnerArrows(it, winnerProg, showWinnerArrows);
+    }}
+  }} else {{
+    drawWinnerArrows(it, 0, false);
+  }}
+}}
+
+function showFullscreen(kind, t){{
+  const fs = document.getElementById('fullscreen-scene');
+  fs.style.display = 'flex';
+  document.getElementById('cinema-sub-wrap').classList.add('fs-center');
+  if(lastFsScene !== kind){{
+    lastFsScene = kind;
+    if(kind === 'intro'){{
+      const cards = CFG.items.map(it => `
+        <div class="fs-card" style="display:flex;align-items:center;justify-content:space-between;border-color:${{it.isMissed ? '#ff4d6d' : '#00e676'}}">
+          <div style="display:flex;align-items:center;gap:14px">${{coinIconTag(it, 60)}}<div><div style="font-size:28px;font-weight:950">$${{esc(it.baseCoin)}}</div><div style="font-size:17px;color:#94a3b8;font-weight:800">${{esc(it.isMissed ? it.autopsyLabel : it.trackLabel)}}</div></div></div>
+          <div style="font-size:34px;font-weight:950;color:${{it.isMissed ? '#ff4d6d' : '#00ff9d'}}">${{it.isMissed ? (it.slPct.toFixed(1)+'%') : ('+'+it.peakPct.toFixed(1)+'%')}}</div>
+        </div>`).join('');
+      fs.innerHTML = `
+        <div class="fs-hdr">
+          <div style="display:flex;align-items:center;gap:14px;font-size:26px;font-weight:950;color:#e0f2fe"><span>${{esc(CFG.ui.brandFull)}}</span><span class="tf-pill">${{CFG.mode === 'top3' ? 'TOP 3 PEAK' : 'MONDAY REVIEW'}}</span></div>
+          <div style="font-size:20px;font-weight:800;color:#94a3b8">${{esc(CFG.dateStr)}} · ${{esc(CFG.ui.handle)}}</div>
         </div>
-        <ul style="list-style:none;padding:12px 0">${{rItems}}</ul>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
-          <div class="card" style="padding:16px"><div style="font-size:16px;color:#94a3b8">VOL MULT</div><div style="font-size:32px;font-weight:950;color:#facc15">x${{it.volMult.toFixed(1)}}</div></div>
-          <div class="card" style="padding:16px"><div style="font-size:16px;color:#94a3b8">OI RATIO</div><div style="font-size:32px;font-weight:950;color:#38bdf8">${{it.oiRatio.toFixed(1)}}%</div></div>
-          <div class="card" style="padding:16px"><div style="font-size:16px;color:#94a3b8">PEAK GAIN</div><div style="font-size:32px;font-weight:950;color:#00e676">+${{it.peakPct.toFixed(1)}}%</div></div>
+        <div class="fs-grid">
+          <div style="display:flex;flex-direction:column;gap:22px">
+            <div style="font-size:50px;font-weight:950;line-height:1.14;color:#fff">${{esc(CFG.ui.introTitle)}}</div>
+            <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:16px">${{cards}}</div>
+          </div>
+          <div class="fs-card" style="height:600px;display:flex;align-items:center;justify-content:center;border-color:#ffd166"><canvas id="fs-bull-cv" width="520" height="520" style="width:100%;height:100%"></canvas></div>
+        </div>`;
+    }} else {{
+      const rows = CFG.items.map(it => `
+        <div class="fs-card" style="display:flex;flex-direction:column;gap:12px;border-color:${{it.isMissed ? '#ff4d6d' : '#00ff9d'}}">
+          <div style="display:flex;align-items:center;gap:14px">${{coinIconTag(it, 60)}}<div style="font-size:32px;font-weight:950">$${{esc(it.baseCoin)}}</div></div>
+          <div style="font-size:44px;font-weight:950;color:${{it.isMissed ? '#ff4d6d' : '#00ff9d'}}">${{it.isMissed ? (it.slPct.toFixed(1)+'% SL') : ('PEAK +'+it.peakPct.toFixed(1)+'%')}}</div>
+          <div style="font-size:18px;color:#cbd5e1;line-height:1.32">${{esc(it.isMissed ? it.lesson : it.trackLabel)}}</div>
+        </div>`).join('');
+      fs.innerHTML = `
+        <div class="fs-hdr">
+          <div style="display:flex;align-items:center;gap:14px;font-size:26px;font-weight:950;color:#e0f2fe"><span>${{esc(CFG.ui.brandFull)}}</span><span class="tf-pill">SCORECARD</span></div>
+          <div style="font-size:20px;font-weight:800;color:#94a3b8">${{esc(CFG.ui.handle)}}</div>
         </div>
-      </div>
-      <canvas id="rev-cv" width="800" height="760" style="border-radius:18px;border:1.5px solid #334155"></canvas>
-    </div>`;
-  drawCandles(document.getElementById('rev-cv'), it, 1.0);
-}}
-
-function renderMissedCoinStage(it, localT) {{
-  const isReplay = localT < 22.0;
-  document.getElementById('hdr-badge').textContent = `${{it.baseCoin}} · ${{isReplay ? 'SL & 24H POST-PATH' : 'POSTMORTEM LESSON'}}`;
-  if (isReplay) {{
-    const frac = 0.25 + 0.75 * (localT / 22.0);
-    document.getElementById('stage').innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between">
-        <div style="display:flex;align-items:center;gap:16px">${{coinIconTag(it, 62)}}<div style="font-size:40px;font-weight:950">$${{esc(it.baseCoin)}} · SL ${{it.slPct.toFixed(1)}}% · POST +${{it.postHighPct.toFixed(1)}}%</div></div>
-        <div style="font-size:24px;font-weight:800;color:#ff4d6d">${{esc(it.autopsyType)}}</div>
-      </div>
-      <canvas id="miss-cv" width="1830" height="770" style="border-radius:18px;border:1.5px solid #ff4d6d"></canvas>`;
-    drawCandles(document.getElementById('miss-cv'), it, frac);
-    return;
+        <div style="display:flex;flex-direction:column;gap:24px;flex:1;justify-content:center">
+          <div style="font-size:48px;font-weight:950;color:#fff;text-align:center">${{esc(CFG.ui.outroTitle)}}</div>
+          <div style="display:grid;grid-template-columns:repeat(${{Math.min(4, Math.max(1, CFG.items.length))}},1fr);gap:20px">${{rows}}</div>
+        </div>`;
+    }}
   }}
-  document.getElementById('stage').innerHTML = `
-    <div class="card" style="height:780px;border-color:#ff4d6d;display:flex;flex-direction:column;justify-content:space-between">
-      <div style="display:flex;align-items:center;justify-content:space-between">
-        <div style="display:flex;align-items:center;gap:18px">${{coinIconTag(it, 84)}}<div><div style="font-size:22px;font-weight:900;color:#ff4d6d">24H POSTMORTEM · REGRET LESSON</div><div style="font-size:52px;font-weight:950">$${{esc(it.baseCoin)}} (${{esc(it.autopsyType)}})</div></div></div>
-        <div style="font-size:46px;font-weight:950;color:#ff4d6d">${{it.slPct.toFixed(1)}}%</div>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:18px">
-        <div class="card" style="padding:18px"><div style="font-size:16px;color:#94a3b8">PRE-SL MFE</div><div style="font-size:34px;font-weight:950;color:#00e676">+${{it.maxFavorablePct.toFixed(1)}}%</div></div>
-        <div class="card" style="padding:18px"><div style="font-size:16px;color:#94a3b8">POST-SL HIGH</div><div style="font-size:34px;font-weight:950;color:#facc15">+${{it.postHighPct.toFixed(1)}}%</div></div>
-        <div class="card" style="padding:18px"><div style="font-size:16px;color:#94a3b8">BTC 1H / RSI6</div><div style="font-size:30px;font-weight:950;color:#cbd5e1">${{it.btc1hPct.toFixed(1)}}% / ${{it.rsi6.toFixed(0)}}</div></div>
-        <div class="card" style="padding:18px"><div style="font-size:16px;color:#94a3b8">FUNDING / OI</div><div style="font-size:30px;font-weight:950;color:#38bdf8">${{it.fundingPct.toFixed(3)}}% / ${{it.oiRatio.toFixed(1)}}%</div></div>
-      </div>
-      <div style="background:rgba(255,77,109,0.12);border:1.5px solid #ff4d6d;border-radius:16px;padding:24px;font-size:28px;font-weight:800;color:#fecdd3">
-        CAUSE: ${{esc(it.cause)}} — ${{esc(it.lessonEn)}}
-      </div>
-    </div>`;
+  if(kind === 'intro' && typeof window.renderCyberBull3D === 'function'){{
+    try {{ window.renderCyberBull3D('fs-bull-cv', t, t < 4.0 ? 'bullish' : 'star', {{ phase: 0.0, showRing: true, steamBoost: t < 4.0 }}); }} catch(e){{}}
+  }}
 }}
 
-window.__renderFrame = function(frameIdx) {{
+window.__renderFrame = function(frameIdx){{
   const t = frameIdx / CFG.fps;
-  document.getElementById('sub-box').textContent = subtitleAt(t);
-  if (CFG.mode === 'top3') {{
-    if (t < 15.0) return renderIntro(t);
-    if (t >= 195.0) return renderOutro(t);
-    const idx = Math.min(2, Math.floor((t - 15.0) / 60.0));
-    const it = CFG.items[idx] || CFG.items[0];
-    return renderTopCoinStage(it, (t - 15.0) - idx * 60.0, 60.0);
+  let subTxt = CFG.ui.defaultSub;
+  for(const sg of CFG.segments){{
+    if(t >= sg.t0 && t <= sg.t1){{ subTxt = sg.sub; break; }}
   }}
-  // monday mode (240s)
-  if (t < 20.0) return renderIntro(t);
-  if (t >= 210.0) return renderOutro(t);
-  if (t < 120.0) {{
-    const idx = Math.min(1, Math.floor((t - 20.0) / 50.0));
-    const it = CFG.items[idx] || CFG.items[0];
-    return renderTopCoinStage(it, (t - 20.0) - idx * 50.0, 50.0);
+  document.getElementById('sub-box').textContent = subTxt;
+  document.getElementById('chap-fill').style.width = Math.min(100, (t / Math.max(1, CFG.totalSec)) * 100).toFixed(2) + '%';
+  document.getElementById('clock-lbl').textContent = fmtClock(t) + ' / ' + fmtClock(CFG.totalSec);
+
+  const isTop3 = (CFG.mode === 'top3');
+  const introEnd = isTop3 ? 15.0 : 20.0;
+  const outroStart = isTop3 ? 195.0 : 210.0;
+  if(t < introEnd) return showFullscreen('intro', t);
+  if(t >= outroStart) return showFullscreen('outro', t);
+
+  document.getElementById('fullscreen-scene').style.display = 'none';
+  document.getElementById('cinema-sub-wrap').classList.remove('fs-center');
+
+  const winners = CFG.items.filter(x => !x.isMissed);
+  const missedList = CFG.items.filter(x => x.isMissed);
+  const winPool = winners.length > 0 ? winners : CFG.items;
+  const missPool = missedList.length > 0 ? missedList : CFG.items;
+
+  let it = CFG.items[0];
+  if(!it) return;
+  let localT = 0, phase = 'replay', prog = 1.0, isMissed = false;
+  if(isTop3){{
+    const idx = Math.min(winPool.length - 1, Math.floor((t - 15.0) / 60.0));
+    it = winPool[idx] || CFG.items[0];
+    localT = (t - 15.0) - idx * 60.0;
+    phase = localT < 10.0 ? 'before' : (localT < 38.0 ? 'replay' : 'reveal');
+    prog = phase === 'before' ? 0.0 : (phase === 'replay' ? Math.min(1.0, (localT - 10.0) / 28.0) : 1.0);
+  }} else if(t < 120.0){{
+    const idx = Math.min(winPool.length - 1, Math.floor((t - 20.0) / 50.0));
+    it = winPool[idx] || CFG.items[0];
+    localT = (t - 20.0) - idx * 50.0;
+    phase = localT < 10.0 ? 'before' : (localT < 32.0 ? 'replay' : 'reveal');
+    prog = phase === 'before' ? 0.0 : (phase === 'replay' ? Math.min(1.0, (localT - 10.0) / 22.0) : 1.0);
+  }} else {{
+    const mIdx = Math.min(missPool.length - 1, Math.floor((t - 120.0) / 45.0));
+    it = missPool[mIdx] || CFG.items[CFG.items.length - 1];
+    isMissed = true;
+    localT = (t - 120.0) - mIdx * 45.0;
+    phase = localT < 22.0 ? 'replay' : 'lesson';
+    prog = phase === 'replay' ? Math.min(1.0, localT / 22.0) : 1.0;
   }}
-  const mIdx = 2 + Math.min(1, Math.floor((t - 120.0) / 45.0));
-  const mIt = CFG.items[mIdx] || CFG.items[CFG.items.length - 1];
-  return renderMissedCoinStage(mIt, (t - 120.0) - (mIdx - 2) * 45.0);
+
+  loadCoinIfNeeded(it);
+  const bfLayer = document.getElementById('before-layer');
+  const bfImg = document.getElementById('before-img');
+  const hasBeforePng = (phase === 'before' && it.snapshotB64);
+  if(hasBeforePng){{
+    bfLayer.style.display = 'flex';
+    const zoom = 1.0 + Math.min(0.12, localT * 0.012);
+    const uri = String(it.snapshotB64).startsWith('data:') ? it.snapshotB64 : ('data:image/png;base64,' + it.snapshotB64);
+    if(bfImg.getAttribute('src') !== uri) bfImg.setAttribute('src', uri);
+    bfImg.style.transform = 'scale(' + zoom.toFixed(3) + ')';
+    document.getElementById('before-pill').textContent = '$' + it.baseCoin + ' · ' + CFG.ui.beforeLbl;
+  }} else {{
+    bfLayer.style.display = 'none';
+  }}
+
+  const chapEl = document.getElementById('chap-lbl');
+  const legEl = document.getElementById('hdr-leg-txt');
+  if(isMissed){{
+    chapEl.textContent = '$' + it.baseCoin + ' · ' + (phase === 'lesson' ? CFG.ui.lessonHdr : CFG.ui.missedHdr);
+    legEl.textContent = CFG.ui.missedHdr;
+  }} else {{
+    chapEl.textContent = '$' + it.baseCoin + ' · ' + (phase === 'before' ? CFG.ui.beforeLbl : (phase === 'replay' ? CFG.ui.replayHdr : CFG.ui.revealHdr));
+    legEl.textContent = phase === 'reveal' ? CFG.ui.revealHdr : CFG.ui.replayHdr;
+  }}
+
+  const nCand = it.candles.length;
+  let showBarCount = nCand;
+  if(nCand > 0){{
+    const ent = Math.max(12, Math.min(nCand - 1, it.entryBarIdx + 1));
+    if(phase === 'before') showBarCount = ent;
+    else if(phase === 'replay') showBarCount = Math.min(nCand, Math.floor(ent + (nCand - ent) * prog));
+    else showBarCount = nCand;
+  }}
+
+  renderChartReplayFrame(it, showBarCount, isMissed, prog, (phase === 'replay' || phase === 'reveal'));
+  const bullMode = isMissed
+    ? renderMissedRightAndOverlay(it, prog, phase === 'lesson')
+    : renderWinnerRightAndOverlay(it, prog, phase);
+
+  try {{
+    window.renderCyberBull3D('bot-bull-cv', t, bullMode, {{ phase: 0.0, showRing: true, steamBoost: (phase === 'reveal' || phase === 'lesson') }});
+  }} catch(e){{}}
+  const speaking = CFG.segments.some(sg => t >= sg.t0 && t <= sg.t1);
+  document.querySelectorAll('.wbar').forEach((bar, i)=>{{
+    bar.style.height = (speaking ? (6 + Math.abs(Math.sin(t*14+i))*13) : (4 + Math.abs(Math.sin(t*2.5+i))*3)).toFixed(1) + 'px';
+  }});
 }};
-window.__REPORT_READY = true;
+
+requestAnimationFrame(()=>requestAnimationFrame(()=>{{
+  if(CFG.items && CFG.items.length > 0) window.__renderFrame(0);
+  window.__V2_READY = true;
+  window.__REPORT_READY = true;
+}}));
 </script>
-</body>
-</html>"""
+</body></html>"""
     assert_zero_tip_text(html_doc)
+    if is_en:
+        probe_plain = re.sub(r"<style>.*?</style>", "", html_doc, flags=re.DOTALL)
+        probe_plain = re.sub(r"data:image/[^\"'\s]+", "", probe_plain)
+        if _contains_non_english_cjk(probe_plain):
+            raise ValueError("Non-English CJK detected in lang=en weekly report HTML")
     return html_doc
+
+
+def _build_report_x_copy(mode, bundle):
+    """X 피드용 한·일 버전 + 영문 버전 본문 딕셔너리 생성 (팁 0%)"""
+    m = str(mode or "top3").strip().lower()
+    if m == "top3":
+        picks = bundle.get("picks") or []
+        p_txt = " | ".join(f"${p['base_coin']} +{p['peak_pct']:.1f}%" for p in picks)
+        x_en = f"Weekly TOP 3 PEAK Runners ({p_txt}) + Full Scanner Detection Conditions Revealed in Video! #Crypto #Bybit"
+        x_ko = (
+            f"🏆 [B.C.S 실전 TOP 3 급등 결과 공개]\n{p_txt}\n\n"
+            f"Before 차트부터 TP3 돌파 시점 스캐너 포착 조건까지 영상에서 공개합니다! 🎬\n"
+            f"#바이비트 #알트코인 #암호화폐 #B_C_S\n\n{X_POST_DISCLAIMER}"
+        )
+    else:
+        t2 = " | ".join(f"${p['base_coin']} +{p['peak_pct']:.1f}%" for p in (bundle.get("top2") or []))
+        m2 = " | ".join(f"${p['base_coin']} {p['sl_pct']:.1f}%" for p in (bundle.get("missed2") or []))
+        x_en = f"Monday Quant Review: TOP 2 ({t2}) & 2 Postmortem Lessons ({m2}). Full Breakdown Inside! #Crypto #Trading"
+        x_ko = (
+            f"📊 [B.C.S 주간 정량 복기]\n▲ TOP 2: {t2}\n▼ 아쉬운 손절 2선: {m2}\n\n"
+            f"동일 차트 24H 사후 부검 & 스캐너 포착 조건 복기 영상입니다! 🎬\n"
+            f"#바이비트 #알트코인 #트레이딩복기 #B_C_S\n\n{X_POST_DISCLAIMER}"
+        )
+    assert_zero_tip_text(x_en)
+    assert_zero_tip_text(x_ko)
+    return {"ko_jp": x_ko, "en": x_en}
 
 
 def _write_upload_texts(out_dir, mode, bundle, meta_i18n):
     en_meta = (meta_i18n or {}).get("en") or {}
-    x_lines = []
-    if mode == "top3":
-        picks = bundle.get("picks") or []
-        p_txt = " | ".join(f"${p['base_coin']} +{p['peak_pct']:.1f}%" for p in picks)
-        x_lines.append(f"Weekly TOP 3 PEAK Runners ({p_txt}) + Full Scanner Detection Conditions Revealed in Video! #Crypto #Bybit")
-    else:
-        t2 = " | ".join(f"${p['base_coin']} +{p['peak_pct']:.1f}%" for p in (bundle.get("top2") or []))
-        m2 = " | ".join(f"${p['base_coin']} {p['sl_pct']:.1f}%" for p in (bundle.get("missed2") or []))
-        x_lines.append(f"Monday Quant Review: TOP 2 ({t2}) & 2 Postmortem Lessons ({m2}). Full Breakdown Inside! #Crypto #Trading")
-
+    x_copy = _build_report_x_copy(mode, bundle)
     txt = (
-        f"=== X / RUMBLE SHORT COPY ===\n{x_lines[0]}\n\n"
+        f"=== X (한·일 KO/JP 영상용 자동포스팅 복사) ===\n{x_copy['ko_jp']}\n\n"
+        f"=== X / RUMBLE SHORT COPY (EN) ===\n{x_copy['en']}\n\n"
         f"=== YOUTUBE / RUMBLE EN TITLE ===\n{en_meta.get('title', '')}\n\n"
         f"=== YOUTUBE / RUMBLE EN DESCRIPTION ===\n{en_meta.get('description', '')}\n\n"
         f"NFA: Data simulation only. Not financial advice.\n"
@@ -1201,48 +1972,100 @@ def _create_15s_teaser(full_mp4_path, teaser_mp4_path):
     return r.returncode == 0 and os.path.exists(teaser_mp4_path) and os.path.getsize(teaser_mp4_path) > 0
 
 
+def _encode_telegram_safe_report_mp4(img_pattern, out_mp4, total_sec, audio_path, in_fps=REPORT_IN_FPS, out_fps=REPORT_OUT_FPS):
+    """210s/240s 1920x1080 풀영상도 텔레그램 sendVideo 48MB 제한 이내로 자동 압축 보장"""
+    v_bytes, enc_err = encode_16x9_mp4_with_audio(
+        img_pattern,
+        out_mp4,
+        total_sec=total_sec,
+        audio_path=audio_path,
+        in_fps=in_fps,
+        out_fps=out_fps,
+        width=VIDEO_W_16X9,
+        height=VIDEO_H_16X9,
+        crf=22,
+        maxrate="1300k",
+        bufsize="2600k",
+        audio_bitrate="128k",
+    )
+    if v_bytes and len(v_bytes) >= 46 * 1024 * 1024:
+        cap_kbps = max(520, int((44 * 1024 * 1024 * 8 / max(10.0, float(total_sec)) / 1000.0) - 112))
+        v_bytes2, enc_err2 = encode_16x9_mp4_with_audio(
+            img_pattern,
+            out_mp4,
+            total_sec=total_sec,
+            audio_path=audio_path,
+            in_fps=in_fps,
+            out_fps=out_fps,
+            width=VIDEO_W_16X9,
+            height=VIDEO_H_16X9,
+            crf=25,
+            maxrate=f"{cap_kbps}k",
+            bufsize=f"{cap_kbps * 2}k",
+            audio_bitrate="96k",
+        )
+        if v_bytes2:
+            return v_bytes2, enc_err2
+    return v_bytes, enc_err
+
+
 def _dispatch_report_to_telegram(res):
     mode = res.get("mode", "top3")
+    mode_kor = "3종목 최고수익 합본" if mode == "top3" else "월요 주간리포트(TOP2+아쉬운2)"
     thumb_path = res.get("thumb_path", "")
-    teaser_path = res.get("teaser_path", "")
-    full_mp4_path = res.get("video_path", "")
+    thumb_ko_path = res.get("thumb_ko_jp_path", "")
     up_path = res.get("upload_texts_path", "")
+    dur_s = int(round(to_float(res.get("total_sec"), 210)))
+    x_copy = res.get("x_copy") or {}
 
     if thumb_path and os.path.exists(thumb_path):
         with open(thumb_path, "rb") as tf:
-            notifier.send_telegram_photo_with_caption(tf.read(), caption_text=f"📊 [Weekly Report · {mode.upper()}] Thumbnail Ready")
+            notifier.send_telegram_photo_with_caption(tf.read(), caption_text=f"📊 [B.C.S {mode_kor}] 썸네일 (EN)")
+    if thumb_ko_path and os.path.exists(thumb_ko_path) and thumb_ko_path != thumb_path:
+        with open(thumb_ko_path, "rb") as tfk:
+            notifier.send_telegram_photo_with_caption(tfk.read(), caption_text=f"📊 [B.C.S {mode_kor}] 썸네일 (KO)")
 
-    if teaser_path and os.path.exists(teaser_path):
-        with open(teaser_path, "rb") as vf:
-            notifier.send_telegram_video_with_caption(
-                vf.read(),
-                caption_text=f"🎬 [{mode.upper()}] 15s X Teaser",
-                filename=os.path.basename(teaser_path),
-                width=VIDEO_W_16X9,
-                height=VIDEO_H_16X9,
-                duration=15,
+    ko_mp4 = res.get("video_ko_jp_path", "")
+    if ko_mp4 and os.path.exists(ko_mp4):
+        sz_ko = os.path.getsize(ko_mp4)
+        if sz_ko < TELEGRAM_SAFE_MAX_BYTES:
+            markup = build_x_intent_reply_markup(x_copy.get("ko_jp", ""), button_label="🚀 X(트위터)에 한·일 결과 영상 본문 입력하기") if x_copy.get("ko_jp") else None
+            with open(ko_mp4, "rb") as vk:
+                notifier.send_telegram_video_with_caption(
+                    vk.read(),
+                    caption_text=f"🇯🇵🇰🇷 [B.C.S 한·일 버전 · {mode_kor}] 16:9 풀영상 ({dur_s}s · {sz_ko / (1024*1024):.1f} MB)",
+                    filename=os.path.basename(ko_mp4),
+                    width=VIDEO_W_16X9,
+                    height=VIDEO_H_16X9,
+                    duration=dur_s,
+                    reply_markup=markup,
+                )
+        else:
+            notifier.send_telegram_single(
+                f"📦 [한·일 {mode.upper()}] MP4 크기 {sz_ko / (1024*1024):.1f} MB (>= 48 MB). Actions Artifact ({WEEKLY_OUTPUTS_DIR}/)에서 내려받아 주세요."
+            )
+
+    en_mp4 = res.get("video_path", "")
+    if en_mp4 and os.path.exists(en_mp4):
+        sz_en = os.path.getsize(en_mp4)
+        if sz_en < TELEGRAM_SAFE_MAX_BYTES:
+            with open(en_mp4, "rb") as ve:
+                notifier.send_telegram_video_with_caption(
+                    ve.read(),
+                    caption_text=f"🇺🇸 [B.C.S 영문 버전 · {mode.upper()}] 16:9 유튜브/럼블 마스터 ({dur_s}s · {sz_en / (1024*1024):.1f} MB)",
+                    filename=os.path.basename(en_mp4),
+                    width=VIDEO_W_16X9,
+                    height=VIDEO_H_16X9,
+                    duration=dur_s,
+                )
+        else:
+            notifier.send_telegram_single(
+                f"📦 [EN {mode.upper()}] Full MP4 size is {sz_en / (1024*1024):.1f} MB (>= 48 MB). Download directly from GitHub Actions Artifact ({WEEKLY_OUTPUTS_DIR}/)."
             )
 
     if up_path and os.path.exists(up_path):
         with open(up_path, "r", encoding="utf-8") as uf:
             notifier.send_telegram_single(uf.read()[:3500])
-
-    if full_mp4_path and os.path.exists(full_mp4_path):
-        sz = os.path.getsize(full_mp4_path)
-        if sz < TELEGRAM_SAFE_MAX_BYTES:
-            with open(full_mp4_path, "rb") as mv:
-                notifier.send_telegram_video_with_caption(
-                    mv.read(),
-                    caption_text=f"📺 [{mode.upper()}] Full 16:9 Master Video ({sz / (1024*1024):.1f} MB)",
-                    filename=os.path.basename(full_mp4_path),
-                    width=VIDEO_W_16X9,
-                    height=VIDEO_H_16X9,
-                    duration=int(round(to_float(res.get("total_sec"), 210))),
-                )
-        else:
-            notifier.send_telegram_single(
-                f"📦 [{mode.upper()}] Full MP4 size is {sz / (1024*1024):.1f} MB (>= 48 MB). Download directly from GitHub Actions Artifact ({WEEKLY_OUTPUTS_DIR}/)."
-            )
 
 
 def generate_weekly_report(
@@ -1259,13 +2082,22 @@ def generate_weekly_report(
     render_mla=True,
     send_telegram=False,
     now_ts=None,
+    lang="both",
 ):
     """
-    주간 TOP 3 / 월요 복기 통합 실행 엔트리포인트.
-    - 마스터 영어 16:9 MP4 + sfx_bgm_bed.wav + 15초 X 티저 + upload_texts.txt + EN/MLA 4개국어 팩 생성.
+    주간 TOP 3 / 월요 복기 통합 실행 엔트리포인트 (포착영상 V2 동일 차트 + 한일/영문 2버전 영상 + MLA 4개국 팩).
+    - lang="both" (기본값): 한·일 버전(ko_jp, JP-3 보이스) + 영문 버전(en, EN-2 보이스) 모두 풀영상 생성 & 텔레그램 발송.
     """
     parsed = parse_manual_picks_cmd(manual_cmd)
     m = str(parsed.get("mode") or mode or "top3").strip().lower()
+    lang_arg = str(lang or "both").strip().lower()
+    if lang_arg in ("both", "all"):
+        target_langs = ["ko_jp", "en"]
+    elif lang_arg in ("ko_jp", "kr_jp"):
+        target_langs = ["ko_jp"]
+    else:
+        target_langs = ["en"]
+
     if state is None:
         state = weekly_report.load_merged_state_readonly() or state_manager.load_state()
     if pm_db is None:
@@ -1301,6 +2133,10 @@ def generate_weekly_report(
         coin_meta_map[item["symbol"]] = cmeta
 
         candles, entry_idx = _load_report_coin_candles(item, is_missed=is_missed, allow_synthetic=allow_synthetic_candles)
+        mc_val = to_float(cmeta.get("market_cap"), 0.0)
+        vol24_val = to_float(cmeta.get("volume_24h"), 0.0)
+        mc_str = f"${mc_val/1e9:.2f}B" if mc_val >= 1e9 else (f"${mc_val/1e6:.1f}M" if mc_val >= 1e6 else "N/A")
+        v_str = f"${vol24_val/1e9:.2f}B" if vol24_val >= 1e9 else (f"${vol24_val/1e6:.1f}M" if vol24_val >= 1e6 else "N/A")
         chart_payloads.append({
             "symbol": item["symbol"],
             "baseCoin": item["base_coin"],
@@ -1321,7 +2157,12 @@ def generate_weekly_report(
             "autopsyType": item.get("autopsy_type", ""),
             "cause": item.get("cause", ""),
             "lessonEn": item.get("lesson_en", ""),
+            "lessonKo": item.get("lesson_ko", ""),
             "trackShort": item.get("track_short", "TRACK"),
+            "trackKo": _track_label_ko(item.get("track_type")),
+            "sector": str(cmeta.get("sector") or "Perpetual Altcoin"),
+            "mcStr": mc_str,
+            "volStr": v_str,
             "score": int(item.get("score", 90)),
             "volMult": to_float(item.get("vol_mult"), 0.0),
             "reasons": list(item.get("reasons") or []),
@@ -1344,10 +2185,16 @@ def generate_weekly_report(
         render_thumbnail_png_from_html(en_thumb_html, thumb_path)
 
     bed_wav_path = os.path.join(out_dir, "sfx_bgm_bed.wav")
-    video_name = "top3_peak_video.mp4" if m == "top3" else "monday_weekly_video.mp4"
-    video_path = os.path.join(out_dir, video_name)
-    teaser_name = "top3_x_teaser_15s.mp4" if m == "top3" else "monday_x_teaser_15s.mp4"
-    teaser_path = os.path.join(out_dir, teaser_name)
+    video_name_en = "top3_peak_video.mp4" if m == "top3" else "monday_weekly_video.mp4"
+    video_path = os.path.join(out_dir, video_name_en)
+    teaser_name_en = "top3_x_teaser_15s.mp4" if m == "top3" else "monday_x_teaser_15s.mp4"
+    teaser_path = os.path.join(out_dir, teaser_name_en)
+
+    video_name_ko = "top3_peak_ko_jp.mp4" if m == "top3" else "monday_weekly_ko_jp.mp4"
+    video_ko_jp_path = os.path.join(out_dir, video_name_ko)
+    teaser_name_ko = "top3_x_teaser_15s_ko_jp.mp4" if m == "top3" else "monday_x_teaser_15s_ko_jp.mp4"
+    teaser_ko_jp_path = os.path.join(out_dir, teaser_name_ko)
+    videos_map = {}
 
     if render_video and shutil.which("ffmpeg") and _ensure_playwright():
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1359,48 +2206,63 @@ def generate_weekly_report(
             ]
             render_bgm_sfx_bed(bed_wav_path, total_sec, sfx_tracks, bgm_wav=sfx_pack.get("bgm"), bgm_vol=0.14)
 
-            tts_tracks = []
-            for idx, sg in enumerate(bundle["segments"]):
-                slot_sec = max(1.0, sg["t1"] - sg["t0"])
-                seg_mp3 = os.path.join(tmpdir, f"en_{idx:02d}.mp3")
-                ok_v, _, _ = synth_bull_voice_v2(sg["tts_en"], seg_mp3, lang="en", max_slot_sec=slot_sec)
-                if ok_v:
-                    tts_tracks.append((seg_mp3, sg["t0"], 1.0))
-
-            master_en_mp3 = os.path.join(tmpdir, "master_en.mp3")
-            mix_bed_with_tts_track(bed_wav_path, tts_tracks, total_sec, master_en_mp3, codec="mp3", bitrate="192k")
-
-            html_doc = render_weekly_report_html(bundle, chart_payloads)
-            html_path = os.path.join(tmpdir, f"report_{m}.html")
-            with open(html_path, "w", encoding="utf-8") as hf:
-                hf.write(html_doc)
-
             total_frames = int(round(total_sec * REPORT_IN_FPS))
             from playwright.sync_api import sync_playwright
 
-            with sync_playwright() as p:
-                browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
-                try:
-                    page = browser.new_page(viewport={"width": VIDEO_W_16X9, "height": VIDEO_H_16X9}, device_scale_factor=1.0)
-                    page.goto(Path(html_path).resolve().as_uri(), wait_until="load", timeout=30000)
-                    page.wait_for_function("window.__REPORT_READY === true", timeout=15000)
-                    for fi in range(total_frames):
-                        page.evaluate(f"window.__renderFrame({fi})")
-                        page.screenshot(path=os.path.join(tmpdir, f"rf_{fi:04d}.jpg"), type="jpeg", quality=90)
-                finally:
-                    browser.close()
+            for rlang in target_langs:
+                is_ko_jp = (rlang == "ko_jp")
+                tts_key = "tts_ja" if is_ko_jp else "tts_en"
+                voice_lang = "ja" if is_ko_jp else "en"
+                out_mp4 = video_ko_jp_path if is_ko_jp else video_path
+                out_teaser = teaser_ko_jp_path if is_ko_jp else teaser_path
 
-            encode_16x9_mp4_with_audio(
-                os.path.join(tmpdir, "rf_%04d.jpg"),
-                video_path,
-                total_sec=total_sec,
-                audio_path=master_en_mp3,
-                in_fps=REPORT_IN_FPS,
-                out_fps=REPORT_OUT_FPS,
-                width=VIDEO_W_16X9,
-                height=VIDEO_H_16X9,
-            )
-            _create_15s_teaser(video_path, teaser_path)
+                tts_tracks = []
+                for idx, sg in enumerate(bundle["segments"]):
+                    slot_sec = max(1.0, sg["t1"] - sg["t0"])
+                    seg_mp3 = os.path.join(tmpdir, f"{rlang}_{idx:02d}.mp3")
+                    ok_v, _, _ = synth_bull_voice_v2(
+                        sg[tts_key],
+                        seg_mp3,
+                        lang=voice_lang,
+                        max_slot_sec=slot_sec,
+                        fixed_atempo=V2_VOICE_TEMPO,
+                    )
+                    if ok_v:
+                        tts_tracks.append((seg_mp3, sg["t0"], 1.0))
+
+                master_mp3 = os.path.join(tmpdir, f"master_{rlang}.mp3")
+                mix_bed_with_tts_track(bed_wav_path, tts_tracks, total_sec, master_mp3, codec="mp3", bitrate="192k")
+
+                html_doc = render_weekly_report_html(bundle, chart_payloads, lang=rlang)
+                html_path = os.path.join(tmpdir, f"report_{m}_{rlang}.html")
+                with open(html_path, "w", encoding="utf-8") as hf:
+                    hf.write(html_doc)
+
+                frame_dir = os.path.join(tmpdir, f"frames_{rlang}")
+                os.makedirs(frame_dir, exist_ok=True)
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
+                    try:
+                        page = browser.new_page(viewport={"width": VIDEO_W_16X9, "height": VIDEO_H_16X9}, device_scale_factor=1.0)
+                        page.goto(Path(html_path).resolve().as_uri(), wait_until="load", timeout=30000)
+                        page.wait_for_function("window.__REPORT_READY === true", timeout=15000)
+                        for fi in range(total_frames):
+                            page.evaluate(f"window.__renderFrame({fi})")
+                            page.screenshot(path=os.path.join(frame_dir, f"rf_{fi:04d}.jpg"), type="jpeg", quality=88)
+                    finally:
+                        browser.close()
+
+                _encode_telegram_safe_report_mp4(
+                    os.path.join(frame_dir, "rf_%04d.jpg"),
+                    out_mp4,
+                    total_sec=total_sec,
+                    audio_path=master_mp3,
+                    in_fps=REPORT_IN_FPS,
+                    out_fps=REPORT_OUT_FPS,
+                )
+                _create_15s_teaser(out_mp4, out_teaser)
+                if os.path.exists(out_mp4):
+                    videos_map[rlang] = out_mp4
 
     mla_res = {}
     if render_mla:
@@ -1416,17 +2278,25 @@ def generate_weekly_report(
         )
 
     up_path = _write_upload_texts(out_dir, m, bundle, mla_res.get("meta_i18n"))
+    x_copy = _build_report_x_copy(m, bundle)
+    thumb_ko_jp_path = (mla_res.get("thumb_files") or {}).get("ko", "")
     result = {
         "mode": m,
+        "lang": lang_arg,
         "out_dir": out_dir,
         "total_sec": total_sec,
         "selection": selection,
         "bundle": bundle,
         "thumb_path": thumb_path,
+        "thumb_ko_jp_path": thumb_ko_jp_path,
         "bed_wav_path": bed_wav_path,
         "video_path": video_path,
+        "video_ko_jp_path": video_ko_jp_path,
+        "videos": videos_map,
         "teaser_path": teaser_path,
+        "teaser_ko_jp_path": teaser_ko_jp_path,
         "upload_texts_path": up_path,
+        "x_copy": x_copy,
         "mla": mla_res,
     }
     if send_telegram:
@@ -1437,6 +2307,7 @@ def generate_weekly_report(
 def main():
     parser = argparse.ArgumentParser(description="Build Weekly TOP 3 or Monday Quant Review 16:9 Videos + MLA Packs.")
     parser.add_argument("--mode", default="top3", choices=["top3", "monday"], help="Report mode")
+    parser.add_argument("--lang", default="both", choices=["both", "ko_jp", "en"], help="Video language output")
     parser.add_argument("--picks", nargs="*", default=None, help="Manual symbols for --mode top3")
     parser.add_argument("--top2", nargs="*", default=None, help="Manual TOP 2 symbols for --mode monday")
     parser.add_argument("--missed", nargs="*", default=None, help="Manual missed symbols for --mode monday")
@@ -1447,6 +2318,7 @@ def main():
 
     res = generate_weekly_report(
         mode=args.mode,
+        lang=args.lang,
         manual_cmd=args.cmd,
         manual_picks=args.picks,
         manual_top2=args.top2,
@@ -1456,9 +2328,11 @@ def main():
     )
     print(json.dumps({
         "mode": res["mode"],
+        "lang": res["lang"],
         "out_dir": res["out_dir"],
         "total_sec": res["total_sec"],
-        "video_exists": os.path.exists(res["video_path"]),
+        "video_en_exists": os.path.exists(res["video_path"]),
+        "video_ko_jp_exists": os.path.exists(res["video_ko_jp_path"]),
         "teaser_exists": os.path.exists(res["teaser_path"]),
         "thumb_exists": os.path.exists(res["thumb_path"]),
     }, ensure_ascii=False))

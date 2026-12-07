@@ -350,6 +350,10 @@ def encode_16x9_mp4_with_audio(
     out_fps=DEFAULT_OUT_FPS,
     width=VIDEO_W_16X9,
     height=VIDEO_H_16X9,
+    crf=17,
+    maxrate="6500k",
+    bufsize="13000k",
+    audio_bitrate="192k",
 ):
     """저프레임(6~8fps) 1920x1080 이미지 시퀀스 + 완성 오디오 -> 고속 30fps 풀HD MP4."""
     if not shutil.which("ffmpeg"):
@@ -358,8 +362,8 @@ def encode_16x9_mp4_with_audio(
     v_filter = f"scale={int(width)}:{int(height)}:flags=lanczos+accurate_rnd+full_chroma_int"
     v_flags = [
         "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1",
-        "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "17",
-        "-maxrate", "6500k", "-bufsize", "13000k",
+        "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", str(int(crf)),
+        "-maxrate", str(maxrate), "-bufsize", str(bufsize),
         "-r", str(int(out_fps)), "-g", str(int(out_fps) * 2), "-sc_threshold", "0",
         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-movflags", "+faststart",
@@ -375,7 +379,7 @@ def encode_16x9_mp4_with_audio(
             "-i", audio_path,
             "-vf", v_filter, *v_flags,
             "-map", "0:v:0", "-map", "1:a:0",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            "-c:a", "aac", "-b:a", str(audio_bitrate), "-ar", "48000",
             "-t", f"{safe_sec:.3f}",
             out_mp4,
         ]
@@ -386,7 +390,7 @@ def encode_16x9_mp4_with_audio(
             "-framerate", str(int(in_fps)), "-i", img_pattern,
             "-vf", v_filter, *v_flags,
             "-map", "1:v:0", "-map", "0:a:0",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            "-c:a", "aac", "-b:a", str(audio_bitrate), "-ar", "48000",
             "-t", f"{safe_sec:.3f}",
             out_mp4,
         ]
