@@ -2,9 +2,9 @@ name: Bybit Multi-Timeframe Scanner
 
 on:
   schedule:
-    # 24시간 4시간 간격 비혼잡 6슬롯 (UTC 00:17, 04:17, 08:17, 12:17, 16:17, 20:17)
-    # KST 기준: 01:17, 05:17, 09:17, 13:17, 17:17, 21:17
-    - cron: '17 0,4,8,12,16,20 * * *'
+    # 24시간 3시간 간격 비혼잡 8슬롯 (UTC 00:17, 03:17, 06:17, 09:17, 12:17, 15:17, 18:17, 21:17)
+    # KST 기준: 00:17, 03:17, 06:17, 09:17, 12:17, 15:17, 18:17, 21:17 (루프 예산 170분 < 180분으로 다음 슬롯 겹침 원천 차단)
+    - cron: '17 0,3,6,9,12,15,18,21 * * *'
   workflow_dispatch:
     inputs:
       test_video:
@@ -29,7 +29,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 210
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

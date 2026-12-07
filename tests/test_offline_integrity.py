@@ -2459,6 +2459,133 @@ class TestOfflineIntegrity(unittest.TestCase):
                 for tok in must_tokens:
                     self.assertIn(tok, wf_txt)
 
+    def test_live_state_scanner_main_and_git_sync_roundtrip(self):
+        import shutil
+        import subprocess
+        import inspect
+        import scanner
+        import state_manager
+        import position_tracker
+        import postmortem
+
+        # 1) scan.yml 3시간 간격 비중첩 스케줄 & 170분(<180분) 예산 검증
+        scan_yml_txt = (REPO_ROOT / ".github" / "workflows" / "scan.yml").read_text(encoding="utf-8")
+        self.assertIn("cron: '17 0,3,6,9,12,15,18,21 * * *'", scan_yml_txt)
+        self.assertIn("timeout-minutes: 210", scan_yml_txt)
+        sig = inspect.signature(scanner.run_loop_mode)
+        self.assertLessEqual(sig.parameters["max_budget_sec"].default, 10200)
+        self.assertGreaterEqual(sig.parameters["max_budget_sec"].default, 9600)
+
+        # 2) 실제 커밋된 state JSON + DNA + 포스트모템 기반으로 scanner.main() + _git_sync_state() 실전 왕복 검증
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bare_dir = os.path.join(tmpdir, "origin.git")
+            work_dir = os.path.join(tmpdir, "work")
+            stage_dir = os.path.join(tmpdir, "stage")
+            os.makedirs(stage_dir, exist_ok=True)
+            subprocess.run(["git", "init", "--bare", bare_dir], check=True, capture_output=True)
+            subprocess.run(["git", "clone", bare_dir, work_dir], check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test User"], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "checkout", "-b", "main"], cwd=work_dir, check=True, capture_output=True)
+
+            for fn in (
+                "bot_state_short.json",
+                "bot_state_long.json",
+                "postmortem_db.json",
+                "top5_dna_profile.json",
+                "analyzer_history.json",
+                "market_cap_cache.json",
+            ):
+                src_p = REPO_ROOT / fn
+                if src_p.exists():
+                    shutil.copy2(src_p, os.path.join(work_dir, fn))
+
+            subprocess.run(["git", "add", "."], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "push", "-u", "origin", "main"], cwd=work_dir, check=True, capture_output=True)
+
+            orig_short = json.loads((REPO_ROOT / "bot_state_short.json").read_text(encoding="utf-8"))
+            tracked_syms = [
+                s for s, v in (orig_short.get("tracked") or {}).items()
+                if isinstance(v, dict) and not (v.get("sl_alerted") or v.get("closed_alerted") or v.get("tp3_completed") or v.get("expired_closed"))
+            ]
+            self.assertTrue(len(tracked_syms) >= 1)
+            prev_ts = int(orig_short["tracked"][tracked_syms[0]].get("last_checked_ts", 0))
+
+            now_fake_ms = int(time.time() * 1000)
+
+            def _fake_kline(symbol, interval="15", limit=150, **kw):
+                base_p = 1.0
+                for st_fn in ("bot_state_short.json", "bot_state_long.json"):
+                    st_d = json.loads((REPO_ROOT / st_fn).read_text(encoding="utf-8"))
+                    if symbol in (st_d.get("tracked") or {}):
+                        base_p = float(st_d["tracked"][symbol].get("entry_price") or 1.0)
+                        break
+                step_ms = 60000 if str(interval) == "1" else (3600000 if str(interval) == "60" else 900000)
+                n_b = min(int(limit or 60), 40)
+                ts_list = [now_fake_ms - (n_b - idx) * step_ms for idx in range(n_b)]
+                return pd.DataFrame({
+                    "timestamp": ts_list,
+                    "open": [base_p] * n_b,
+                    "high": [base_p * 1.002] * n_b,
+                    "low": [base_p * 0.998] * n_b,
+                    "close": [base_p * 1.001] * n_b,
+                    "volume": [1000.0] * n_b,
+                })
+
+            all_syms = set((json.loads((REPO_ROOT / "bot_state_short.json").read_text(encoding="utf-8")).get("tracked") or {}).keys()) | set(
+                (json.loads((REPO_ROOT / "bot_state_long.json").read_text(encoding="utf-8")).get("tracked") or {}).keys()
+            )
+            fake_cands = [
+                {
+                    "symbol": s, "base_coin": s.replace("USDT", ""), "price": 1.0,
+                    "turnover_m": 10.0, "oi_m": 2.0, "change_24h": 1.0, "funding_pct": 0.005,
+                    "index_price": 1.0, "basis_pct": 0.0, "spread_pct": 0.02,
+                    "next_funding_ts_ms": 0, "funding_interval_h": 8,
+                }
+                for s in sorted(all_syms)
+            ]
+            btc_df = pd.DataFrame({
+                "timestamp": [now_fake_ms - (40 - idx) * 900000 for idx in range(40)],
+                "open": [90000.0] * 40, "high": [90500.0] * 40, "low": [89500.0] * 40, "close": [90100.0] * 40, "volume": [1000.0] * 40,
+            })
+
+            old_cwd = os.getcwd()
+            os.chdir(work_dir)
+            postmortem.invalidate_cache()
+            try:
+                with (
+                    mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}),
+                    mock.patch.object(state_manager, "LOCAL_RUNTIME_CACHE", os.path.join(stage_dir, "runtime.json")),
+                    mock.patch.object(state_manager, "GIT_STATE_STAGE_TMP", os.path.join(stage_dir, "git_clean.json")),
+                    mock.patch.object(state_manager, "GIT_SHORT_STAGE_TMP", os.path.join(stage_dir, "short.json")),
+                    mock.patch.object(state_manager, "GIT_LONG_STAGE_TMP", os.path.join(stage_dir, "long.json")),
+                    mock.patch.object(state_manager, "GIT_PM_STAGE_TMP", os.path.join(stage_dir, "pm.json")),
+                    mock.patch.object(state_manager, "READ_STATE_FILES", ["bot_state_short.json", "bot_state_long.json", os.path.join(stage_dir, "runtime.json")]),
+                    mock.patch.object(scanner, "get_valid_bybit_linear_symbols", return_value=(all_syms, {s.replace("USDT", "") for s in all_syms})),
+                    mock.patch.object(scanner, "get_scanner_candidates", return_value=(fake_cands, set(), set())),
+                    mock.patch.object(scanner, "fetch_btc_reference_klines", return_value={"15m": btc_df, "1h": btc_df, "4h": btc_df, "1d": btc_df}),
+                    mock.patch.object(scanner, "fetch_klines", return_value=btc_df),
+                    mock.patch.object(scanner, "analyze_symbol", return_value=None),
+                    mock.patch.object(scanner, "send_telegram_reliable", return_value=True),
+                    mock.patch.object(position_tracker, "fetch_klines", side_effect=_fake_kline),
+                    mock.patch.object(position_tracker, "fetch_klines_window", side_effect=_fake_kline),
+                    mock.patch.object(position_tracker, "fetch_verified_1m_klines", side_effect=lambda s, **kw: _fake_kline(s, interval="1", limit=30)),
+                ):
+                    scanner.main(scan_long_term=True)
+                    synced = state_manager._git_sync_state()
+                    self.assertTrue(synced)
+
+                    after_short = json.loads(Path(work_dir, "bot_state_short.json").read_text(encoding="utf-8"))
+                    new_ts = int(after_short["tracked"][tracked_syms[0]].get("last_checked_ts", 0))
+                    self.assertGreater(new_ts, prev_ts)
+
+                    log_out = subprocess.run(["git", "log", "-n", "2", "--oneline"], cwd=bare_dir, capture_output=True, text=True, check=True).stdout
+                    self.assertIn("chore: update scanner state [skip ci]", log_out)
+            finally:
+                os.chdir(old_cwd)
+                postmortem.invalidate_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ import time
 import copy
 import tempfile
 import subprocess
+import traceback
 
 from config import (
     SHORT_STATE_FILE,
@@ -704,8 +705,9 @@ def _git_sync_state(state_ref=None):
         subprocess.run(["git", "config", "--local", "user.email", "actions@github.com"], check=False, timeout=15)
         subprocess.run(["git", "config", "--local", "user.name", "GitHub Actions"], check=False, timeout=15)
         for attempt in range(4):
-            fetch_r = subprocess.run(["git", "fetch", "origin", "main"], check=False, timeout=45)
+            fetch_r = subprocess.run(["git", "fetch", "origin", "main"], capture_output=True, text=True, check=False, timeout=45)
             if fetch_r.returncode != 0:
+                print(f"[Git 동기화 경고 attempt={attempt + 1}] git fetch 실패 (rc={fetch_r.returncode}): {(fetch_r.stderr or fetch_r.stdout or '').strip()[:240]}")
                 time.sleep(2.0)
                 continue
 
@@ -758,8 +760,9 @@ def _git_sync_state(state_ref=None):
                     pm_merged = local_pm or remote_pm
                 _write_json_atomic(GIT_PM_STAGE_TMP, pm_merged)
 
-            reset_r = subprocess.run(["git", "reset", "--hard", "origin/main"], check=False, timeout=30)
+            reset_r = subprocess.run(["git", "reset", "--hard", "origin/main"], capture_output=True, text=True, check=False, timeout=30)
             if reset_r.returncode != 0:
+                print(f"[Git 동기화 경고 attempt={attempt + 1}] git reset 실패 (rc={reset_r.returncode}): {(reset_r.stderr or reset_r.stdout or '').strip()[:240]}")
                 time.sleep(2.0)
                 continue
 
@@ -795,16 +798,26 @@ def _git_sync_state(state_ref=None):
                     postmortem.invalidate_cache()
 
             if subprocess.run(["git", "diff", "--staged", "--quiet"], check=False, timeout=20).returncode != 0:
-                subprocess.run(["git", "commit", "-m", "chore: update scanner state [skip ci]"], check=False, timeout=30)
-                if subprocess.run(["git", "push", "origin", "HEAD:main"], check=False, timeout=45).returncode == 0:
+                commit_r = subprocess.run(
+                    ["git", "commit", "-m", "chore: update scanner state [skip ci]"],
+                    capture_output=True, text=True, check=False, timeout=30,
+                )
+                if commit_r.returncode != 0:
+                    print(f"[Git 동기화 경고 attempt={attempt + 1}] git commit 실패 (rc={commit_r.returncode}): {(commit_r.stderr or commit_r.stdout or '').strip()[:240]}")
+                    time.sleep(2.0 + attempt)
+                    continue
+                push_r = subprocess.run(["git", "push", "origin", "HEAD:main"], capture_output=True, text=True, check=False, timeout=45)
+                if push_r.returncode == 0:
                     _sync_memory_state_in_place(state_ref, loc_dict)
                     return True
+                print(f"[Git 동기화 경고 attempt={attempt + 1}] git push 실패 (rc={push_r.returncode}): {(push_r.stderr or push_r.stdout or '').strip()[:240]}")
             else:
                 _sync_memory_state_in_place(state_ref, loc_dict)
                 return True
             time.sleep(2.0 + attempt)
     except Exception as e:
         print(f"[Git 동기화 예외] {e}")
+        traceback.print_exc()
     return False
 
 

@@ -1,4 +1,4 @@
-import os, sys, re, time, copy, requests
+import os, sys, re, time, copy, traceback, requests
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -1281,10 +1281,13 @@ def main(scan_long_term=True):
     )
 
 
-def run_loop_mode(max_iterations=70, sleep_sec=285, max_budget_sec=16200):
-    """4시간 30분(270분) 무공백 릴레이 루프"""
+def run_loop_mode(max_iterations=45, sleep_sec=285, max_budget_sec=10200):
+    """2시간 50분(170분) 무겹침 릴레이 루프 (3시간 cron과 비중첩)"""
     loop_start = time.time()
     budget_min = max_budget_sec / 60.0
+    consec_main_err = 0
+    consec_sync_err = 0
+    diag_alert_sent = False
 
     for i in range(1, max_iterations + 1):
         elapsed = time.time() - loop_start
@@ -1297,12 +1300,35 @@ def run_loop_mode(max_iterations=70, sleep_sec=285, max_budget_sec=16200):
             f"=== [회차 {i}/{max_iterations} | 경과 {elapsed / 60.0:.1f}분 / {budget_min:.0f}분] "
             f"5분 주기 스캔 시작 ({'단기+장기' if scan_lt else '단기전용'}) ==="
         )
-        _git_sync_state()
+        if not _git_sync_state():
+            print(f"[상태 Git 동기화 경고] 회차 {i} 스캔 전 동기화 실패")
+
+        last_err_str = ""
         try:
             main(scan_long_term=scan_lt)
+            consec_main_err = 0
         except Exception as e:
-            print(f"[스캔 루프 예외] {e}")
-        _git_sync_state()
+            consec_main_err += 1
+            last_err_str = str(e)
+            print(f"[스캔 루프 예외 #{consec_main_err}] {e}")
+            traceback.print_exc()
+
+        if _git_sync_state():
+            consec_sync_err = 0
+        else:
+            consec_sync_err += 1
+            print(f"[상태 Git 동기화 경고] 회차 {i} 스캔 후 상태 커밋/푸시 실패 (연속 {consec_sync_err}회)")
+
+        if (consec_main_err >= 3 or consec_sync_err >= 3) and not diag_alert_sent:
+            diag_alert_sent = True
+            try:
+                send_telegram_reliable(
+                    f"⚠️ [스캐너 루프 연속 오류 경보]\n"
+                    f"• 회차 {i}: 스캔 예외 연속 {consec_main_err}회 / Git 상태 푸시 실패 연속 {consec_sync_err}회\n"
+                    f"• 마지막 예외: {last_err_str[:200] if last_err_str else 'Git sync failed'}"
+                )
+            except Exception:
+                pass
 
         if i < max_iterations:
             rem_budget = max_budget_sec - (time.time() - loop_start)
