@@ -216,7 +216,7 @@ FORBIDDEN_TIP_PATTERNS = (
     r"تبرع",
     r"بقشيش",
     r"pourboire",
-    r"\bdon\b",
+    r"\bfaire\s+un\s+don\b",
     r"донат",
     r"чаевые",
     r"gorjeta",
@@ -584,7 +584,7 @@ def build_v2_rumble_signal_post_message(res):
     tp3 = to_float(raw_tps[2], price * 1.22) if len(raw_tps) >= 3 else price * 1.22
 
     title_prefix = "[Long-Term] " if is_long else ""
-    long_prefix = "【Long-Term Strategy Detected】\n" if is_long else ""
+    long_prefix = "[Long-Term Strategy Detected]\n" if is_long else ""
     rumble_title = f"{title_prefix}${base} ({symbol}) {BRAND_FULL} Live Detection | TP1-TP5 Resistance Map"
     hashtags_en = f"#{base} #Crypto #Altcoin #Bybit #CryptoScanner #ChartAnalysis #BCS"
     rumble_desc = (
@@ -632,7 +632,7 @@ def build_v2_telegram_signal_bundle(res, duration_sec=102.0, snapshot_path="", r
     lang_summary = ", ".join(LOCALE_SPEC_BY_KEY[k]["yt_code"] for k in SIGNAL_YOUTUBE_ACTIVE_LANGS)
 
     video_caption_ko = (
-        f"🎬 [포착영상 V2 영문 마스터] ${base} ({symbol})\n"
+        f"🎬 [포착영상 V2 · 공용 영문차트 마스터] ${base} ({symbol})\n"
         f"• 공용 용도: X / Rumble / YouTube 원본 (1920x1080 · {dur_s:.1f}s · 영어 음성 en-US)\n"
         f"• 유튜브 확장 준비 로케일(9종): {lang_summary}"
     )
