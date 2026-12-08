@@ -2650,11 +2650,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertGreaterEqual(len(tg_photos), 1)
             self.assertIn("공용 영문 썸네일", str(tg_photos[0].get("caption_text")))
             self.assertEqual(len(tg_texts), 2)
-            self.assertIn("Rumble 영문 업로드 1탭 복사", tg_texts[0])
-            self.assertIn("YouTube 영문 업로드 1탭 복사", tg_texts[1])
-            self.assertIn("<code>", tg_texts[1])
-            self.assertIn("<pre>", tg_texts[1])
-            self.assertFalse(any("=== X (" in t for t in tg_texts))
+            self.assertIn("Rumble 영문 업로드 1탭 복사", tg_texts[0][0])
+            self.assertIn("YouTube 영문 업로드 1탭 복사", tg_texts[1][0])
+            self.assertIn("<code>", tg_texts[1][0])
+            self.assertIn("<pre>", tg_texts[1][0])
+            self.assertFalse(any("=== X (" in t[0] for t in tg_texts))
 
             # 3) 워크플로우 YAML 존재 및 핵심 지시어 확인
             repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
