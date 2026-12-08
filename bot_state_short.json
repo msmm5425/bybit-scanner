@@ -8,7 +8,6 @@
     "XLMUSDT": {"created_at":1796730915,"last_checked_ts":1796744501,"track_type":"TRACK_G","macro_regime":"BTC_BEAR_MACRO","x_hook_ko":"깊은 음수 펀딩비와 OI 집중 속 숏스퀴즈 강제청산 초입 포착","x_hook_jp":"深いマイナス金利と建玉集中によるショートスクイーズ初動シグナル","x_hook_en":"deep negative funding and high OI triggering a short squeeze","score":94,"entry_price":0.12441,"swing_high_line":0.12466,"entry_low":0.124037,"entry_high":0.124597,"initial_stop_price":0.116945,"stop_price":0.116945,"sl_pct":6,"tps":[0.133368,0.141081,0.150163],"tp_pcts":[7.2,13.4,20.7],"vol_mult":1.89,"rsi6_15m":75.0,"oi_m":10.4,"oi_ratio":43.8,"turnover_m":23.6,"change_24h":0.65,"funding_pct":-0.0219,"btc_1h_pct":0.5,"reasons":["깊은 음수 펀딩(-0.0219%) + 고OI(OI/거래 44% · OI/시총 0.2%) 숏 쏠림","6H 저항 실제 돌파 건전 양봉 1.9배 + PPO(+0.23%)·CVD 폭발","OI 집중도 최상(44%)","음수 펀딩 숏스퀴즈(-0.0219%)"],"max_high_price":0.12573,"peak_ts_ms":1796732280000,"max_favorable_pct":1.06,"hold_minutes":226}
   },
   "alert_history": {
-    "ATOMUSDT": 1796571771,
     "ETCUSDT": 1796576385,
     "GRASSUSDT": 1796729118,
     "XLMUSDT": 1796730915
