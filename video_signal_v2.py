@@ -296,6 +296,278 @@ def _contains_non_english_cjk(text):
     return bool(re.search(r"[\u3040-\u30ff\u3130-\u318f\u4e00-\u9fff\uac00-\ud7af]", str(text or "")))
 
 
+def build_vertical_rocket_arrow_svg_html(view_w, view_h):
+    """포착 · TOP3 · Monday 3종 공용 차트 우측 세로형 고품질 녹색 로켓-불꽃 SVG 어셈블리."""
+    return (
+        f'<svg id="arrow-svg" viewBox="0 0 {int(view_w)} {int(view_h)}">'
+        '<defs>'
+        '<linearGradient id="v-shaft-grad" x1="0" y1="1" x2="0" y2="0">'
+        '<stop offset="0%" stop-color="#047857" stop-opacity="0.94"/>'
+        '<stop offset="32%" stop-color="#10b981" stop-opacity="0.98"/>'
+        '<stop offset="72%" stop-color="#34d399" stop-opacity="1"/>'
+        '<stop offset="100%" stop-color="#a7f3d0" stop-opacity="1"/>'
+        '</linearGradient>'
+        '<linearGradient id="v-head-l" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0%" stop-color="#ecfdf5"/>'
+        '<stop offset="55%" stop-color="#34d399"/>'
+        '<stop offset="100%" stop-color="#059669"/>'
+        '</linearGradient>'
+        '<linearGradient id="v-head-r" x1="1" y1="0" x2="0" y2="1">'
+        '<stop offset="0%" stop-color="#6ee7b7"/>'
+        '<stop offset="55%" stop-color="#059669"/>'
+        '<stop offset="100%" stop-color="#064e3b"/>'
+        '</linearGradient>'
+        '<linearGradient id="flame-outer-g" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0%" stop-color="#ff6b00" stop-opacity="0.96"/>'
+        '<stop offset="48%" stop-color="#ff3d00" stop-opacity="0.78"/>'
+        '<stop offset="100%" stop-color="#dc2626" stop-opacity="0"/>'
+        '</linearGradient>'
+        '<linearGradient id="flame-mid-g" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0%" stop-color="#fde047" stop-opacity="1"/>'
+        '<stop offset="52%" stop-color="#fb923c" stop-opacity="0.92"/>'
+        '<stop offset="100%" stop-color="#ea580c" stop-opacity="0"/>'
+        '</linearGradient>'
+        '<linearGradient id="flame-core-g" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>'
+        '<stop offset="65%" stop-color="#fef08a" stop-opacity="0.92"/>'
+        '<stop offset="100%" stop-color="#facc15" stop-opacity="0"/>'
+        '</linearGradient>'
+        '<filter id="emerald-bloom" x="-80%" y="-20%" width="260%" height="140%">'
+        '<feGaussianBlur stdDeviation="4.5" result="blur"/>'
+        '<feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        '</filter>'
+        '<filter id="flame-bloom" x="-120%" y="-30%" width="340%" height="220%">'
+        '<feGaussianBlur stdDeviation="4.2" result="fblur"/>'
+        '<feMerge><feMergeNode in="fblur"/><feMergeNode in="SourceGraphic"/></feMerge>'
+        '</filter>'
+        '</defs>'
+        '<g id="tp-links"></g>'
+        '<g id="rocket-arrow-grp">'
+        '<g id="rocket-flame" opacity="0" filter="url(#flame-bloom)">'
+        '<path id="flame-outer" fill="url(#flame-outer-g)"/>'
+        '<path id="flame-mid" fill="url(#flame-mid-g)"/>'
+        '<path id="flame-core" fill="url(#flame-core-g)"/>'
+        '<g id="flame-sparks"></g>'
+        '</g>'
+        '<line id="v-shaft-aura" stroke="rgba(16,185,129,0.22)" stroke-width="26" stroke-linecap="round"/>'
+        '<rect id="v-shaft-body" rx="4" fill="url(#v-shaft-grad)" stroke="#6ee7b7" stroke-width="1.2" filter="url(#emerald-bloom)"/>'
+        '<rect id="v-shaft-core" rx="1.6" fill="rgba(236,253,245,0.82)"/>'
+        '<path id="v-nozzle-wings" fill="#064e3b" stroke="#34d399" stroke-width="1.5" stroke-linejoin="round"/>'
+        '<path id="v-nozzle" fill="#065f46" stroke="#6ee7b7" stroke-width="1.6" stroke-linejoin="round"/>'
+        '<rect id="v-nozzle-glow" rx="1.5" fill="#10b981"/>'
+        '<g id="v-milestones"></g>'
+        '<ellipse id="v-tip-halo" fill="none" stroke="#a7f3d0" stroke-width="2.2" opacity="0"/>'
+        '<polygon id="v-head-left" fill="url(#v-head-l)"/>'
+        '<polygon id="v-head-right" fill="url(#v-head-r)"/>'
+        '<polyline id="v-head-rim" fill="none" stroke="#d1fae5" stroke-width="1.8" stroke-linejoin="round"/>'
+        '</g>'
+        '</svg>'
+    )
+
+
+def build_vertical_rocket_arrow_update_js():
+    """포착 · TOP3 · Monday 3종 공용 우측 세로형 녹색 로켓 화살표 + 로켓 불꽃 모션 + 비겹침 태그 JS."""
+    return r"""
+function renderVerticalRocketVisual(opts){
+  const t = opts.t || 0;
+  const svg = document.getElementById('arrow-svg');
+  const grp = document.getElementById('rocket-arrow-grp');
+  const linksG = document.getElementById('tp-links');
+  const msG = document.getElementById('v-milestones');
+  const flameG = document.getElementById('rocket-flame');
+  const sparksG = document.getElementById('flame-sparks');
+  const stageH = opts.stageH || 898;
+  const plotRight = opts.plotRight || 1320;
+  const yBase = opts.yBase || 640;
+  const xAxis = opts.xAxis || (plotRight - 300);
+  const yTip = opts.yTip || yBase;
+  const isExtending = !!opts.isExtending;
+  const segProg = opts.segProg || 0;
+
+  svg.style.opacity = '1';
+  grp.setAttribute('opacity', '1');
+  const totalLen = Math.max(12, yBase - yTip);
+  const headH = Math.min(36, Math.max(18, totalLen * 0.70));
+  const headW = Math.min(22, Math.max(12, totalLen * 0.44));
+  const notchY = yTip + headH * 0.72;
+  const shaftTop = Math.min(yBase - 2, notchY + 2);
+  const shaftBot = Math.max(shaftTop, yBase - 5);
+  const shaftW = 14;
+
+  const auraEl = document.getElementById('v-shaft-aura');
+  auraEl.setAttribute('x1', xAxis.toFixed(1)); auraEl.setAttribute('x2', xAxis.toFixed(1));
+  auraEl.setAttribute('y1', shaftBot.toFixed(1)); auraEl.setAttribute('y2', (yTip + 6).toFixed(1));
+
+  const bodyEl = document.getElementById('v-shaft-body');
+  bodyEl.setAttribute('x', (xAxis - shaftW * 0.5).toFixed(1));
+  bodyEl.setAttribute('y', shaftTop.toFixed(1));
+  bodyEl.setAttribute('width', shaftW.toFixed(1));
+  bodyEl.setAttribute('height', Math.max(2, shaftBot - shaftTop).toFixed(1));
+
+  const coreEl = document.getElementById('v-shaft-core');
+  coreEl.setAttribute('x', (xAxis - 1.8).toFixed(1));
+  coreEl.setAttribute('y', (shaftTop + 2).toFixed(1));
+  coreEl.setAttribute('width', '3.6');
+  coreEl.setAttribute('height', Math.max(1, shaftBot - shaftTop - 2).toFixed(1));
+
+  const wingsD = 'M '+(xAxis-9)+' '+(yBase-12)+' L '+(xAxis-19)+' '+(yBase+2)+' L '+(xAxis-9)+' '+(yBase+2)+' Z '
+               + 'M '+(xAxis+9)+' '+(yBase-12)+' L '+(xAxis+19)+' '+(yBase+2)+' L '+(xAxis+9)+' '+(yBase+2)+' Z';
+  document.getElementById('v-nozzle-wings').setAttribute('d', wingsD);
+  const nozD = 'M '+(xAxis-9)+' '+(yBase-9)+' L '+(xAxis+9)+' '+(yBase-9)+' L '+(xAxis+13)+' '+(yBase+3)+' L '+(xAxis-13)+' '+(yBase+3)+' Z';
+  document.getElementById('v-nozzle').setAttribute('d', nozD);
+  const nozGlow = document.getElementById('v-nozzle-glow');
+  nozGlow.setAttribute('x', (xAxis - 10).toFixed(1));
+  nozGlow.setAttribute('y', (yBase + 1).toFixed(1));
+  nozGlow.setAttribute('width', '20');
+  nozGlow.setAttribute('height', '3');
+  nozGlow.setAttribute('fill', isExtending ? '#fde047' : '#34d399');
+
+  const hLeft = xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+(xAxis-headW).toFixed(1)+','+(yTip+headH).toFixed(1)+' '+xAxis.toFixed(1)+','+notchY.toFixed(1);
+  const hRight = xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+xAxis.toFixed(1)+','+notchY.toFixed(1)+' '+(xAxis+headW).toFixed(1)+','+(yTip+headH).toFixed(1);
+  const hRim = (xAxis-headW).toFixed(1)+','+(yTip+headH).toFixed(1)+' '+xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+(xAxis+headW).toFixed(1)+','+(yTip+headH).toFixed(1);
+  document.getElementById('v-head-left').setAttribute('points', hLeft);
+  document.getElementById('v-head-right').setAttribute('points', hRight);
+  document.getElementById('v-head-rim').setAttribute('points', hRim);
+
+  const haloEl = document.getElementById('v-tip-halo');
+  if(isExtending){
+    const pulse = 0.5 + 0.5 * Math.sin(t * 22.0);
+    haloEl.setAttribute('cx', xAxis.toFixed(1));
+    haloEl.setAttribute('cy', (yTip + 6).toFixed(1));
+    haloEl.setAttribute('rx', (headW * (0.75 + 0.25 * pulse)).toFixed(1));
+    haloEl.setAttribute('ry', (5 + 3 * pulse).toFixed(1));
+    haloEl.setAttribute('opacity', (0.35 + 0.45 * pulse).toFixed(2));
+  } else {
+    haloEl.setAttribute('opacity', '0');
+  }
+
+  if(isExtending){
+    const throttle = (segProg < 0.12) ? (segProg / 0.12) : ((segProg > 0.88) ? Math.max(0.0, (1.0 - segProg) / 0.12) : 1.0);
+    const ny = yBase + 3.5;
+    const maxRoom = Math.max(24, (stageH - 12) - ny);
+    const fLen = Math.min(maxRoom, (46 + 17 * Math.sin(t * 29.0) + 9 * Math.cos(t * 47.0)) * (0.45 + 0.55 * throttle));
+    const fW = (13.5 + 3.2 * Math.sin(t * 37.0)) * (0.65 + 0.35 * throttle);
+    const sw = 4.2 * Math.sin(t * 23.0);
+
+    const fOutD = 'M '+(xAxis-fW).toFixed(1)+' '+ny.toFixed(1)
+      +' C '+(xAxis-fW*1.12).toFixed(1)+' '+(ny+fLen*0.34).toFixed(1)+', '+(xAxis-fW*0.38+sw).toFixed(1)+' '+(ny+fLen*0.76).toFixed(1)+', '+(xAxis+sw).toFixed(1)+' '+(ny+fLen).toFixed(1)
+      +' C '+(xAxis+fW*0.38+sw).toFixed(1)+' '+(ny+fLen*0.76).toFixed(1)+', '+(xAxis+fW*1.12).toFixed(1)+' '+(ny+fLen*0.34).toFixed(1)+', '+(xAxis+fW).toFixed(1)+' '+ny.toFixed(1)+' Z';
+    document.getElementById('flame-outer').setAttribute('d', fOutD);
+
+    const mLen = fLen * 0.72, mW = fW * 0.66, swM = 2.8 * Math.cos(t * 34.0);
+    const fMidD = 'M '+(xAxis-mW).toFixed(1)+' '+ny.toFixed(1)
+      +' C '+(xAxis-mW*1.05).toFixed(1)+' '+(ny+mLen*0.35).toFixed(1)+', '+(xAxis-mW*0.34+swM).toFixed(1)+' '+(ny+mLen*0.78).toFixed(1)+', '+(xAxis+swM).toFixed(1)+' '+(ny+mLen).toFixed(1)
+      +' C '+(xAxis+mW*0.34+swM).toFixed(1)+' '+(ny+mLen*0.78).toFixed(1)+', '+(xAxis+mW*1.05).toFixed(1)+' '+(ny+mLen*0.35).toFixed(1)+', '+(xAxis+mW).toFixed(1)+' '+ny.toFixed(1)+' Z';
+    document.getElementById('flame-mid').setAttribute('d', fMidD);
+
+    const cLen = fLen * 0.42, cW = fW * 0.36;
+    const fCoreD = 'M '+(xAxis-cW).toFixed(1)+' '+ny.toFixed(1)
+      +' Q '+(xAxis-cW*0.5).toFixed(1)+' '+(ny+cLen*0.65).toFixed(1)+' '+xAxis.toFixed(1)+' '+(ny+cLen).toFixed(1)
+      +' Q '+(xAxis+cW*0.5).toFixed(1)+' '+(ny+cLen*0.65).toFixed(1)+' '+(xAxis+cW).toFixed(1)+' '+ny.toFixed(1)+' Z';
+    document.getElementById('flame-core').setAttribute('d', fCoreD);
+
+    let spHtml = '';
+    for(let s=0; s<6; s++){
+      const ph = ((t * 2.5 + s * 0.17) % 1.0);
+      const sy = ny + 12 + ph * Math.min(maxRoom - 8, fLen + 22);
+      const sx = xAxis + Math.sin(t * 17.0 + s * 2.1) * (5 + ph * 11);
+      const sr = Math.max(0.8, 2.7 * (1.0 - ph * 0.65));
+      const sop = Math.max(0.0, (1.0 - ph) * 0.92 * throttle);
+      spHtml += '<circle cx="'+sx.toFixed(1)+'" cy="'+sy.toFixed(1)+'" r="'+sr.toFixed(1)+'" fill="#fef08a" opacity="'+sop.toFixed(2)+'"/>';
+    }
+    sparksG.innerHTML = spHtml;
+    flameG.setAttribute('opacity', Math.min(1.0, 0.30 + 0.70 * throttle).toFixed(2));
+  } else {
+    flameG.setAttribute('opacity', '0');
+    sparksG.innerHTML = '';
+  }
+
+  const maxTagLeft = plotRight - 142;
+  const minTagLeft = Math.min(maxTagLeft - 110, xAxis + 34);
+  const laneSpan = Math.max(70, maxTagLeft - minTagLeft);
+  const laneFracs = [0.02, 0.96, 0.06, 0.96, 0.14];
+  const placedBoxes = [];
+  let linksHtml = '';
+  let msHtml = '';
+  const tags = opts.tags || [];
+  for(let i=0; i<tags.length; i++){
+    const item = tags[i];
+    const tEl = item.el;
+    if(!item.arrived || !tEl){
+      if(tEl) tEl.style.opacity = '0';
+      continue;
+    }
+    const tagW = Math.max(114, tEl.offsetWidth || 124);
+    const tagH = Math.max(30, tEl.offsetHeight || 32);
+    let boxLeft = Math.min(plotRight - tagW - 8, minTagLeft + laneSpan * laneFracs[i % laneFracs.length]);
+    if(boxLeft < xAxis + 28) boxLeft = Math.min(plotRight - tagW - 8, xAxis + 28);
+    let boxTop = Math.max(46, Math.min(stageH - 54, item.yt - tagH * 0.5));
+
+    for(let pass=0; pass<45; pass++){
+      const hit = placedBoxes.find(b =>
+        boxLeft < (b.right + 10) && (boxLeft + tagW + 10) > b.left &&
+        boxTop < (b.bottom + 8) && (boxTop + tagH + 8) > b.top
+      );
+      if(!hit) break;
+      const nextTop = hit.top - tagH - 10;
+      if(nextTop >= 46){
+        boxTop = nextTop;
+      } else {
+        boxLeft = Math.max(xAxis + 26, Math.min(plotRight - tagW - 8, (boxLeft + 136 <= plotRight - tagW - 8) ? (boxLeft + 136) : (hit.left - tagW - 14)));
+        boxTop = Math.max(46, boxTop - 8);
+      }
+    }
+
+    tEl.style.left = boxLeft.toFixed(1) + 'px';
+    tEl.style.top = boxTop.toFixed(1) + 'px';
+    tEl.style.opacity = '1';
+    placedBoxes.push({ left: boxLeft, right: boxLeft + tagW, top: boxTop, bottom: boxTop + tagH });
+
+    const yTagMid = boxTop + tagH * 0.5;
+    const xStartL = xAxis + 10;
+    const xEndL = Math.max(xStartL + 6, boxLeft - 4);
+    const xMidL = xStartL + Math.min(18, (xEndL - xStartL) * 0.35);
+    linksHtml += '<path d="M '+xStartL.toFixed(1)+' '+item.yt.toFixed(1)+' L '+xMidL.toFixed(1)+' '+yTagMid.toFixed(1)+' L '+xEndL.toFixed(1)+' '+yTagMid.toFixed(1)+'" fill="none" stroke="'+item.col+'" stroke-width="2" stroke-dasharray="4 3" opacity="0.88"/>';
+    msHtml += '<polygon points="'+xAxis.toFixed(1)+','+(item.yt-6).toFixed(1)+' '+(xAxis+6).toFixed(1)+','+item.yt.toFixed(1)+' '+xAxis.toFixed(1)+','+(item.yt+6).toFixed(1)+' '+(xAxis-6).toFixed(1)+','+item.yt.toFixed(1)+'" fill="'+item.col+'" stroke="#04101f" stroke-width="1.4"/>';
+  }
+  linksG.innerHTML = linksHtml;
+  msG.innerHTML = msHtml;
+
+  const mb = opts.mbEl || document.getElementById('measure-box');
+  if(mb){
+    if(opts.mbShow){
+      if(opts.mbText) mb.textContent = opts.mbText;
+      const mbW = Math.max(220, mb.offsetWidth || 260);
+      const mbH = Math.max(36, mb.offsetHeight || 38);
+      const safeMinL = opts.mbMinLeft || 180;
+      let mbLeft = Math.max(safeMinL, Math.min(plotRight - mbW - 14, xAxis - mbW - 24));
+      let mbTop = Math.max(18, (opts.mbTargetY || 90) - mbH * 0.5);
+      for(let pass=0; pass<30; pass++){
+        const hit = placedBoxes.find(b =>
+          mbLeft < (b.right + 14) && (mbLeft + mbW + 14) > b.left &&
+          mbTop < (b.bottom + 10) && (mbTop + mbH + 10) > b.top
+        );
+        if(!hit) break;
+        if(hit.left - mbW - 16 >= safeMinL){
+          mbLeft = hit.left - mbW - 16;
+        } else if(hit.top - mbH - 12 >= 18){
+          mbTop = hit.top - mbH - 12;
+        } else {
+          mbLeft = Math.max(180, mbLeft - 48);
+          mbTop = Math.max(18, mbTop - 12);
+        }
+      }
+      mb.style.left = mbLeft.toFixed(1) + 'px';
+      mb.style.top = mbTop.toFixed(1) + 'px';
+      mb.style.opacity = '1';
+    } else {
+      mb.style.opacity = '0';
+    }
+  }
+}
+"""
+
+
 def _render_v2_html(cfg_obj, display_tps, coin_meta, icon_b64, lang="en"):
     canon = canonical_lang(lang)
     is_en = (canon == "en")
@@ -448,69 +720,7 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
     <div class="ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span></div>
     <div class="macro-frame-pill" id="macro-pill">🔭 MACRO FRAME · 4H</div>
     <div id="zone-overlay"></div>
-    <svg id="arrow-svg" viewBox="0 0 {V2_LEFT_W - 8} {V2_STAGE_H - 8}">
-      <defs>
-        <linearGradient id="v-shaft-grad" x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0%" stop-color="#047857" stop-opacity="0.94"/>
-          <stop offset="32%" stop-color="#10b981" stop-opacity="0.98"/>
-          <stop offset="72%" stop-color="#34d399" stop-opacity="1"/>
-          <stop offset="100%" stop-color="#a7f3d0" stop-opacity="1"/>
-        </linearGradient>
-        <linearGradient id="v-head-l" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#ecfdf5"/>
-          <stop offset="55%" stop-color="#34d399"/>
-          <stop offset="100%" stop-color="#059669"/>
-        </linearGradient>
-        <linearGradient id="v-head-r" x1="1" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#6ee7b7"/>
-          <stop offset="55%" stop-color="#059669"/>
-          <stop offset="100%" stop-color="#064e3b"/>
-        </linearGradient>
-        <linearGradient id="flame-outer-g" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#ff6b00" stop-opacity="0.96"/>
-          <stop offset="48%" stop-color="#ff3d00" stop-opacity="0.78"/>
-          <stop offset="100%" stop-color="#dc2626" stop-opacity="0"/>
-        </linearGradient>
-        <linearGradient id="flame-mid-g" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#fde047" stop-opacity="1"/>
-          <stop offset="52%" stop-color="#fb923c" stop-opacity="0.92"/>
-          <stop offset="100%" stop-color="#ea580c" stop-opacity="0"/>
-        </linearGradient>
-        <linearGradient id="flame-core-g" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
-          <stop offset="65%" stop-color="#fef08a" stop-opacity="0.92"/>
-          <stop offset="100%" stop-color="#facc15" stop-opacity="0"/>
-        </linearGradient>
-        <filter id="emerald-bloom" x="-80%" y="-20%" width="260%" height="140%">
-          <feGaussianBlur stdDeviation="4.5" result="blur"/>
-          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-        </filter>
-        <filter id="flame-bloom" x="-120%" y="-30%" width="340%" height="220%">
-          <feGaussianBlur stdDeviation="4.2" result="fblur"/>
-          <feMerge><feMergeNode in="fblur"/><feMergeNode in="SourceGraphic"/></feMerge>
-        </filter>
-      </defs>
-      <g id="tp-links"></g>
-      <g id="rocket-arrow-grp">
-        <g id="rocket-flame" opacity="0" filter="url(#flame-bloom)">
-          <path id="flame-outer" fill="url(#flame-outer-g)"/>
-          <path id="flame-mid" fill="url(#flame-mid-g)"/>
-          <path id="flame-core" fill="url(#flame-core-g)"/>
-          <g id="flame-sparks"></g>
-        </g>
-        <line id="v-shaft-aura" stroke="rgba(16,185,129,0.22)" stroke-width="26" stroke-linecap="round"/>
-        <rect id="v-shaft-body" rx="4" fill="url(#v-shaft-grad)" stroke="#6ee7b7" stroke-width="1.2" filter="url(#emerald-bloom)"/>
-        <rect id="v-shaft-core" rx="1.6" fill="rgba(236,253,245,0.82)"/>
-        <path id="v-nozzle-wings" fill="#064e3b" stroke="#34d399" stroke-width="1.5" stroke-linejoin="round"/>
-        <path id="v-nozzle" fill="#065f46" stroke="#6ee7b7" stroke-width="1.6" stroke-linejoin="round"/>
-        <rect id="v-nozzle-glow" rx="1.5" fill="#10b981"/>
-        <g id="v-milestones"></g>
-        <ellipse id="v-tip-halo" fill="none" stroke="#a7f3d0" stroke-width="2.2" opacity="0"/>
-        <polygon id="v-head-left" fill="url(#v-head-l)"/>
-        <polygon id="v-head-right" fill="url(#v-head-r)"/>
-        <polyline id="v-head-rim" fill="none" stroke="#d1fae5" stroke-width="1.8" stroke-linejoin="round"/>
-      </g>
-    </svg>
+    {build_vertical_rocket_arrow_svg_html(V2_LEFT_W - 8, V2_STAGE_H - 8)}
     <div class="tv-tag" id="tag1" style="background:#4cc9f0">TP1 +{display_tps[0]['pct']:.1f}%</div>
     <div class="tv-tag" id="tag2" style="background:#38bdf8">TP2 +{display_tps[1]['pct']:.1f}%</div>
     <div class="tv-tag" id="tag3" style="background:#00e5ff">TP3 +{display_tps[2]['pct']:.1f}%</div>
@@ -699,13 +909,12 @@ function updateZones(showDetect, topTpIdx){{
   }}
 }}
 
+{build_vertical_rocket_arrow_update_js()}
 function drawArrows(t){{
   const svg = document.getElementById('arrow-svg');
-  const grp = document.getElementById('rocket-arrow-grp');
+  const flameG = document.getElementById('rocket-flame');
   const linksG = document.getElementById('tp-links');
   const msG = document.getElementById('v-milestones');
-  const flameG = document.getElementById('rocket-flame');
-  const sparksG = document.getElementById('flame-sparks');
   const timings = C.tpTimings;
   const firstStart = timings['1'] ? timings['1'].drawStart : 36.0;
   if(t < firstStart){{
@@ -717,7 +926,6 @@ function drawArrows(t){{
     document.getElementById('measure-box').style.opacity = '0';
     return {{ drawingOrArrivedMax: 0, arrivedMax: 0 }};
   }}
-  svg.style.opacity = '1';
 
   const y0Raw = cSeries.priceToCoordinate(F.entryY);
   const yBase = Math.max(140, Math.min({V2_STAGE_H - 86}, (y0Raw !== null && isFinite(y0Raw)) ? y0Raw : 640));
@@ -725,12 +933,7 @@ function drawArrows(t){{
   const plotRight = Math.max(760, {V2_LEFT_W - 8} - (psW || 96) - 10);
   let x0 = (F.candles.length > 0) ? chart.timeScale().timeToCoordinate(F.candles[F.candles.length-1].time) : null;
   if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.56;
-
-  // 차트 우측 세로형 로켓 화살표 기준축 & 우측 TP1~TP5 비겹침 지그재그 태그 레이아웃
   const xAxis = Math.min(plotRight - 275, Math.max(x0 + 58, plotRight * 0.72));
-  const maxTagLeft = plotRight - 142;
-  const minTagLeft = Math.min(maxTagLeft - 110, xAxis + 34);
-  const laneSpan = Math.max(70, maxTagLeft - minTagLeft);
 
   const ytArr = [];
   for(let i=1; i<=5; i++){{
@@ -741,7 +944,6 @@ function drawArrows(t){{
     ytArr.push(ytVal);
   }}
 
-  // 감지선(yBase) -> TP1(멈춤/불꽃OFF) -> TP2 -> ... -> TP5 순차 연속 연장 & 확장 중에만 불꽃 점화
   let drawingOrArrivedMax = 0;
   let arrivedMax = 0;
   let yTip = yBase;
@@ -770,183 +972,32 @@ function drawArrows(t){{
     }}
   }}
 
-  const totalLen = Math.max(12, yBase - yTip);
-  const headH = Math.min(36, Math.max(18, totalLen * 0.70));
-  const headW = Math.min(22, Math.max(12, totalLen * 0.44));
-  const notchY = yTip + headH * 0.72;
-  const shaftTop = Math.min(yBase - 2, notchY + 2);
-  const shaftBot = Math.max(shaftTop, yBase - 5);
-  const shaftW = 14;
-
-  grp.setAttribute('opacity', '1');
-  const auraEl = document.getElementById('v-shaft-aura');
-  auraEl.setAttribute('x1', xAxis.toFixed(1)); auraEl.setAttribute('x2', xAxis.toFixed(1));
-  auraEl.setAttribute('y1', shaftBot.toFixed(1)); auraEl.setAttribute('y2', (yTip + 6).toFixed(1));
-
-  const bodyEl = document.getElementById('v-shaft-body');
-  bodyEl.setAttribute('x', (xAxis - shaftW * 0.5).toFixed(1));
-  bodyEl.setAttribute('y', shaftTop.toFixed(1));
-  bodyEl.setAttribute('width', shaftW.toFixed(1));
-  bodyEl.setAttribute('height', Math.max(2, shaftBot - shaftTop).toFixed(1));
-
-  const coreEl = document.getElementById('v-shaft-core');
-  coreEl.setAttribute('x', (xAxis - 1.8).toFixed(1));
-  coreEl.setAttribute('y', (shaftTop + 2).toFixed(1));
-  coreEl.setAttribute('width', '3.6');
-  coreEl.setAttribute('height', Math.max(1, shaftBot - shaftTop - 2).toFixed(1));
-
-  // 바닥 로켓 엔진 노즐 칼라 + 측면 스태빌라이저 날개
-  const wingsD = 'M '+(xAxis-9)+' '+(yBase-12)+' L '+(xAxis-19)+' '+(yBase+2)+' L '+(xAxis-9)+' '+(yBase+2)+' Z '
-               + 'M '+(xAxis+9)+' '+(yBase-12)+' L '+(xAxis+19)+' '+(yBase+2)+' L '+(xAxis+9)+' '+(yBase+2)+' Z';
-  document.getElementById('v-nozzle-wings').setAttribute('d', wingsD);
-  const nozD = 'M '+(xAxis-9)+' '+(yBase-9)+' L '+(xAxis+9)+' '+(yBase-9)+' L '+(xAxis+13)+' '+(yBase+3)+' L '+(xAxis-13)+' '+(yBase+3)+' Z';
-  document.getElementById('v-nozzle').setAttribute('d', nozD);
-  const nozGlow = document.getElementById('v-nozzle-glow');
-  nozGlow.setAttribute('x', (xAxis - 10).toFixed(1));
-  nozGlow.setAttribute('y', (yBase + 1).toFixed(1));
-  nozGlow.setAttribute('width', '20');
-  nozGlow.setAttribute('height', '3');
-  nozGlow.setAttribute('fill', isExtending ? '#fde047' : '#34d399');
-
-  // 3D 베벨 녹색 화살표 촉 + Rim Highlight + 추진 쇼크 링
-  const hLeft = xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+(xAxis-headW).toFixed(1)+','+(yTip+headH).toFixed(1)+' '+xAxis.toFixed(1)+','+notchY.toFixed(1);
-  const hRight = xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+xAxis.toFixed(1)+','+notchY.toFixed(1)+' '+(xAxis+headW).toFixed(1)+','+(yTip+headH).toFixed(1);
-  const hRim = (xAxis-headW).toFixed(1)+','+(yTip+headH).toFixed(1)+' '+xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+(xAxis+headW).toFixed(1)+','+(yTip+headH).toFixed(1);
-  document.getElementById('v-head-left').setAttribute('points', hLeft);
-  document.getElementById('v-head-right').setAttribute('points', hRight);
-  document.getElementById('v-head-rim').setAttribute('points', hRim);
-
-  const haloEl = document.getElementById('v-tip-halo');
-  if(isExtending){{
-    const pulse = 0.5 + 0.5 * Math.sin(t * 22.0);
-    haloEl.setAttribute('cx', xAxis.toFixed(1));
-    haloEl.setAttribute('cy', (yTip + 6).toFixed(1));
-    haloEl.setAttribute('rx', (headW * (0.75 + 0.25 * pulse)).toFixed(1));
-    haloEl.setAttribute('ry', (5 + 3 * pulse).toFixed(1));
-    haloEl.setAttribute('opacity', (0.35 + 0.45 * pulse).toFixed(2));
-  }} else {{
-    haloEl.setAttribute('opacity', '0');
-  }}
-
-  // 확장 중일 때만 로켓 추진 불꽃 & 스파크 모션, 정지/설명 구간에서는 불꽃 OFF
-  if(isExtending){{
-    const throttle = (segProg < 0.12) ? (segProg / 0.12) : ((segProg > 0.88) ? Math.max(0.0, (1.0 - segProg) / 0.12) : 1.0);
-    const ny = yBase + 3.5;
-    const maxRoom = Math.max(24, ({V2_STAGE_H - 12}) - ny);
-    const fLen = Math.min(maxRoom, (46 + 17 * Math.sin(t * 29.0) + 9 * Math.cos(t * 47.0)) * (0.45 + 0.55 * throttle));
-    const fW = (13.5 + 3.2 * Math.sin(t * 37.0)) * (0.65 + 0.35 * throttle);
-    const sw = 4.2 * Math.sin(t * 23.0);
-
-    const fOutD = 'M '+(xAxis-fW).toFixed(1)+' '+ny.toFixed(1)
-      +' C '+(xAxis-fW*1.12).toFixed(1)+' '+(ny+fLen*0.34).toFixed(1)+', '+(xAxis-fW*0.38+sw).toFixed(1)+' '+(ny+fLen*0.76).toFixed(1)+', '+(xAxis+sw).toFixed(1)+' '+(ny+fLen).toFixed(1)
-      +' C '+(xAxis+fW*0.38+sw).toFixed(1)+' '+(ny+fLen*0.76).toFixed(1)+', '+(xAxis+fW*1.12).toFixed(1)+' '+(ny+fLen*0.34).toFixed(1)+', '+(xAxis+fW).toFixed(1)+' '+ny.toFixed(1)+' Z';
-    document.getElementById('flame-outer').setAttribute('d', fOutD);
-
-    const mLen = fLen * 0.72, mW = fW * 0.66, swM = 2.8 * Math.cos(t * 34.0);
-    const fMidD = 'M '+(xAxis-mW).toFixed(1)+' '+ny.toFixed(1)
-      +' C '+(xAxis-mW*1.05).toFixed(1)+' '+(ny+mLen*0.35).toFixed(1)+', '+(xAxis-mW*0.34+swM).toFixed(1)+' '+(ny+mLen*0.78).toFixed(1)+', '+(xAxis+swM).toFixed(1)+' '+(ny+mLen).toFixed(1)
-      +' C '+(xAxis+mW*0.34+swM).toFixed(1)+' '+(ny+mLen*0.78).toFixed(1)+', '+(xAxis+mW*1.05).toFixed(1)+' '+(ny+mLen*0.35).toFixed(1)+', '+(xAxis+mW).toFixed(1)+' '+ny.toFixed(1)+' Z';
-    document.getElementById('flame-mid').setAttribute('d', fMidD);
-
-    const cLen = fLen * 0.42, cW = fW * 0.36;
-    const fCoreD = 'M '+(xAxis-cW).toFixed(1)+' '+ny.toFixed(1)
-      +' Q '+(xAxis-cW*0.5).toFixed(1)+' '+(ny+cLen*0.65).toFixed(1)+' '+xAxis.toFixed(1)+' '+(ny+cLen).toFixed(1)
-      +' Q '+(xAxis+cW*0.5).toFixed(1)+' '+(ny+cLen*0.65).toFixed(1)+' '+(xAxis+cW).toFixed(1)+' '+ny.toFixed(1)+' Z';
-    document.getElementById('flame-core').setAttribute('d', fCoreD);
-
-    let spHtml = '';
-    for(let s=0; s<6; s++){{
-      const ph = ((t * 2.5 + s * 0.17) % 1.0);
-      const sy = ny + 12 + ph * Math.min(maxRoom - 8, fLen + 22);
-      const sx = xAxis + Math.sin(t * 17.0 + s * 2.1) * (5 + ph * 11);
-      const sr = Math.max(0.8, 2.7 * (1.0 - ph * 0.65));
-      const sop = Math.max(0.0, (1.0 - ph) * 0.92 * throttle);
-      spHtml += '<circle cx="'+sx.toFixed(1)+'" cy="'+sy.toFixed(1)+'" r="'+sr.toFixed(1)+'" fill="#fef08a" opacity="'+sop.toFixed(2)+'"/>';
-    }}
-    sparksG.innerHTML = spHtml;
-    flameG.setAttribute('opacity', Math.min(1.0, 0.30 + 0.70 * throttle).toFixed(2));
-  }} else {{
-    flameG.setAttribute('opacity', '0');
-    sparksG.innerHTML = '';
-  }}
-
-  // 도달 완료된 TP1~TP5 태그를 세로 화살표 우측에 비겹침 지그재그 배치 + 수평 지시선 & 마디 노드 연결
-  const placedBoxes = [];
-  const laneFracs = [0.02, 0.96, 0.06, 0.96, 0.14];
   const tpCols = ['#4cc9f0', '#38bdf8', '#00e5ff', '#ffd166', '#00ff9d'];
-  let linksHtml = '';
-  let msHtml = '';
-  for(let i=1; i<=5; i++){{
-    const tm = timings[String(i)];
-    const tEl = document.getElementById('tag'+i);
-    if(!tm || t < tm.arrivedAt){{
-      tEl.style.opacity = '0';
-      continue;
-    }}
-    const yt = ytArr[i-1];
-    const tagW = Math.max(114, tEl.offsetWidth || 124);
-    const tagH = Math.max(30, tEl.offsetHeight || 32);
-    let boxLeft = Math.min(plotRight - tagW - 8, minTagLeft + laneSpan * laneFracs[i-1]);
-    if(boxLeft < xAxis + 28) boxLeft = Math.min(plotRight - tagW - 8, xAxis + 28);
-    let boxTop = Math.max(46, Math.min({V2_STAGE_H - 54}, yt - tagH * 0.5));
+  const tags = [1, 2, 3, 4, 5].map(k => {{
+    const tm = timings[String(k)];
+    return {{
+      el: document.getElementById('tag' + k),
+      yt: ytArr[k - 1],
+      col: tpCols[k - 1],
+      arrived: !!(tm && t >= tm.arrivedAt),
+    }};
+  }});
 
-    for(let pass=0; pass<45; pass++){{
-      const hit = placedBoxes.find(b =>
-        boxLeft < (b.right + 10) && (boxLeft + tagW + 10) > b.left &&
-        boxTop < (b.bottom + 8) && (boxTop + tagH + 8) > b.top
-      );
-      if(!hit) break;
-      const nextTop = hit.top - tagH - 10;
-      if(nextTop >= 46){{
-        boxTop = nextTop;
-      }} else {{
-        boxLeft = Math.max(xAxis + 26, Math.min(plotRight - tagW - 8, (boxLeft + 136 <= plotRight - tagW - 8) ? (boxLeft + 136) : (hit.left - tagW - 14)));
-        boxTop = Math.max(46, boxTop - 8);
-      }}
-    }}
-
-    tEl.style.left = boxLeft.toFixed(1) + 'px';
-    tEl.style.top = boxTop.toFixed(1) + 'px';
-    tEl.style.opacity = '1';
-    placedBoxes.push({{ left: boxLeft, right: boxLeft + tagW, top: boxTop, bottom: boxTop + tagH }});
-
-    const col = tpCols[i-1];
-    const yTagMid = boxTop + tagH * 0.5;
-    const xStartL = xAxis + 10;
-    const xEndL = Math.max(xStartL + 6, boxLeft - 4);
-    const xMidL = xStartL + Math.min(18, (xEndL - xStartL) * 0.35);
-    linksHtml += '<path d="M '+xStartL.toFixed(1)+' '+yt.toFixed(1)+' L '+xMidL.toFixed(1)+' '+yTagMid.toFixed(1)+' L '+xEndL.toFixed(1)+' '+yTagMid.toFixed(1)+'" fill="none" stroke="'+col+'" stroke-width="2" stroke-dasharray="4 3" opacity="0.88"/>';
-    msHtml += '<polygon points="'+xAxis.toFixed(1)+','+(yt-6).toFixed(1)+' '+(xAxis+6).toFixed(1)+','+yt.toFixed(1)+' '+xAxis.toFixed(1)+','+(yt+6).toFixed(1)+' '+(xAxis-6).toFixed(1)+','+yt.toFixed(1)+'" fill="'+col+'" stroke="#04101f" stroke-width="1.4"/>';
-  }}
-  linksG.innerHTML = linksHtml;
-  msG.innerHTML = msHtml;
-
-  const mb = document.getElementById('measure-box');
-  if(timings['5'] && t >= timings['5'].arrivedAt){{
-    const y5 = ytArr[4];
-    const mbW = Math.max(220, mb.offsetWidth || 260);
-    const mbH = Math.max(36, mb.offsetHeight || 38);
-    let mbLeft = Math.max(180, Math.min(plotRight - mbW - 14, xAxis - mbW - 24));
-    let mbTop = Math.max(18, y5 - mbH * 0.5);
-    for(let pass=0; pass<30; pass++){{
-      const hit = placedBoxes.find(b =>
-        mbLeft < (b.right + 14) && (mbLeft + mbW + 14) > b.left &&
-        mbTop < (b.bottom + 10) && (mbTop + mbH + 10) > b.top
-      );
-      if(!hit) break;
-      if(hit.left - mbW - 16 >= 180){{
-        mbLeft = hit.left - mbW - 16;
-      }} else if(hit.top - mbH - 12 >= 18){{
-        mbTop = hit.top - mbH - 12;
-      }} else {{
-        mbLeft = Math.max(180, mbLeft - 48);
-        mbTop = Math.max(18, mbTop - 12);
-      }}
-    }}
-    mb.style.left = mbLeft.toFixed(1) + 'px';
-    mb.style.top = mbTop.toFixed(1) + 'px';
-    mb.style.opacity = '1';
-  }} else {{ mb.style.opacity = '0'; }}
+  renderVerticalRocketVisual({{
+    t: t,
+    yBase: yBase,
+    xAxis: xAxis,
+    plotRight: plotRight,
+    stageH: {V2_STAGE_H},
+    yTip: yTip,
+    isExtending: isExtending,
+    segProg: segProg,
+    tags: tags,
+    mbEl: document.getElementById('measure-box'),
+    mbShow: !!(timings['5'] && t >= timings['5'].arrivedAt),
+    mbTargetY: ytArr[4],
+    mbMinLeft: 180,
+  }});
   return {{ drawingOrArrivedMax, arrivedMax }};
 }}
 

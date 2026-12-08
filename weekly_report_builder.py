@@ -61,6 +61,8 @@ from video_signal_v2 import (
     V2_FOOT_H,
     V2_VOICE_TEMPO,
     _contains_non_english_cjk,
+    build_vertical_rocket_arrow_svg_html,
+    build_vertical_rocket_arrow_update_js,
 )
 from copy_master import (
     ALL_KNOWN_LOCALE_KEYS,
@@ -1437,13 +1439,7 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
       <div id="chart-el"></div>
       <div class="ma-legend"><span style="color:#00e5ff">● MA(5) <span id="lg-m5">-</span></span><span style="color:#ffd166">● MA(9) <span id="lg-m9">-</span></span><span style="color:#2962ff">● MA(20) <span id="lg-m20">-</span></span></div>
       <div id="zone-overlay"></div>
-      <svg id="arrow-svg" viewBox="0 0 {V2_LEFT_W - 8} {V2_STAGE_H - 8}">
-        <defs><marker id="arr-hd" markerWidth="10" markerHeight="10" refX="7" refY="5" orient="auto"><path d="M0,1 L9,5 L0,9 Z" fill="#00ff9d"/></marker></defs>
-        <path id="p1" fill="none" stroke="#4cc9f0" stroke-width="3.8" marker-end="url(#arr-hd)"/>
-        <path id="p2" fill="none" stroke="#38bdf8" stroke-width="3.8" marker-end="url(#arr-hd)"/>
-        <path id="p3" fill="none" stroke="#00e5ff" stroke-width="4.2" marker-end="url(#arr-hd)"/>
-        <path id="p4" fill="none" stroke="#00ff9d" stroke-width="4.6" marker-end="url(#arr-hd)"/>
-      </svg>
+      {build_vertical_rocket_arrow_svg_html(V2_LEFT_W - 8, V2_STAGE_H - 8)}
       <div class="tv-tag" id="tag1" style="background:#4cc9f0">TP1</div>
       <div class="tv-tag" id="tag2" style="background:#38bdf8">TP2</div>
       <div class="tv-tag" id="tag3" style="background:#00e5ff">TP3</div>
@@ -1640,118 +1636,107 @@ function updateZones(it, topPrice){{
   }}
 }}
 
-function drawWinnerArrows(it, prog, showArrows){{
+{build_vertical_rocket_arrow_update_js()}
+function drawWinnerArrows(it, prog, showArrows, tSec){{
   const svg = document.getElementById('arrow-svg');
   const mb = document.getElementById('measure-box');
+  const flameG = document.getElementById('rocket-flame');
+  const linksG = document.getElementById('tp-links');
+  const msG = document.getElementById('v-milestones');
   if(!cSeries || !showArrows || it.candles.length === 0){{
-    svg.style.opacity = '0'; mb.style.opacity = '0';
+    svg.style.opacity = '0';
+    flameG.setAttribute('opacity', '0');
+    linksG.innerHTML = '';
+    msG.innerHTML = '';
+    mb.style.opacity = '0';
     for(let i=1;i<=4;i++) document.getElementById('tag'+i).style.opacity='0';
     return;
   }}
-  svg.style.opacity = '1';
+
   const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 96;
-  const plotRight = Math.max(660, {V2_LEFT_W - 8} - (psW || 96) - 10);
+  const plotRight = Math.max(740, {V2_LEFT_W - 8} - (psW || 96) - 10);
   const entBar = it.candles[Math.min(it.candles.length-1, Math.max(0, it.entryBarIdx))];
   let x0 = chart.timeScale().timeToCoordinate(entBar.time);
   if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.56;
-  const y0 = cSeries.priceToCoordinate(it.price) || 640;
+  const y0Raw = cSeries.priceToCoordinate(it.price);
+  const yBase = Math.max(140, Math.min({V2_STAGE_H - 86}, (y0Raw !== null && isFinite(y0Raw)) ? y0Raw : 640));
   const lastCandleX = chart.timeScale().timeToCoordinate(it.candles[it.candles.length-1].time);
   const arrowStartX = Math.max(x0, isFinite(lastCandleX) ? lastCandleX : x0);
-  const maxTagLeft = plotRight - 142;
-  const minTagLeft = Math.min(maxTagLeft - 140, Math.max(plotRight * 0.48, arrowStartX + 20));
-  const laneSpan = Math.max(80, maxTagLeft - minTagLeft);
+  const xAxis = Math.min(plotRight - 275, Math.max(arrowStartX + 58, plotRight * 0.72));
 
   const lvls = [
-    {{ price: it.tp1, th: 0.22, reached: (it.tp1Reached !== false), label: 'TP1 +' + it.tp1Pct.toFixed(1) + '%' }},
-    {{ price: it.tp2, th: 0.48, reached: (it.tp2Reached !== false), label: 'TP2 +' + it.tp2Pct.toFixed(1) + '%' }},
-    {{ price: it.tp3, th: 0.74, reached: (it.tp3Reached !== false), label: 'TP3 +' + it.tp3Pct.toFixed(1) + '%' }},
-    {{ price: it.peakPrice, th: 0.88, reached: true, label: 'PEAK +' + it.peakPct.toFixed(1) + '%' }},
+    {{ id: 'tag1', col: '#4cc9f0', price: it.tp1, th: 0.22, span: 0.14, reached: (it.tp1Reached !== false), label: 'TP1 +' + it.tp1Pct.toFixed(1) + '%' }},
+    {{ id: 'tag2', col: '#38bdf8', price: it.tp2, th: 0.48, span: 0.14, reached: (it.tp2Reached !== false), label: 'TP2 +' + it.tp2Pct.toFixed(1) + '%' }},
+    {{ id: 'tag3', col: '#00e5ff', price: it.tp3, th: 0.74, span: 0.14, reached: (it.tp3Reached !== false), label: 'TP3 +' + it.tp3Pct.toFixed(1) + '%' }},
+    {{ id: 'tag4', col: '#00ff9d', price: it.peakPrice, th: 0.88, span: 0.11, reached: true, label: 'PEAK +' + it.peakPct.toFixed(1) + '%' }},
   ];
-  const placedBoxes = [];
-  const laneFracs = [0.06, 0.96, 0.24, 0.96];
-  for(let i=1; i<=4; i++){{
-    const lv = lvls[i-1];
-    const pEl = document.getElementById('p'+i);
-    const tEl = document.getElementById('tag'+i);
+
+  const activeStops = [];
+  for(let i=0; i<lvls.length; i++){{
+    const lv = lvls[i];
+    const tEl = document.getElementById(lv.id);
     if(!lv.reached){{
-      pEl.style.opacity = '0'; pEl.setAttribute('marker-end', 'none'); tEl.style.opacity = '0';
+      if(tEl) tEl.style.opacity = '0';
       continue;
     }}
-    tEl.textContent = lv.label;
+    if(tEl) tEl.textContent = lv.label;
     const ytRaw = cSeries.priceToCoordinate(lv.price);
-    const yt = (ytRaw !== null && isFinite(ytRaw)) ? ytRaw : (y0 - i * 88);
-    const tagW = Math.max(114, tEl.offsetWidth || 124);
-    const tagH = Math.max(30, tEl.offsetHeight || 32);
-    let boxLeft = Math.min(plotRight - tagW - 8, minTagLeft + laneSpan * laneFracs[i-1]);
-    if(boxLeft < arrowStartX + 18) boxLeft = Math.min(plotRight - tagW - 8, arrowStartX + 18);
-    let boxTop = Math.max(52, Math.min({V2_STAGE_H - 54}, yt - tagH * 0.5));
-
-    for(let pass=0; pass<45; pass++){{
-      const hit = placedBoxes.find(b =>
-        boxLeft < (b.right + 10) && (boxLeft + tagW + 10) > b.left &&
-        boxTop < (b.bottom + 8) && (boxTop + tagH + 8) > b.top
-      );
-      if(!hit) break;
-      const nextTop = hit.top - tagH - 10;
-      if(nextTop >= 52){{
-        boxTop = nextTop;
-      }} else {{
-        boxLeft = Math.max(arrowStartX + 16, Math.min(plotRight - tagW - 8, (boxLeft + 136 <= plotRight - tagW - 8) ? (boxLeft + 136) : (hit.left - tagW - 14)));
-        boxTop = Math.max(52, boxTop - 8);
-      }}
-    }}
-
-    const xt = Math.max(arrowStartX + 18, boxLeft - 5);
-    const yEnd = boxTop + tagH * 0.5;
-    const d = 'M '+x0.toFixed(1)+' '+y0.toFixed(1)+' Q '+(x0+(xt-x0)*0.52).toFixed(1)+' '+(y0-(y0-yEnd)*0.24).toFixed(1)+' '+xt.toFixed(1)+' '+yEnd.toFixed(1);
-    pEl.setAttribute('d', d);
-    const len = Math.max(1, pEl.getTotalLength());
-    pEl.style.strokeDasharray = len.toFixed(1);
-    if(prog < lv.th - 0.14){{
-      pEl.style.opacity = '0'; pEl.setAttribute('marker-end', 'none'); tEl.style.opacity = '0';
-    }} else {{
-      const frac = Math.min(1.0, (prog - (lv.th - 0.14)) / 0.14);
-      const ease = 1 - Math.pow(1 - Math.max(0, frac), 2.1);
-      pEl.style.opacity = (prog >= lv.th && i < 4 && prog >= lvls[i].th && lvls[i].reached) ? '0.45' : '1';
-      pEl.style.strokeDashoffset = (len * (1.0 - ease)).toFixed(1);
-      pEl.setAttribute('marker-end', frac >= 0.88 ? 'url(#arr-hd)' : 'none');
-      tEl.style.left = boxLeft.toFixed(1) + 'px';
-      tEl.style.top = boxTop.toFixed(1) + 'px';
-      tEl.style.opacity = (prog >= lv.th) ? '1' : '0';
-      if(prog >= lv.th){{
-        placedBoxes.push({{ left: boxLeft, right: boxLeft + tagW, top: boxTop, bottom: boxTop + tagH }});
-      }}
-    }}
+    const prevLim = (activeStops.length === 0) ? (yBase - 14) : (activeStops[activeStops.length - 1].yt - 14);
+    let ytVal = (ytRaw !== null && isFinite(ytRaw)) ? ytRaw : (yBase - (i + 1) * 88);
+    ytVal = Math.max(42, Math.min(prevLim, ytVal));
+    activeStops.push({{ el: tEl, yt: ytVal, col: lv.col, th: lv.th, span: lv.span, drawStart: lv.th - lv.span }});
   }}
-  if(prog >= 0.88){{
-    const yPeak = cSeries.priceToCoordinate(it.peakPrice) || 90;
-    mb.textContent = 'PEAK +' + it.peakPct.toFixed(1) + '% (' + (it.peakStr || fmtRealRep(it.peakPrice)) + ')';
-    const mbW = Math.max(220, mb.offsetWidth || 265);
-    const mbH = Math.max(36, mb.offsetHeight || 38);
-    const safeMinLeft = (prog >= 0.74) ? 592 : 180;
-    let mbLeft = Math.max(safeMinLeft, Math.min(plotRight - mbW - 14, arrowStartX - mbW * 0.50));
-    let mbTop = Math.max(18, yPeak - mbH - 12);
-    for(let pass=0; pass<30; pass++){{
-      const hit = placedBoxes.find(b =>
-        mbLeft < (b.right + 14) && (mbLeft + mbW + 14) > b.left &&
-        mbTop < (b.bottom + 10) && (mbTop + mbH + 10) > b.top
-      );
-      if(!hit) break;
-      if(hit.left - mbW - 16 >= safeMinLeft){{
-        mbLeft = hit.left - mbW - 16;
-      }} else if(hit.top - mbH - 12 >= 18){{
-        mbTop = hit.top - mbH - 12;
-      }} else {{
-        mbLeft = Math.max(180, hit.left - mbW - 16);
-        mbTop = Math.max(18, mbTop - 12);
-      }}
-    }}
-    mb.style.left = mbLeft.toFixed(1) + 'px';
-    mb.style.top = mbTop.toFixed(1) + 'px';
-    mb.style.opacity = '1';
-  }} else {{
+
+  if(activeStops.length === 0 || prog < activeStops[0].drawStart){{
+    svg.style.opacity = '0';
+    flameG.setAttribute('opacity', '0');
+    linksG.innerHTML = '';
+    msG.innerHTML = '';
     mb.style.opacity = '0';
+    for(let i=1;i<=4;i++) document.getElementById('tag'+i).style.opacity='0';
+    return;
   }}
+
+  let yTip = yBase;
+  let isExtending = false;
+  let segProg = 0.0;
+  for(let i=0; i<activeStops.length; i++){{
+    const st = activeStops[i];
+    const yStart = (i === 0) ? yBase : activeStops[i - 1].yt;
+    const yEnd = st.yt;
+    st.arrived = (prog >= st.th);
+    if(prog >= st.th){{
+      yTip = yEnd;
+    }} else if(prog >= st.drawStart){{
+      const raw = Math.max(0.0, Math.min(1.0, (prog - st.drawStart) / Math.max(0.04, st.span)));
+      const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+      yTip = yStart + (yEnd - yStart) * ease;
+      isExtending = true;
+      segProg = raw;
+      for(let j=i+1; j<activeStops.length; j++) activeStops[j].arrived = false;
+      break;
+    }} else {{
+      for(let j=i; j<activeStops.length; j++) activeStops[j].arrived = false;
+      break;
+    }}
+  }}
+
+  renderVerticalRocketVisual({{
+    t: (tSec !== undefined && isFinite(tSec)) ? tSec : (prog * 30.0),
+    yBase: yBase,
+    xAxis: xAxis,
+    plotRight: plotRight,
+    stageH: {V2_STAGE_H},
+    yTip: yTip,
+    isExtending: isExtending,
+    segProg: segProg,
+    tags: activeStops,
+    mbEl: mb,
+    mbShow: (prog >= 0.88),
+    mbText: 'PEAK +' + it.peakPct.toFixed(1) + '% (' + (it.peakStr || fmtRealRep(it.peakPrice)) + ')',
+    mbTargetY: activeStops[activeStops.length - 1].yt,
+    mbMinLeft: (prog >= 0.74) ? 592 : 180,
+  }});
 }}
 
 function setRow(idx, bg, bgCol, pxTxt, pctTxt, pctCol, expTxt, clsState){{
@@ -1862,7 +1847,7 @@ function renderMissedRightAndOverlay(it, prog, isLesson){{
   return hitSl ? 'shock' : 'bullish';
 }}
 
-function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinnerArrows){{
+function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinnerArrows, tSec){{
   const nCand = it.candles.length;
   if(cSeries && nCand > 0){{
     const safeCnt = Math.max(1, Math.min(nCand, showBarCount));
@@ -1915,7 +1900,7 @@ function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinn
       syncPriceLine('mfe', (safeCnt >= it.mfeBarIdx && it.maxFavorablePct > 0), {{ price: it.mfePrice, color:'#ffd166', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'MFE +' + it.maxFavorablePct.toFixed(1) + '%' }});
       syncPriceLine('post', (safeCnt > it.slBarIdx + 3 && it.postHighPct > 0), {{ price: it.postHighPrice, color:'#00ff9d', lineWidth:2, lineStyle:2, axisLabelVisible:true, title:'POST +' + it.postHighPct.toFixed(1) + '%' }});
       updateZones(it, it.mfePrice);
-      drawWinnerArrows(it, 0, false);
+      drawWinnerArrows(it, 0, false, tSec);
     }} else {{
       syncPriceLine('mfe', false, {{}}); syncPriceLine('post', false, {{}});
       const s1 = showWinnerArrows && winnerProg >= 0.22 && (it.tp1Reached !== false);
@@ -1928,10 +1913,10 @@ function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinn
       syncPriceLine('peak', sp, {{ price: it.peakPrice, color:'#00ff9d', lineWidth:2.2, lineStyle:0, axisLabelVisible:true, title:'PEAK' }});
       const zTop = sp ? it.peakPrice : (s3 ? it.tp3 : (s2 ? it.tp2 : (s1 ? it.tp1 : 0)));
       updateZones(it, zTop);
-      drawWinnerArrows(it, winnerProg, showWinnerArrows);
+      drawWinnerArrows(it, winnerProg, showWinnerArrows, tSec);
     }}
   }} else {{
-    drawWinnerArrows(it, 0, false);
+    drawWinnerArrows(it, 0, false, tSec);
   }}
 }}
 
@@ -2062,7 +2047,7 @@ window.__renderFrame = function(frameIdx){{
     else showBarCount = nCand;
   }}
 
-  renderChartReplayFrame(it, showBarCount, isMissed, prog, (phase === 'replay' || phase === 'reveal'));
+  renderChartReplayFrame(it, showBarCount, isMissed, prog, (phase === 'replay' || phase === 'reveal'), t);
   const bullMode = isMissed
     ? renderMissedRightAndOverlay(it, prog, phase === 'lesson')
     : renderWinnerRightAndOverlay(it, prog, phase);
