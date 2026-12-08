@@ -27,10 +27,11 @@ VIDEO_W_16X9 = 1920
 VIDEO_H_16X9 = 1080
 DEFAULT_OUT_FPS = 30
 
-# 확정 5개국 황소봇 보이스 프로필 (EN-2 / JP-3 오디션 확정 + zh-TW 번체 전용)
+# 확정 10개 로케일 황소봇 보이스 프로필 (Tier 0~3 표준 로케일 + zh-TW 번체 전용 · es-MX / ar-SA 고정)
 MLA_VOICE_PROFILES = {
     "en": {
         "lang": "en",
+        "locale": "en-US",
         "voice": "en-US-AnaNeural",
         "rate": "+6%",
         "pitch": "-4Hz",
@@ -40,6 +41,7 @@ MLA_VOICE_PROFILES = {
     },
     "ko": {
         "lang": "ko",
+        "locale": "ko-KR",
         "voice": "ko-KR-SunHiNeural",
         "rate": "+8%",
         "pitch": "+10Hz",
@@ -49,6 +51,7 @@ MLA_VOICE_PROFILES = {
     },
     "ja": {
         "lang": "ja",
+        "locale": "ja-JP",
         "voice": "ja-JP-NanamiNeural",
         "rate": "+8%",
         "pitch": "+16Hz",
@@ -58,6 +61,7 @@ MLA_VOICE_PROFILES = {
     },
     "de": {
         "lang": "de",
+        "locale": "de-DE",
         "voice": "de-DE-GiselaNeural",
         "rate": "+6%",
         "pitch": "+0Hz",
@@ -67,12 +71,63 @@ MLA_VOICE_PROFILES = {
     },
     "zh_tw": {
         "lang": "zh_tw",
+        "locale": "zh-TW",
         "voice": "zh-TW-HsiaoChenNeural",
         "rate": "+8%",
         "pitch": "+10Hz",
         "dub_eq": EQ_BULL_CUTE,
         "fallback": ["zh-TW-HsiaoYuNeural"],
         "gtts_lang": "zh-TW",
+    },
+    "es": {
+        "lang": "es",
+        "locale": "es-MX",
+        "voice": "es-MX-DaliaNeural",
+        "rate": "+6%",
+        "pitch": "+4Hz",
+        "dub_eq": EQ_BULL_CUTE,
+        "fallback": ["es-MX-JorgeNeural", "es-US-PalomaNeural"],
+        "gtts_lang": "es",
+    },
+    "ar": {
+        "lang": "ar",
+        "locale": "ar-SA",
+        "voice": "ar-SA-ZariyahNeural",
+        "rate": "+4%",
+        "pitch": "+2Hz",
+        "dub_eq": EQ_BULL_CUTE,
+        "fallback": ["ar-SA-HamedNeural", "ar-AE-FatimaNeural"],
+        "gtts_lang": "ar",
+    },
+    "fr": {
+        "lang": "fr",
+        "locale": "fr-FR",
+        "voice": "fr-FR-DeniseNeural",
+        "rate": "+6%",
+        "pitch": "+4Hz",
+        "dub_eq": EQ_BULL_CUTE,
+        "fallback": ["fr-FR-HenriNeural", "fr-FR-EloiseNeural"],
+        "gtts_lang": "fr",
+    },
+    "ru": {
+        "lang": "ru",
+        "locale": "ru-RU",
+        "voice": "ru-RU-SvetlanaNeural",
+        "rate": "+6%",
+        "pitch": "+4Hz",
+        "dub_eq": EQ_BULL_CUTE,
+        "fallback": ["ru-RU-DmitryNeural", "ru-RU-DariyaNeural"],
+        "gtts_lang": "ru",
+    },
+    "pt_br": {
+        "lang": "pt_br",
+        "locale": "pt-BR",
+        "voice": "pt-BR-FranciscaNeural",
+        "rate": "+6%",
+        "pitch": "+4Hz",
+        "dub_eq": EQ_BULL_CUTE,
+        "fallback": ["pt-BR-AntonioNeural", "pt-BR-ThalitaNeural"],
+        "gtts_lang": "pt",
     },
 }
 
@@ -81,17 +136,27 @@ def canonical_lang(lang="en"):
     raw = str(lang or "en").strip().lower().replace("-", "_")
     if raw in ("zh_tw", "zh_hk", "zhtw", "zhhk", "tw", "hk"):
         return "zh_tw"
-    if raw in ("ja", "jp", "ko_jp", "kr_jp"):
+    if raw in ("ja", "jp", "ja_jp", "ko_jp", "kr_jp"):
         return "ja"
-    if raw in ("ko", "kr"):
+    if raw in ("ko", "kr", "ko_kr"):
         return "ko"
     if raw in ("de", "de_de", "de_at", "de_ch"):
         return "de"
+    if raw in ("es", "es_419", "es_mx", "es_us", "es_es", "spa"):
+        return "es"
+    if raw in ("ar", "ar_xa", "ar_sa", "ar_ae", "arb"):
+        return "ar"
+    if raw in ("fr", "fr_fr", "fr_ca", "fre"):
+        return "fr"
+    if raw in ("ru", "ru_ru", "rus"):
+        return "ru"
+    if raw in ("pt", "pt_br", "ptbr", "pt_pt"):
+        return "pt_br"
     return "en"
 
 
 def get_bull_voice_profile(lang="en"):
-    """정규화된 5개국 황소봇 보이스 프로필 딕셔너리 반환 (사본)."""
+    """정규화된 로케일 황소봇 보이스 프로필 딕셔너리 반환 (사본)."""
     key = canonical_lang(lang)
     prof = MLA_VOICE_PROFILES[key]
     return {**prof, "fallback": list(prof["fallback"])}

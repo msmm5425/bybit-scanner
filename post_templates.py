@@ -572,6 +572,27 @@ def build_x_intent_reply_markup(x_post_text, button_label="🚀 X(트위터) 앱
     return {"inline_keyboard": [[{"text": button_label, "url": intent_url}]]}
 
 
+def build_v2_x_post_message(res):
+    """[V2 포착 전용 · 기존 스캐너 미연결] 영어 원문 + 해시태그 최대 2개."""
+    from copy_master import build_v2_x_post_message as _v2_x
+
+    return _v2_x(res)
+
+
+def build_v2_rumble_signal_post_message(res):
+    """[V2 포착 전용 · 기존 스캐너 미연결] Rumble 영문 원문 + 한국어 1탭 복사 안내."""
+    from copy_master import build_v2_rumble_signal_post_message as _v2_rumble
+
+    return _v2_rumble(res)
+
+
+def build_v2_telegram_signal_bundle(res, duration_sec=102.0, snapshot_path="", recipe_path=""):
+    """[V2 포착 전용 · 기존 스캐너 미연결] 텔레그램 한국어 관리 알림 패키지."""
+    from copy_master import build_v2_telegram_signal_bundle as _v2_tg
+
+    return _v2_tg(res, duration_sec=duration_sec, snapshot_path=snapshot_path, recipe_path=recipe_path)
+
+
 # =============================================================================
 # 2. 공통 자막 스펙 (B.C.S · 포착된 전략사유 예고 훅 · 팔로우 · Rumble 채널방문)
 # =============================================================================

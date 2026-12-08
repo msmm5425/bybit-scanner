@@ -1,17 +1,16 @@
 """
-MLA(Multi-Language Audio) 4개국 + 영어 메타/썸네일/더빙 오디오 팩 빌더.
+MLA(Multi-Language Audio) 유튜브 다국어 오디오 · 메타데이터 · 썸네일 팩 빌더.
 
-지원 언어:
-- en (영어 원본 참조 / YouTube 메타)
-- ko (한국어 · ko-KR-InJoonNeural)
-- ja (일본어 · ja-JP-KeitaNeural)
-- de (독일어 · de-DE-KillianNeural)
-- zh_tw (번체 중국어 · zh-TW-HsiaoChenNeural · 간체 zh-CN 금지)
+표준 로케일 (Tier 0~3 · ko-KR은 1군 자동 더빙에서 제외, 관리/편집 기준 보관):
+- Tier 0 (원본 고정): en (en-US · X/Rumble/YouTube 공용 영문차트 마스터)
+- Tier 1 (핵심 우선): ja (ja-JP), de (de-DE), zh_tw (zh-TW 번체 전용)
+- Tier 2 (고단가 확장): es (es-419 / TTS es-MX), ar (ar-XA / TTS ar-SA), fr (fr-FR)
+- Tier 3 (트래픽 확장): ru (ru-RU), pt_br (pt-BR)
 
 원칙:
 - 영상/음성 재사용(단일 16:9 영어 마스터 영상 + sfx_bgm_bed.wav 기반 다국어 더빙 트랙 생성)
 - 팁/후원/Rumble Wallet/서버비/커피 문구 0%
-- 기존 운영 모듈(notifier.py / scanner.py / post_templates.py) 무수정
+- 기존 스캐너(scanner.py / config.py) 미연결 유지
 """
 
 import os
@@ -27,6 +26,18 @@ from datetime import datetime
 
 from config import KST, to_float
 from coin_meta_fetcher import normalize_base_coin, fetch_coin_meta, download_coin_icon_b64
+from copy_master import (
+    ALL_KNOWN_LOCALE_KEYS,
+    FORBIDDEN_TIP_PATTERNS,
+    LOCALE_SPEC_BY_KEY,
+    SIGNAL_MLA_DUB_LANGS,
+    SIGNAL_YOUTUBE_ACTIVE_LANGS,
+    SIMPLIFIED_CN_FORBIDDEN_CHARS,
+    assert_zero_tip_text,
+    build_signal_youtube_meta_dict,
+    contains_simplified_cn,
+    get_signal_thumbnail_copy,
+)
 from voice_bull_v2 import (
     VIDEO_W_16X9,
     VIDEO_H_16X9,
@@ -42,48 +53,11 @@ from video_signal import _ensure_playwright
 from post_templates import fmt_price
 import notifier
 
+# DEFAULT_MLA_LANGS는 주간 리포트 Phase 2 개편 전까지 weekly_report_builder.py 호환용으로 보존
 DEFAULT_MLA_LANGS = ("ko", "ja", "de", "zh_tw")
-META_LANGS = ("en", "ko", "ja", "de", "zh_tw")
+META_LANGS = SIGNAL_YOUTUBE_ACTIVE_LANGS
 RECIPES_DIR = "audio_recipes"
 MLA_OUTPUTS_DIR = "mla_outputs"
-
-# 금지 문구(팁/후원 0% 검증용) & 간체자 방지 체크 목록
-FORBIDDEN_TIP_PATTERNS = (
-    r"\btip\s+jar\b",
-    r"\bsend\s+(?:a\s+)?tip\b",
-    r"\brumble\s+wallet\b",
-    r"\bdonat(?:e|ion)\b",
-    r"\bbuy\s+me\s+(?:a\s+)?coffee\b",
-    r"\bserver\s+fee\b",
-    r"후원",
-    r"팁\s*보내기",
-    r"커피값",
-    r"서버비",
-    r"寄付",
-    r"投げ銭",
-    r"Spende",
-    r"Trinkgeld",
-    r"贊助",
-    r"打賞",
-    r"小費",
-)
-
-# zh-TW 내에 절대 들어가면 안 되는 흔한 간체자(Simplified Chinese) 글자 검사용
-SIMPLIFIED_CN_FORBIDDEN_CHARS = set("扫测条开侦标复盘与档遗损训频订阅钟观战顾选错币龙涨额仅议费区撑无结胜")
-
-
-def assert_zero_tip_text(text):
-    """팁/후원 문구 0% 검사 (위반 시 ValueError 발생)"""
-    s = str(text or "")
-    for pat in FORBIDDEN_TIP_PATTERNS:
-        if re.search(pat, s, flags=re.IGNORECASE):
-            raise ValueError(f"Forbidden tip/donation wording detected: {pat}")
-    return s
-
-
-def contains_simplified_cn(text):
-    """번체(zh-TW) 텍스트에 간체자(zh-CN) 혼입 여부 검출"""
-    return any(ch in SIMPLIFIED_CN_FORBIDDEN_CHARS for ch in str(text or ""))
 
 
 def _fmt_timestamp(sec):
@@ -124,10 +98,12 @@ def _coin_badge_html(coin_meta, icon_b64, size=82):
     )
 
 
-def _render_thumbnail_html_shell(body_inner, bull_mood="dollar", extra_css=""):
+def _render_thumbnail_html_shell(body_inner, bull_mood="dollar", extra_css="", lang="en"):
     bull_js = get_bull_3d_js()
+    is_rtl = bool(LOCALE_SPEC_BY_KEY.get(lang, {}).get("rtl"))
+    html_dir = ' dir="rtl"' if is_rtl else ""
     return f"""<!DOCTYPE html>
-<html>
+<html{html_dir}>
 <head>
 <meta charset="utf-8">
 <style>
@@ -135,7 +111,7 @@ def _render_thumbnail_html_shell(body_inner, bull_mood="dollar", extra_css=""):
 body{{
   width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;
   background:#05070d;color:#f8fafc;
-  font-family:'Noto Sans CJK KR','Noto Sans CJK JP','Noto Sans CJK TC','Noto Sans',-apple-system,sans-serif;
+  font-family:'Noto Sans CJK JP','Noto Sans CJK TC','Noto Sans CJK KR','Noto Sans Arabic','Noto Naskh Arabic','Noto Sans','DejaVu Sans',-apple-system,sans-serif;
   position:relative;
 }}
 .bg-glow{{
@@ -194,7 +170,7 @@ window.__THUMB_READY = true;
 
 
 def render_signal_thumbnail_html(symbol, base_coin, display_tps, coin_meta, icon_b64=None, lang="en"):
-    """단일 신호 영상용 5개국어(en/ko/ja/de/zh_tw) 16:9 썸네일 HTML 생성 (조건 비공개 원칙 준수)"""
+    """단일 신호 영상용 9개 활성 로케일(+ko) 16:9 썸네일 HTML 생성 (조건 비공개 · 팁 0%)"""
     canon = canonical_lang(lang) if lang != "en" else "en"
     base = _base_coin_str(base_coin or symbol)
     tp5_pct = 0.0
@@ -204,34 +180,10 @@ def render_signal_thumbnail_html(symbol, base_coin, display_tps, coin_meta, icon
         tp5_price_str = str(display_tps[4].get("price_str") or "")
     sector = str((coin_meta or {}).get("sector") or "Perpetual Altcoin")
 
-    copy_map = {
-        "en": (
-            "AI BULL SCANNER · LIVE DETECTION",
-            f"MAX TARGET TP5 +{tp5_pct:.0f}%" if tp5_pct > 0 else "TP1-TP5 RESISTANCE MAP",
-            "Detection Conditions Revealed Next Video",
-        ),
-        "ko": (
-            "AI 황소 스캐너 · 실시간 포착",
-            f"최대 참고목표 TP5 +{tp5_pct:.0f}%" if tp5_pct > 0 else "TP1~TP5 저항 지도",
-            "포착 조건은 다음 결과 영상에서 공개!",
-        ),
-        "ja": (
-            "AIブル・スキャナー · リアルタイム検出",
-            f"最大参考目標 TP5 +{tp5_pct:.0f}%" if tp5_pct > 0 else "TP1~TP5 レジスタンス",
-            "検出条件は今後の結果動画で初公開！",
-        ),
-        "de": (
-            "AI BULL SCANNER · LIVE-SIGNAL",
-            f"MAXIMALZIEL TP5 +{tp5_pct:.0f}%" if tp5_pct > 0 else "TP1-TP5 WIDERSTANDSKARTE",
-            "Bedingungen werden im Ergebnisvideo enthüllt!",
-        ),
-        "zh_tw": (
-            "AI 牛市掃描器 · 即時偵測",
-            f"終極參考目標 TP5 +{tp5_pct:.0f}%" if tp5_pct > 0 else "TP1~TP5 阻力地圖",
-            "偵測條件將於後續成果影片公開！",
-        ),
-    }
-    kicker, tp_line, mystery_line = copy_map.get(canon, copy_map["en"])
+    copy_blk = get_signal_thumbnail_copy(canon, tp5_pct=tp5_pct)
+    kicker = copy_blk["kicker"]
+    tp_line = copy_blk["tp_line"]
+    mystery_line = copy_blk["mystery"]
     badge_html = _coin_badge_html(coin_meta or {"base_coin": base}, icon_b64, size=144)
 
     body = f"""
@@ -241,13 +193,13 @@ def render_signal_thumbnail_html(symbol, base_coin, display_tps, coin_meta, icon
         {badge_html}
         <div>
           <div style="font-size:28px;font-weight:800;color:#38bdf8;letter-spacing:1px">{html.escape(kicker)}</div>
-          <div style="font-size:108px;font-weight:950;line-height:1.0;color:#ffffff;margin-top:6px">${html.escape(base)}<span style="font-size:44px;color:#94a3b8">.USDT</span></div>
+          <div dir="ltr" style="font-size:108px;font-weight:950;line-height:1.0;color:#ffffff;margin-top:6px;unicode-bidi:isolate">${html.escape(base)}<span style="font-size:44px;color:#94a3b8">.USDT</span></div>
           <div style="font-size:24px;color:#cbd5e1;font-weight:700;margin-top:8px">{html.escape(sector)}</div>
         </div>
       </div>
       <div style="background:linear-gradient(90deg, rgba(0,230,118,0.22), rgba(56,189,248,0.14));border:2px solid #00e676;border-radius:22px;padding:26px 34px;box-shadow:0 0 36px rgba(0,230,118,0.22)">
         <div style="font-size:66px;font-weight:950;color:#00e676;line-height:1.1">{html.escape(tp_line)}</div>
-        <div style="font-size:32px;font-weight:800;color:#facc15;margin-top:10px">{html.escape(tp5_price_str)}</div>
+        <div dir="ltr" style="font-size:32px;font-weight:800;color:#facc15;margin-top:10px;unicode-bidi:isolate">{html.escape(tp5_price_str)}</div>
       </div>
       <div style="display:inline-flex;align-items:center;gap:14px;background:rgba(15,23,42,0.9);border:1.5px solid #facc15;border-radius:16px;padding:18px 26px;font-size:31px;font-weight:800;color:#fef08a">
         <span>🔒 {html.escape(mystery_line)}</span>
@@ -255,7 +207,7 @@ def render_signal_thumbnail_html(symbol, base_coin, display_tps, coin_meta, icon
     </div>
     <div id="bull-thumb-box" style="width:520px;height:560px;background:radial-gradient(circle, rgba(37,99,235,0.24), rgba(5,7,13,0.4));border:2px solid rgba(76,201,240,0.42);border-radius:32px"><canvas id="bull-thumb-cv" width="480" height="520" style="width:100%;height:100%"></canvas></div>
   </div>"""
-    html_out = _render_thumbnail_html_shell(body, bull_mood="bullish")
+    html_out = _render_thumbnail_html_shell(body, bull_mood="bullish", lang=canon)
     assert_zero_tip_text(html_out)
     return html_out
 
@@ -410,74 +362,9 @@ def render_thumbnail_png_from_html(html_doc, out_png_path, width=VIDEO_W_16X9, h
                 pass
 
 
-def build_signal_youtube_meta_i18n(recipe_doc):
-    """단일 신호 V2용 5개국어(en/ko/ja/de/zh_tw) YouTube 메타 딕셔너리 생성 (조건 비공개 · 팁 0% · 번체 zh-TW)"""
-    base = _base_coin_str(recipe_doc.get("base_coin") or recipe_doc.get("symbol"))
-    symbol = str(recipe_doc.get("symbol") or f"{base}USDT")
-    tps = list(recipe_doc.get("display_tps") or [])
-    tp5_pct = to_float(tps[4].get("pct"), 0.0) if len(tps) >= 5 else 0.0
-    chapters = list(recipe_doc.get("chapters") or [])
-    ts_lines = "\n".join(f"{_fmt_timestamp(c.get('t', 0))} {c.get('label_en', '')}" for c in chapters)
-
-    meta = {
-        "en": {
-            "title": f"${base}USDT.P Alert · TP1-TP5 Resistance Roadmap (+{tp5_pct:.0f}% Max Ref) | {BRAND_NAME}",
-            "description": (
-                f"Live breakout structure spotted on ${base}USDT.P ({symbol}).\n"
-                f"Check fixed invalidation and multi-tier reference targets TP1 through TP5 (up to +{tp5_pct:.0f}%).\n"
-                f"The exact scanner detection conditions will be revealed in our upcoming result video! Subscribe and turn on notifications.\n\n"
-                f"Chapters:\n{ts_lines}\n\n"
-                f"Data simulation only. Not financial advice (NFA). Follow {WATERMARK_HANDLE}."
-            ),
-            "tags": [base, symbol, "Crypto", "Bybit", "Futures", "TechnicalAnalysis", "Altcoin", BRAND_NAME],
-        },
-        "ko": {
-            "title": f"${base}USDT.P 실시간 포착 · TP1~TP5 저항 지도 (+{tp5_pct:.0f}% 확장 참고) | {BRAND_NAME}",
-            "description": (
-                f"${base} ({symbol}) 선물 스캐너 포착 브리핑 및 TP1~TP5 참고 저항 지도입니다.\n"
-                f"이 종목이 스캐너에 감지된 정확한 조건은 추후 결과 영상에서 최초 공개 예정입니다! 팔로우 + 알림설정 부탁드립니다.\n\n"
-                f"타임라인:\n{ts_lines}\n\n"
-                f"본 영상은 투자 권유가 아닌 데이터 기반 참고 시뮬레이션입니다(NFA). {WATERMARK_HANDLE}"
-            ),
-            "tags": [base, symbol, "바이비트", "알트코인", "선물분석", "차트분석", BRAND_NAME],
-        },
-        "ja": {
-            "title": f"${base}USDT.P 速報 · TP1~TP5 レジスタンス目標 (+{tp5_pct:.0f}% 参考) | {BRAND_NAME}",
-            "description": (
-                f"${base} ({symbol}) リアルタイム検出アラートとTP1〜TP5参考目標ライン。\n"
-                f"この銘柄がスキャナーに検出された正確な条件は、今後の結果動画で初公開予定です！フォローと通知オンをお忘れなく。\n\n"
-                f"チャプター:\n{ts_lines}\n\n"
-                f"投資助言ではありません(NFA)。データ分析シミュレーションです。{WATERMARK_HANDLE}"
-            ),
-            "tags": [base, symbol, "仮想通貨", "バイビット", "アルトコイン", "テクニカル分析", BRAND_NAME],
-        },
-        "de": {
-            "title": f"${base}USDT.P Signal · TP1-TP5 Widerstandskarte (+{tp5_pct:.0f}% Max) | {BRAND_NAME}",
-            "description": (
-                f"Live-Erkennung für ${base} ({symbol}) mit fester Invalidierung und TP1-TP5 Referenzzielen (+{tp5_pct:.0f}%).\n"
-                f"Die genauen Scanner-Bedingungen werden im kommenden Ergebnisvideo enthüllt! Jetzt abonnieren.\n\n"
-                f"Kapitel:\n{ts_lines}\n\n"
-                f"Keine Anlageberatung (NFA). Nur Datensimulation. {WATERMARK_HANDLE}"
-            ),
-            "tags": [base, symbol, "Krypto", "Bybit", "Futures", "Chartanalyse", "Altcoin", BRAND_NAME],
-        },
-        "zh_tw": {
-            "title": f"${base}USDT.P 即時偵測 · TP1~TP5 阻力目標地圖 (+{tp5_pct:.0f}% 參考) | {BRAND_NAME}",
-            "description": (
-                f"${base} ({symbol}) 掃描器即時偵測播報，整理失效止損線與 TP1 至 TP5 參考阻力目標 (+{tp5_pct:.0f}%)。\n"
-                f"此幣種被掃描器偵測到的關鍵條件，將於後續成果影片首度公開！歡迎訂閱並開啟通知。\n\n"
-                f"章節時間軸：\n{ts_lines}\n\n"
-                f"純屬量化數據模擬，不構成任何投資建議 (NFA)。{WATERMARK_HANDLE}"
-            ),
-            "tags": [base, symbol, "加密貨幣", "Bybit", "合約交易", "技術分析", "山寨幣", BRAND_NAME],
-        },
-    }
-    for lang_key, block in meta.items():
-        assert_zero_tip_text(block["title"])
-        assert_zero_tip_text(block["description"])
-    if contains_simplified_cn(meta["zh_tw"]["title"] + meta["zh_tw"]["description"]):
-        raise ValueError("Simplified Chinese character detected in zh_tw metadata")
-    return meta
+def build_signal_youtube_meta_i18n(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS):
+    """단일 신호 V2용 다국어(기본 9종: en + Tier 1~3) YouTube 메타 딕셔너리 생성 (조건 비공개 · 팁 0% · 번체 zh-TW)"""
+    return build_signal_youtube_meta_dict(recipe_doc, langs=langs)
 
 
 def build_report_youtube_meta_i18n(report_bundle, mode="top3"):
@@ -604,19 +491,26 @@ def build_report_youtube_meta_i18n(report_bundle, mode="top3"):
 
 
 def write_youtube_meta_files(meta_dict, out_dir):
-    """5개국어 메타 txt + json 저장"""
+    """다국어 메타 txt + json 저장 (입력된 딕셔너리 순서·로케일 기준)"""
     os.makedirs(out_dir, exist_ok=True)
     json_path = os.path.join(out_dir, "youtube_meta_i18n.json")
     txt_path = os.path.join(out_dir, "youtube_meta_i18n.txt")
     with open(json_path, "w", encoding="utf-8") as jf:
         json.dump(meta_dict, jf, ensure_ascii=False, indent=2)
 
+    ordered_keys = [k for k in ALL_KNOWN_LOCALE_KEYS if k in meta_dict]
+    for k in meta_dict:
+        if k not in ordered_keys:
+            ordered_keys.append(k)
+
     blocks = []
-    for lang_key in META_LANGS:
+    for lang_key in ordered_keys:
         blk = meta_dict.get(lang_key) or {}
+        spec = LOCALE_SPEC_BY_KEY.get(lang_key, {})
+        hdr = f"{lang_key.upper()} · yt={spec.get('yt_code', lang_key)} · {spec.get('name_ko', lang_key)}"
         tags_str = ", ".join(blk.get("tags") or [])
         blocks.append(
-            f"================ [{lang_key.upper()}] ================\n"
+            f"================ [{hdr}] ================\n"
             f"TITLE:\n{blk.get('title', '')}\n\n"
             f"DESCRIPTION:\n{blk.get('description', '')}\n\n"
             f"TAGS:\n{tags_str}\n"
@@ -662,13 +556,15 @@ def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path
 def build_signal_mla_pack(
     recipe_json_path,
     out_dir,
-    langs=DEFAULT_MLA_LANGS,
+    langs=SIGNAL_MLA_DUB_LANGS,
     synth_audio=True,
     render_thumbs=True,
+    include_en_thumb=True,
 ):
     """
     audio_recipes/{SYM}_{TS}_signal.json을 읽어 영상 재렌더링 없이
-    ko/ja/de/zh_tw 4개국어 더빙 오디오 + 5개국어 메타 + 4개국어 썸네일 생성.
+    Tier 1~3 더빙 오디오(기본 8종: ja/de/zh_tw/es/ar/fr/ru/pt_br) + 9개 활성 로케일 메타 + 썸네일 생성.
+    (X·Rumble·YouTube 원본 MP4 자체에 Tier 0 영문 en-US 음성이 포함되어 있습니다.)
     """
     with open(recipe_json_path, "r", encoding="utf-8") as rf:
         recipe = json.load(rf)
@@ -686,6 +582,12 @@ def build_signal_mla_pack(
     audio_files = {}
     thumb_files = {}
     errors = []
+
+    norm_dub_langs = []
+    for x in langs:
+        c = canonical_lang(x)
+        if c not in norm_dub_langs:
+            norm_dub_langs.append(c)
 
     if synth_audio:
         with tempfile.TemporaryDirectory() as sfx_tmp:
@@ -705,8 +607,7 @@ def build_signal_mla_pack(
             if not ok_bed:
                 errors.append(f"bed:{err_bed}")
         if os.path.exists(bed_wav_path):
-            for lang in langs:
-                canon = canonical_lang(lang)
+            for canon in norm_dub_langs:
                 out_mp3 = os.path.join(out_dir, f"audio_{canon}.mp3")
                 ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon)
                 if ok_m and os.path.exists(out_mp3):
@@ -714,15 +615,16 @@ def build_signal_mla_pack(
                 else:
                     errors.append(f"audio_{canon}:{err_m}")
 
-    meta_dict = build_signal_youtube_meta_i18n(recipe)
+    meta_langs = tuple(["en"] + [c for c in norm_dub_langs if c != "en"])
+    meta_dict = build_signal_youtube_meta_i18n(recipe, langs=meta_langs)
     meta_txt_path, meta_json_path = write_youtube_meta_files(meta_dict, out_dir)
 
     icon_b64 = None
     if render_thumbs and coin_meta.get("icon_url"):
         icon_b64 = download_coin_icon_b64(coin_meta.get("icon_url"))
 
-    for lang in langs:
-        canon = canonical_lang(lang)
+    thumb_langs = (["en"] + [c for c in norm_dub_langs if c != "en"]) if include_en_thumb else list(norm_dub_langs)
+    for canon in thumb_langs:
         thumb_html = render_signal_thumbnail_html(symbol, base, display_tps, coin_meta, icon_b64=icon_b64, lang=canon)
         if render_thumbs:
             out_png = os.path.join(out_dir, f"thumb_{canon}.png")
@@ -827,29 +729,42 @@ def find_latest_signal_recipe(symbol_arg, recipes_dir=RECIPES_DIR):
 
 def _dispatch_mla_telegram_summary(pack_res):
     sym = pack_res.get("base_coin") or pack_res.get("symbol") or "ALT"
-    langs_ok = ", ".join(sorted((pack_res.get("audio_files") or {}).keys())) or "none"
+    audio_keys = list((pack_res.get("audio_files") or {}).keys())
+    langs_ok = ", ".join(
+        f"{k}({LOCALE_SPEC_BY_KEY.get(k, {}).get('yt_code', k)})" for k in audio_keys
+    ) or "없음"
+    meta_cnt = len(pack_res.get("meta_i18n") or {})
     summary_msg = (
-        f"🌍 [MLA Dub Pack 완료] ${sym}\n"
-        f"- 출력 폴더: {pack_res.get('out_dir', '')}\n"
-        f"- 생성 오디오 트랙: {langs_ok}\n"
-        f"- 메타 파일: youtube_meta_i18n.txt / .json (5개국어 · 번체 zh-TW · 팁 0%)"
+        f"🌍 [유튜브 다국어 오디오 · 메타 팩 생성 완료] ${sym}\n"
+        f"• 출력 폴더: {pack_res.get('out_dir', '')}\n"
+        f"• 더빙 오디오 ({len(audio_keys)}종): {langs_ok}\n"
+        f"• 메타데이터: youtube_meta_i18n.txt / .json ({meta_cnt}개 로케일 · 번체 zh-TW 전용 · 팁/후원 0%)"
     )
     notifier.send_telegram_single(summary_msg)
     for lang_key, thumb_path in sorted((pack_res.get("thumb_files") or {}).items()):
         try:
             with open(thumb_path, "rb") as tf:
                 img_bytes = tf.read()
-            notifier.send_telegram_photo_with_caption(img_bytes, caption_text=f"🖼️ ${sym} MLA Thumbnail ({lang_key})")
+            spec = LOCALE_SPEC_BY_KEY.get(lang_key, {})
+            ko_lbl = spec.get("name_ko") or lang_key
+            yt_cd = spec.get("yt_code") or lang_key
+            notifier.send_telegram_photo_with_caption(
+                img_bytes, caption_text=f"🖼️ [${sym} 유튜브 썸네일] {ko_lbl} (yt={yt_cd})"
+            )
         except Exception as e:
             print(f"[MLA 텔레그램 썸네일 전송 경고] {lang_key}: {e}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build 4-language MLA audio + 5-language metadata + 4-language thumbnails.")
+    parser = argparse.ArgumentParser(description="Build Tier 0~3 YouTube MLA audio + metadata + thumbnails.")
     parser.add_argument("--symbol", default="", help="Base coin or symbol (e.g. SOON or SOONUSDT)")
     parser.add_argument("--recipe", default="", help="Optional explicit path to *_signal.json")
     parser.add_argument("--out-root", default=".", help="Workspace output root")
-    parser.add_argument("--langs", default="ko,ja,de,zh_tw", help="Comma-separated target MLA languages")
+    parser.add_argument(
+        "--langs",
+        default=",".join(SIGNAL_MLA_DUB_LANGS),
+        help="Comma-separated target MLA dub languages (default Tier 1~3: ja,de,zh_tw,es,ar,fr,ru,pt_br)",
+    )
     parser.add_argument("--no-telegram", action="store_true", help="Skip Telegram notification")
     args = parser.parse_args()
 
@@ -864,7 +779,7 @@ def main():
     sym = _base_coin_str(rec_meta.get("base_coin") or rec_meta.get("symbol") or args.symbol or "ALT")
     day_tag = datetime.now(KST).strftime("%Y%m%d")
     out_dir = os.path.join(args.out_root, MLA_OUTPUTS_DIR, f"{sym}_{day_tag}")
-    langs = tuple(canonical_lang(x.strip()) for x in str(args.langs).split(",") if x.strip()) or DEFAULT_MLA_LANGS
+    langs = tuple(canonical_lang(x.strip()) for x in str(args.langs).split(",") if x.strip()) or SIGNAL_MLA_DUB_LANGS
 
     res = build_signal_mla_pack(recipe_path, out_dir=out_dir, langs=langs)
     print(f"[mla_audio_builder] 완료: {json.dumps({'out_dir': res['out_dir'], 'audio': list(res['audio_files'].keys()), 'thumbs': list(res['thumb_files'].keys()), 'errors': res['errors']}, ensure_ascii=False)}")

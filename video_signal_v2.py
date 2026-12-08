@@ -31,7 +31,15 @@ from video_signal import (
     _load_signal_chart_df,
     fetch_exact_bybit_klines,
 )
-from post_templates import fmt_price, _safe_tp_triplet, VIDEO_FOOTER_NFA_KR, VIDEO_FOOTER_NFA_EN
+from post_templates import fmt_price, _safe_tp_triplet, VIDEO_FOOTER_NFA_KR, VIDEO_FOOTER_NFA_EN, build_x_intent_reply_markup
+from copy_master import (
+    ALL_KNOWN_LOCALE_KEYS,
+    SIGNAL_YOUTUBE_ACTIVE_LANGS,
+    build_signal_v2_segment_items,
+    build_signal_v2_tp_copy_bundle,
+    build_v2_telegram_signal_bundle,
+    build_v2_x_post_message,
+)
 from coin_meta_fetcher import fetch_coin_meta, download_coin_icon_b64
 from voice_bull_v2 import (
     VIDEO_W_16X9,
@@ -127,75 +135,24 @@ def build_display_tp5_levels(res, df_1h=None, df_1d=None):
     def _px(v):
         return fmt_price(v)
 
-    tier_copy = [
-        (
-            1, tp1_p, p1,
-            f"15m/1H swing ceiling ({_px(tp1_p)}, {rr1:.1f}R liquidity shelf)",
-            f"15m·1H 직전 스윙 상단({_px(tp1_p)}) · {rr1:.1f}R 첫 매물대 돌파",
-            f"TP1 reached at plus {p1:.1f} percent, {_px(tp1_p)}. That hits our {rr1:.1f}R intraday liquidity shelf above the recent 15-minute and 1-hour swing ceiling.",
-            f"1차 저항 TP1 도달, 감지 후 플러스 {p1:.1f}퍼센트, {_px(tp1_p)}입니다. 손절 대비 {rr1:.1f}배 거리의 15분·1시간 직전 스윙 상단 첫 매물대 돌파 구간입니다.",
-            f"第1目標TP1に到達、検出からプラス{p1:.1f}パーセント、{_px(tp1_p)}。リスク比{rr1:.1f}倍の直近15分・1時間足スイング供給帯です。",
-            f"TP1 erreicht bei plus {p1:.1f} Prozent und {_px(tp1_p)}: das erste {rr1:.1f}R Liquiditätsziel am 15m- und 1H-Swinghoch.",
-            f"抵達第一阻力 TP1，偵測後上漲正 {p1:.1f}%、目標價 {_px(tp1_p)}，對應 {rr1:.1f} 倍風報比的 15 分鐘與 1 小時前高籌碼壓力區。",
-        ),
-        (
-            2, tp2_p, p2,
-            f"1H high-volume node & pivot ({_px(tp2_p)}, {rr2:.1f}R acceleration gate)",
-            f"1H 거래량 밀집 구조벽({_px(tp2_p)}) · {rr2:.1f}R 추세 가속 분기점",
-            f"TP2 arrived at plus {p2:.1f} percent, {_px(tp2_p)}. This {rr2:.1f}R level clears the core 1-hour high-volume node and trapped supply shelf.",
-            f"2차 저항 TP2 도달, 감지 후 플러스 {p2:.1f}퍼센트, {_px(tp2_p)}입니다. {rr2:.1f}배 거리의 1시간봉 핵심 거래량 밀집 매물대이자 추세 가속 분기점입니다.",
-            f"第2目標TP2に到達、プラス{p2:.1f}パーセント、{_px(tp2_p)}。{rr2:.1f}倍距離の1時間足出来高集中ノード突破ラインです。",
-            f"TP2 erreicht bei plus {p2:.1f} Prozent und {_px(tp2_p)}: der zentrale {rr2:.1f}R Volumenknoten im Stundenchart.",
-            f"抵達第二阻力 TP2，偵測後距離正 {p2:.1f}%、價位 {_px(tp2_p)}，這是 {rr2:.1f} 倍風報比的 1 小時圖高成交密集壓力帶。",
-        ),
-        (
-            3, tp3_p, p3,
-            f"4H Fibonacci 1.618 impulse target ({_px(tp3_p)}, {rr3:.1f}R wave peak)",
-            f"4H 추세 확장 Fib 1.618 목표({_px(tp3_p)}) · {rr3:.1f}R 3파동 완성선",
-            f"TP3 hit at plus {p3:.1f} percent, {_px(tp3_p)}. This {rr3:.1f}R target marks the 4-hour Fibonacci 1.618 three-wave impulse completion.",
-            f"3차 저항 TP3 도달, 감지 후 플러스 {p3:.1f}퍼센트, {_px(tp3_p)}입니다. {rr3:.1f}배 거리의 4시간봉 추세 확장 피보나치 1.618 임펄스 완성 구간입니다.",
-            f"第3目標TP3に到達、プラス{p3:.1f}パーセント、{_px(tp3_p)}。{rr3:.1f}倍距離の4時間足フィボナッチ1.618拡張目標です。",
-            f"TP3 erreicht bei plus {p3:.1f} Prozent und {_px(tp3_p)}: das {rr3:.1f}R Ziel der 4H-Fibonacci-1.618-Erweiterung.",
-            f"抵達第三阻力 TP3，偵測後距離正 {p3:.1f}%、目標 {_px(tp3_p)}，對應 4 小時趨勢延伸的黃金比例 1.618 目標位。",
-        ),
-        (
-            4, tp4_p, p4,
-            f"Daily swing ceiling & Fib 2.618 ({_px(tp4_p)}, {rr4:.1f}R macro pivot)",
-            f"일봉(1D) 중기 매물대 · Fib 2.618 ({_px(tp4_p)}) · {rr4:.1f}R 전환 구간",
-            f"TP4 arrived at plus {p4:.1f} percent, {_px(tp4_p)}. Expanding scale reveals this {rr4:.1f}R daily chart supply ceiling and Fibonacci 2.618 pivot.",
-            f"차트 확장 4차 저항 TP4 도달, 감지 후 플러스 {p4:.1f}퍼센트, {_px(tp4_p)}입니다. {rr4:.1f}배 거리의 일봉 중기 매물대 상단과 피보나치 2.618 전환선입니다.",
-            f"スケール拡大でTP4到達、プラス{p4:.1f}パーセント、{_px(tp4_p)}。{rr4:.1f}倍距離の日足中期サプライ帯およびフィボナッチ2.618節目です。",
-            f"Zoom-Out auf TP4 bei plus {p4:.1f} Prozent und {_px(tp4_p)}: die mittelfristige Tages-Zone am {rr4:.1f}R Fibonacci-2.618-Pivot.",
-            f"放大格局抵達 TP4，偵測後距離正 {p4:.1f}%、目標 {_px(tp4_p)}，這是日線級別中期供給壓力區與費波納奇 2.618 關鍵轉折位。",
-        ),
-        (
-            5, tp5_p, p5,
-            f"Weekly breakout band & Fib 3.618 ({_px(tp5_p)}, {rr5:.1f}R max extension)",
-            f"주봉(1W) 대시세 유동성 밴드 · Fib 3.618 ({_px(tp5_p)}) · {rr5:.1f}R 최대 거리",
-            f"Maximum reference TP5 reached at plus {p5:.1f} percent, {_px(tp5_p)}. That completes the {rr5:.1f}R weekly Fibonacci 3.618 macro breakout path.",
-            f"최종 5차 확장 TP5 도달, 감지 후 최대 거리 플러스 {p5:.1f}퍼센트, {_px(tp5_p)}입니다. {rr5:.1f}배 거리의 주봉 대시세 유동성 확장 구간입니다.",
-            f"最終第5目標TP5到達、最大距離プラス{p5:.1f}パーセント、{_px(tp5_p)}。{rr5:.1f}倍距離の週足フィボナッチ3.618大相場拡張帯です。",
-            f"Maximalziel TP5 bei plus {p5:.1f} Prozent und {_px(tp5_p)} erreicht: die volle wöchentliche {rr5:.1f}R Ausbruchszone.",
-            f"抵達終極延伸目標 TP5，偵測後最大距離正 {p5:.1f}%、目標 {_px(tp5_p)}，涵蓋週線級別 {rr5:.1f} 倍完整擴展阻力帶。",
-        ),
-    ]
-
     levels = []
-    for idx, px, pct, exp_en, exp_ko, tts_en, tts_ko, tts_ja, tts_de, tts_zh in tier_copy:
-        levels.append({
+    for idx, px, pct, rr in (
+        (1, tp1_p, p1, rr1),
+        (2, tp2_p, p2, rr2),
+        (3, tp3_p, p3, rr3),
+        (4, tp4_p, p4, rr4),
+        (5, tp5_p, p5, rr5),
+    ):
+        copy_blk = build_signal_v2_tp_copy_bundle(idx, _px(px), pct, rr, is_long=is_long)
+        lv_dict = {
             "tier": idx,
             "code": f"TP{idx}",
             "price": round(px, 6),
             "price_str": _px(px),
             "pct": pct,
-            "explanation_en": exp_en,
-            "explanation_ko": exp_ko,
-            "tts_en": tts_en,
-            "tts_ko": tts_ko,
-            "tts_ja": tts_ja,
-            "tts_de": tts_de,
-            "tts_zh_tw": tts_zh,
-        })
+        }
+        lv_dict.update(copy_blk)
+        levels.append(lv_dict)
     return levels
 
 
@@ -227,103 +184,17 @@ def _build_v2_signal_narration_spec(res, coin_meta, display_tps, total_sec=V2_TO
     hz_ko = "장기 추적" if is_long else "단기 스윙"
 
     # 참고: 초기 hook/profile 음성에서도 TP5 수치나 감지가격 스포일러 없이 실시간 스캔을 도입!
-    raw_items = [
-        {
-            "key": "hook",
-            "sub_en": f"B.C.S AI Scanner · ${base} ({hz_en}) · Scanning 15m Candles in Real Time",
-            "sub_ko_jp": f"${base} ({hz_ko}) · 15분봉 실시간 파동 스캔 중...",
-            "tts_en": f"Bullish Coin Scanner alert! Watching {base} on the 15-minute chart as momentum builds across key intraday structure.",
-            "tts_ko": f"비씨에스 스캐너 알림! {base} 종목의 15분봉 실시간 차트 흐름이 포착 구간을 향해 모이고 있습니다.",
-            "tts_ja": f"ビーシーエス・スキャナー速報！{base}の15分足リアルタイムチャートでエネルギーが収束しています。",
-            "tts_de": f"Bullish Coin Scanner Live-Scan für {base} im 15-Minuten-Chart!",
-            "tts_zh_tw": f"B.C.S 掃描器快訊！即時追蹤 {base} 15分鐘線關鍵動能走勢！",
-        },
-        {
-            "key": "profile",
-            "sub_en": f"Sector: {sector} · MC: {mc_str} · 24H Vol: {vol_str}",
-            "sub_ko_jp": f"섹터: {sector} · 시총 {mc_str} · 24H 거래대금 {vol_str}",
-            "tts_en": f"{base} trades in the {sector} sector with {mc_str} market cap and {vol_str} 24-hour volume. Now running neural telemetry scan.",
-            "tts_ko": f"{base}는 {sector} 섹터 코인으로 시가총액 {mc_str}, 24시간 거래대금 {vol_str} 규모입니다. 10대 실시간 지표를 스캔합니다.",
-            "tts_ja": f"{base}は{sector}セクター、時価総額{mc_str}、24時間出来高{vol_str}。ニューラルテレメトリーを実行します。",
-            "tts_de": f"{base} aus dem Sektor {sector} mit {mc_str} Marktkapitalisierung und {vol_str} Volumen.",
-            "tts_zh_tw": f"{base} 屬於 {sector} 賽道，市值 {mc_str}，24小時成交額 {vol_str}，正在掃描核心數據。",
-        },
-        {
-            "key": "zone",
-            "sub_en": f"Detected {fmt_price(entry_p)} · Strategy Invalidation {fmt_price(sl_p)}",
-            "sub_ko_jp": f"감지 완료 {fmt_price(entry_p)} · 전략 무효화(SL) {fmt_price(sl_p)}",
-            "tts_en": f"Detection confirmed at {fmt_price(entry_p)}! Strategy Invalidation floor is locked at {fmt_price(sl_p)}. Now mapping resistance levels step by step.",
-            "tts_ko": f"감지가격 {fmt_price(entry_p)} 포착 완료! 하단 전략 무효화 기준선 {fmt_price(sl_p)} 고정 후 1차 저항선부터 순서대로 추적합니다.",
-            "tts_ja": f"検出確定 {fmt_price(entry_p)}！戦略無効化ライン{fmt_price(sl_p)}を固定し、各レジスタンス帯を順に確認します。",
-            "tts_de": f"Erkennung bestätigt bei {fmt_price(entry_p)}, Invalidierung bei {fmt_price(sl_p)}.",
-            "tts_zh_tw": f"確認偵測價位 {fmt_price(entry_p)}！下方策略失效止損線鎖定於 {fmt_price(sl_p)}，依序追蹤上方阻力目標。",
-        },
-        {
-            "key": "tp1",
-            "tier": 1,
-            "sub_en": f"TP1 Arrived · +{tp1['pct']:.1f}% Distance ({tp1['price_str']}) · {tp1['explanation_en']}",
-            "sub_ko_jp": f"1차 저항 TP1 도달 +{tp1['pct']:.1f}% ({tp1['price_str']}) · {tp1['explanation_ko']}",
-            "tts_en": tp1["tts_en"], "tts_ko": tp1["tts_ko"], "tts_ja": tp1["tts_ja"], "tts_de": tp1["tts_de"], "tts_zh_tw": tp1["tts_zh_tw"],
-        },
-        {
-            "key": "tp2",
-            "tier": 2,
-            "sub_en": f"TP2 Arrived · +{tp2['pct']:.1f}% Distance ({tp2['price_str']}) · {tp2['explanation_en']}",
-            "sub_ko_jp": f"2차 저항 TP2 도달 +{tp2['pct']:.1f}% ({tp2['price_str']}) · {tp2['explanation_ko']}",
-            "tts_en": tp2["tts_en"], "tts_ko": tp2["tts_ko"], "tts_ja": tp2["tts_ja"], "tts_de": tp2["tts_de"], "tts_zh_tw": tp2["tts_zh_tw"],
-        },
-        {
-            "key": "tp3",
-            "tier": 3,
-            "sub_en": f"TP3 Arrived · +{tp3['pct']:.1f}% Distance ({tp3['price_str']}) · {tp3['explanation_en']}",
-            "sub_ko_jp": f"3차 저항 TP3 도달 +{tp3['pct']:.1f}% ({tp3['price_str']}) · {tp3['explanation_ko']}",
-            "tts_en": tp3["tts_en"], "tts_ko": tp3["tts_ko"], "tts_ja": tp3["tts_ja"], "tts_de": tp3["tts_de"], "tts_zh_tw": tp3["tts_zh_tw"],
-        },
-        {
-            "key": "tp4",
-            "tier": 4,
-            "sub_en": f"TP4 Arrived · +{tp4['pct']:.1f}% Distance ({tp4['price_str']}) · {tp4['explanation_en']}",
-            "sub_ko_jp": f"4차 저항 TP4 도달 +{tp4['pct']:.1f}% ({tp4['price_str']}) · {tp4['explanation_ko']}",
-            "tts_en": tp4["tts_en"], "tts_ko": tp4["tts_ko"], "tts_ja": tp4["tts_ja"], "tts_de": tp4["tts_de"], "tts_zh_tw": tp4["tts_zh_tw"],
-        },
-        {
-            "key": "tp5",
-            "tier": 5,
-            "sub_en": f"TP5 Arrived · +{tp5['pct']:.1f}% Max Distance ({tp5['price_str']}) · {tp5['explanation_en']}",
-            "sub_ko_jp": f"5차 확장 TP5 도달 +{tp5['pct']:.1f}% ({tp5['price_str']}) · {tp5['explanation_ko']}",
-            "tts_en": tp5["tts_en"], "tts_ko": tp5["tts_ko"], "tts_ja": tp5["tts_ja"], "tts_de": tp5["tts_de"], "tts_zh_tw": tp5["tts_zh_tw"],
-        },
-        {
-            "key": "summary",
-            "sub_en": f"Full TP1-TP5 Distance Map Unlocked · {fmt_price(entry_p)} -> {tp5['price_str']} (+{tp5['pct']:.1f}%)",
-            "sub_ko_jp": f"감지 후 TP1~TP5 도달 거리 전체 완성 · {fmt_price(entry_p)} -> {tp5['price_str']} (+{tp5['pct']:.1f}%)",
-            "tts_en": f"All five reference resistance tiers from detection to plus {tp5['pct']:.1f} percent for {base} are now mapped cleanly.",
-            "tts_ko": f"{base} 종목의 감지 후 플러스 {tp5['pct']:.1f}퍼센트까지 다섯 단계 참고 저항선이 모두 완성되었습니다.",
-            "tts_ja": f"{base}の検出後プラス{tp5['pct']:.1f}パーセントまでの全5段階マップが完成しました。",
-            "tts_de": f"Alle fünf Distanzziele bis plus {tp5['pct']:.1f} Prozent für {base} sind jetzt sichtbar.",
-            "tts_zh_tw": f"{base} 從偵測價到正 {tp5['pct']:.1f}% 的五階段參考阻力地圖已全部解鎖。",
-        },
-        {
-            "key": "teaser",
-            "sub_en": "The scanner conditions that detected this coin will be revealed in our upcoming result video! 🔒 Subscribe & Turn on Notifications 🔔",
-            "sub_ko_jp": "이 종목이 스캐너에 감지된 조건은 추후 영상으로 업로드 예정입니다! 🔒 팔로우 + 알림설정 해주세요 🔔",
-            "tts_en": f"The exact scanner conditions that spotted {base} will be revealed in our upcoming result video! Subscribe and turn on notifications!",
-            "tts_ko": f"이 종목이 스캐너에 감지된 정확한 조건은 추후 결과 영상에서 최초 공개 예정입니다! 팔로우와 알림 설정 잊지 마세요!",
-            "tts_ja": f"この銘柄が検出された正確な条件は、今後の結果動画で初公開予定です！フォローと通知オンをお忘れなく！",
-            "tts_de": f"Die genauen Scanner-Bedingungen werden in unserem kommenden Ergebnisvideo enthüllt! Abonnieren und Glocke aktivieren!",
-            "tts_zh_tw": f"這個幣種被掃描器偵測到的關鍵條件，將在後續成果影片中首度公開！記得訂閱並開啟小鈴鐺！",
-        },
-        {
-            "key": "exit",
-            "sub_en": f"{BRAND_FULL} ({WATERMARK_HANDLE}) · Simulation Only (NFA)",
-            "sub_ko_jp": f"{BRAND_FULL} ({WATERMARK_HANDLE}) · 데이터 시뮬레이션 (NFA)",
-            "tts_en": "Bullish Coin Scanner. See you on the next breakout.",
-            "tts_ko": "비씨에스 스캐너! 다음 실시간 포착 브리핑으로 돌아오겠습니다.",
-            "tts_ja": "ビーシーエス・スキャナー！次のブレイクアウト速報をお楽しみに。",
-            "tts_de": "Bullish Coin Scanner. Bis zum nächsten Breakout!",
-            "tts_zh_tw": "B.C.S 牛市掃描器，我們下次突破見！",
-        },
-    ]
+    raw_items = build_signal_v2_segment_items(
+        base=base,
+        hz_en=hz_en,
+        hz_ko=hz_ko,
+        sector=sector,
+        mc_str=mc_str,
+        vol_str=vol_str,
+        entry_str=fmt_price(entry_p),
+        sl_str=fmt_price(sl_p),
+        display_tps=display_tps,
+    )
 
     durs = measured_durs if isinstance(measured_durs, dict) else {}
     segments = []
@@ -996,7 +867,7 @@ def generate_signal_chart_video_bytes_v2(res, lang="en", out_root=".", allow_syn
 
     # 1) 균일 1.1배속(fixed_atempo=1.10, max_slot_sec=None) 발화 실측 후 무중첩 순차 배치
     prelim_spec = _build_v2_signal_narration_spec(res_eff, coin_meta, display_tps, total_sec=V2_TOTAL_SEC)
-    tts_key = "tts_en" if is_en else ("tts_ja" if canon == "ja" else f"tts_{canon}")
+    tts_key = "tts_en" if is_en else f"tts_{canon}"
     voice_lang = "en" if is_en else canon
 
     snap_dir = os.path.join(out_root, SNAPSHOTS_DIR)
@@ -1143,6 +1014,10 @@ def generate_signal_chart_video_bytes_v2(res, lang="en", out_root=".", allow_syn
                 "base_coin": base,
                 "is_long_term": is_long,
                 "created_at": ts_tag,
+                "master_lang": canon,
+                "unified_platforms": ["x", "rumble", "youtube"],
+                "active_locales": list(SIGNAL_YOUTUBE_ACTIVE_LANGS),
+                "available_tts_locales": list(ALL_KNOWN_LOCALE_KEYS),
                 "price": live_price,
                 "stop_price": sl_price,
                 "sl_pct": sl_pct,
@@ -1208,12 +1083,15 @@ def generate_signal_chart_video_bytes_v2(res, lang="en", out_root=".", allow_syn
 
     return {
         "video": video_bytes,
+        "lang": canon,
+        "unified_platforms": ["x", "rumble", "youtube"] if is_en else [canon],
         "width": VIDEO_W_16X9,
         "height": VIDEO_H_16X9,
         "duration": round(total_sec, 1),
         "snapshot_path": snap_path,
         "recipe_path": recipe_path,
         "display_tps": display_tps,
+        "res_effective": res_eff,
     }
 
 
@@ -1246,14 +1124,15 @@ def _pick_latest_signal_item(symbol_arg=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="B.C.S 16:9 Signal Video v2 Generator")
-    parser.add_argument("--test", action="store_true", help="Latest state signal test render & Telegram send")
-    parser.add_argument("--lang", default="both", choices=["both", "ko_jp", "kr_jp", "en", "ko", "ja", "de", "zh_tw"])
+    parser = argparse.ArgumentParser(description="B.C.S 16:9 Signal Video v2 Unified Master Generator")
+    parser.add_argument("--test", action="store_true", help="Latest state signal test render & Korean Telegram admin send")
+    parser.add_argument("--lang", default="en", choices=["en", "ko_jp", "kr_jp", "ko", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br", "both"])
     parser.add_argument("--symbol", default="", help="Optional target symbol")
     args = parser.parse_args()
 
     target_res = _pick_latest_signal_item(args.symbol or None)
-    langs = ["ko_jp", "en"] if args.lang == "both" else [args.lang]
+    # X·Rumble·YouTube 공용 영문차트 1개만 기본 제작 (--lang en), 특수 확인 시에만 다중 선택
+    langs = ["en", "ko_jp"] if args.lang == "both" else [args.lang]
     import notifier
 
     for lg in langs:
@@ -1261,18 +1140,24 @@ if __name__ == "__main__":
         if not out:
             print(f"[CLI V2] failed for {lg}")
             sys.exit(1)
-        fn = f"{target_res.get('symbol', 'SIG').lower()}_v2_{lg}.mp4"
-        cap = (
-            f"🎬 [V2 Test {lg.upper()}] ${target_res.get('base_coin', target_res.get('symbol'))} "
-            f"({out['duration']:.1f}s · {out['width']}x{out['height']})\n"
-            f"snapshot={out['snapshot_path']} | recipe={out['recipe_path']}"
+        eff_res = out.get("res_effective") or target_res
+        tg_bundle = build_v2_telegram_signal_bundle(
+            eff_res,
+            duration_sec=out["duration"],
+            snapshot_path=out["snapshot_path"],
+            recipe_path=out["recipe_path"],
         )
+        fn = f"{eff_res.get('symbol', 'SIG').lower()}_v2_{out.get('lang', lg)}.mp4"
+        x_markup = build_x_intent_reply_markup(tg_bundle["x_post_en"], button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)")
         notifier.send_telegram_video_with_caption(
             out["video"],
-            caption_text=cap,
+            caption_text=tg_bundle["video_caption_ko"],
             filename=fn,
             width=out["width"],
             height=out["height"],
             duration=int(round(out["duration"])),
+            reply_markup=x_markup,
         )
-        print(cap)
+        notifier.send_telegram_single(tg_bundle["x_guide_ko_html"], parse_mode="HTML")
+        notifier.send_telegram_single(tg_bundle["rumble_guide_ko_html"], parse_mode="HTML")
+        print(tg_bundle["video_caption_ko"])

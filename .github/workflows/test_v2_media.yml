@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       lang:
-        description: '테스트할 언어 버전 (both / ko_jp / en)'
+        description: '테스트할 차트 버전 (en 공용 단일영문 기본 / 필요시 ko_jp·both)'
         required: false
-        default: 'both'
+        default: 'en'
         type: choice
         options:
-          - both
-          - ko_jp
           - en
+          - ko_jp
+          - both
       symbol:
         description: '선택 심볼 (비워두면 최신 포착 종목 자동 선택)'
         required: false

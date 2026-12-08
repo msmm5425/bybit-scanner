@@ -37,6 +37,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             "weekly_report",
             "track_longterm",
             "demo_video_preview",
+            "copy_master",
+            "voice_bull_v2",
+            "video_signal_v2",
+            "mla_audio_builder",
+            "weekly_report_builder",
             "scanner",
         ]
         with mock.patch.dict(os.environ, {"DEMO_OUTPUT_DIR": tempfile.gettempdir()}):
@@ -1696,10 +1701,35 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(fb_meta["source"], "bybit_fallback")
             self.assertEqual(fb_meta["volume_24h"], 9_100_000.0)
 
-            # 2) voice_bull_v2: 5개국 프로필 + zh-TW 번체 음성 + atempo<=1.28 슬롯 압축 + bull_snort SFX
-            self.assertEqual(set(voice_bull_v2.MLA_VOICE_PROFILES.keys()), {"en", "ko", "ja", "de", "zh_tw"})
+            # 2) voice_bull_v2: 10개 로케일 프로필 + zh-TW 번체 + es-MX / ar-SA + atempo<=1.28 슬롯 압축
+            import copy_master
+            import post_templates
+            import config
+
+            self.assertFalse(bool(getattr(config, "USE_SIGNAL_VIDEO_V2", False)))
+            self.assertEqual(
+                set(voice_bull_v2.MLA_VOICE_PROFILES.keys()),
+                {"en", "ko", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+            )
+            self.assertEqual(
+                copy_master.SIGNAL_YOUTUBE_ACTIVE_LANGS,
+                ("en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"),
+            )
+            self.assertEqual(
+                copy_master.SIGNAL_MLA_DUB_LANGS,
+                ("ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"),
+            )
+            self.assertNotIn("ko", copy_master.SIGNAL_YOUTUBE_ACTIVE_LANGS)
             self.assertEqual(voice_bull_v2.canonical_lang("ko_jp"), "ja")
             self.assertEqual(voice_bull_v2.canonical_lang("zh-TW"), "zh_tw")
+            self.assertEqual(voice_bull_v2.canonical_lang("es-419"), "es")
+            self.assertEqual(voice_bull_v2.canonical_lang("ar-XA"), "ar")
+            self.assertEqual(voice_bull_v2.canonical_lang("pt-BR"), "pt_br")
+            self.assertEqual(voice_bull_v2.get_bull_voice_profile("es")["voice"], "es-MX-DaliaNeural")
+            self.assertEqual(voice_bull_v2.get_bull_voice_profile("ar")["voice"], "ar-SA-ZariyahNeural")
+            self.assertEqual(voice_bull_v2.get_bull_voice_profile("fr")["voice"], "fr-FR-DeniseNeural")
+            self.assertEqual(voice_bull_v2.get_bull_voice_profile("ru")["voice"], "ru-RU-SvetlanaNeural")
+            self.assertEqual(voice_bull_v2.get_bull_voice_profile("pt_br")["voice"], "pt-BR-FranciscaNeural")
             zh_prof = voice_bull_v2.get_bull_voice_profile("zh_tw")
             self.assertEqual(zh_prof["voice"], "zh-TW-HsiaoChenNeural")
             self.assertEqual(zh_prof["gtts_lang"], "zh-TW")
@@ -1775,7 +1805,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             for idx_s in range(len(segs) - 1):
                 self.assertLess(segs[idx_s]["t1"], segs[idx_s + 1]["t0"], f"overlap between {segs[idx_s]['key']} and {segs[idx_s+1]['key']}")
             for sg in segs:
-                for lk in ("tts_en", "tts_ko", "tts_ja", "tts_de", "tts_zh_tw"):
+                self.assertTrue(sg.get("ko_meaning"))
+                for lk in ("tts_en", "tts_ko", "tts_ja", "tts_de", "tts_zh_tw", "tts_es", "tts_ar", "tts_fr", "tts_ru", "tts_pt_br"):
+                    self.assertTrue(sg.get(lk), f"missing {lk} on {sg.get('key')}")
                     mla_audio_builder.assert_zero_tip_text(sg[lk])
                 self.assertFalse(mla_audio_builder.contains_simplified_cn(sg["tts_zh_tw"]))
                 for secret_kw in ("TTM", "Squeeze", "S-R Flip", "OI Ratio", "Funding", "RSI", "PPO"):
@@ -1785,6 +1817,21 @@ class TestOfflineIntegrity(unittest.TestCase):
                 if str(sg.get("key", "")).startswith("tp"):
                     t_num = int(sg["tier"])
                     self.assertGreaterEqual(sg["t0"], spec["tp_timings"][t_num]["arrivedAt"])
+
+            # V2 X(영어 원문 + 해시태그 <=2) · Rumble(영어 원문) · 텔레그램 한국어 안내 검증 + V1 스캐너 분리 확인
+            for probe_coin in (sample_res, dict(sample_res, symbol="1000BONKUSDT", base_coin="1000BONK", is_long_term=True)):
+                x_v2 = post_templates.build_v2_x_post_message(probe_coin)
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(x_v2))
+                self.assertLessEqual(copy_master.count_hashtags(x_v2), 2)
+                self.assertGreaterEqual(copy_master.count_hashtags(x_v2), 1)
+                mla_audio_builder.assert_zero_tip_text(x_v2)
+
+                tg_v2 = post_templates.build_v2_telegram_signal_bundle(probe_coin, duration_sec=102.0)
+                self.assertIn("공용 영문차트 마스터", tg_v2["video_caption_ko"])
+                self.assertIn("최대 2개 제한", tg_v2["x_guide_ko_html"])
+                self.assertIn("Rumble 영문 업로드", tg_v2["rumble_guide_ko_html"])
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_title_en"]))
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_description_en"]))
 
             long_spec = video_signal_v2._build_v2_signal_narration_spec(
                 sample_res, meta1, tps5, measured_durs={"profile": 18.0, "tp1": 16.0, "tp2": 15.0, "tp3": 15.0}
@@ -1946,11 +1993,18 @@ class TestOfflineIntegrity(unittest.TestCase):
                 df_syn, tf_syn = video_signal_v2._load_v2_15m_chart_df("SOONUSDT", False, allow_synthetic_candles=True, orig_price=1.0)
                 self.assertEqual(tf_syn, "15")
                 self.assertEqual(len(df_syn), 260)
+            self.assertEqual(v2_out["lang"], "en")
+            self.assertEqual(v2_out["unified_platforms"], ["x", "rumble", "youtube"])
             self.assertTrue(os.path.exists(v2_out["snapshot_path"]))
             self.assertTrue(os.path.exists(v2_out["recipe_path"]))
             with open(v2_out["recipe_path"], "r", encoding="utf-8") as rf:
                 rec_doc = json.load(rf)
             self.assertGreaterEqual(rec_doc["total_sec"], 102.0)
+            self.assertEqual(rec_doc["master_lang"], "en")
+            self.assertEqual(
+                rec_doc["active_locales"],
+                ["en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"],
+            )
             self.assertTrue(any(x["key"] == "bull_snort" and abs(x["at"] - rec_doc["bull_snort_at"]) < 0.02 for x in rec_doc["sfx_schedule"]))
 
     def test_step3_mla_and_weekly_report_builders(self):
@@ -2003,6 +2057,11 @@ class TestOfflineIntegrity(unittest.TestCase):
                         "tts_ja": "SOONを検出！最大TP5プラス50パーセントです。",
                         "tts_de": "SOON Signal erkannt bis plus 50 Prozent bei TP5.",
                         "tts_zh_tw": "即時偵測到 SOON，延伸目標高達 TP5 正 50%！",
+                        "tts_es": "¡Alerta en SOON hasta más 50 por ciento en TP5!",
+                        "tts_ar": "تنبيه صعودي لعملة SOON حتى موجب 50 بالمئة.",
+                        "tts_fr": "Alerte SOON jusqu'à plus 50 pour cent sur TP5.",
+                        "tts_ru": "Сигнал по SOON до плюс 50 процентов на TP5.",
+                        "tts_pt_br": "Alerta SOON até mais 50 por cento no TP5.",
                     }
                 ],
             }
@@ -2048,13 +2107,22 @@ class TestOfflineIntegrity(unittest.TestCase):
                 sig_pack = mla_audio_builder.build_signal_mla_pack(
                     rec_path, out_dir=mla_sig_dir, synth_audio=True, render_thumbs=True
                 )
-            self.assertEqual(set(sig_pack["audio_files"].keys()), {"ko", "ja", "de", "zh_tw"})
-            self.assertEqual(set(sig_pack["thumb_files"].keys()), {"ko", "ja", "de", "zh_tw"})
+            self.assertEqual(
+                set(sig_pack["audio_files"].keys()),
+                {"ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+            )
+            self.assertEqual(
+                set(sig_pack["thumb_files"].keys()),
+                {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+            )
             self.assertTrue(os.path.exists(sig_pack["meta_txt_path"]))
             self.assertTrue(os.path.exists(sig_pack["meta_json_path"]))
             with open(sig_pack["meta_json_path"], "r", encoding="utf-8") as mf:
                 meta_j = json.load(mf)
-            self.assertEqual(set(meta_j.keys()), {"en", "ko", "ja", "de", "zh_tw"})
+            self.assertEqual(
+                set(meta_j.keys()),
+                {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+            )
             with open(sig_pack["meta_txt_path"], "r", encoding="utf-8") as tf:
                 meta_txt_blob = tf.read()
             mla_audio_builder.assert_zero_tip_text(meta_txt_blob)
@@ -2062,13 +2130,16 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("00:00", meta_j["en"]["description"])
             self.assertNotIn("ttm", meta_j["en"]["description"].lower())
 
-            for lcode in ("ko", "ja", "de", "zh_tw"):
+            for lcode in ("en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"):
                 th_html = mla_audio_builder.render_signal_thumbnail_html(
                     "SOONUSDT", "SOON", sample_recipe["display_tps"], sample_recipe["coin_meta"], icon_b64=fake_uri, lang=lcode
                 )
                 self.assertIn("window.renderCyberBull3D", th_html)
                 self.assertIn("$SOON", th_html)
                 self.assertNotIn("('SOON'", th_html)
+                if lcode == "ar":
+                    self.assertIn('dir="rtl"', th_html)
+                    self.assertIn('dir="ltr"', th_html)
                 mla_audio_builder.assert_zero_tip_text(th_html)
 
             # 2) weekly_report_builder: 명령 파서 + TOP3 SL 배제 + Monday Regret Score TOP 2
@@ -2448,9 +2519,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             # 3) 워크플로우 YAML 존재 및 핵심 지시어 확인
             repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             for wf_name, must_tokens in (
-                ("test_v2_media.yml", ("workflow_dispatch", "video_signal_v2.py")),
+                ("test_v2_media.yml", ("workflow_dispatch", "video_signal_v2.py", "default: 'en'")),
                 ("weekly_video_report.yml", ("0 0 * * 1", "workflow_dispatch", "upload-artifact@v4", "weekly_outputs/", "lightweight-charts.standalone.production.js", "--lang")),
-                ("mla_dub_pack.yml", ("workflow_dispatch", "mla_audio_builder.py", "upload-artifact@v4", "mla_outputs/")),
+                ("mla_dub_pack.yml", ("workflow_dispatch", "mla_audio_builder.py", "upload-artifact@v4", "mla_outputs/", "ja,de,zh_tw,es,ar,fr,ru,pt_br")),
             ):
                 wf_path = os.path.join(repo_root, ".github", "workflows", wf_name)
                 self.assertTrue(os.path.exists(wf_path), f"missing workflow {wf_path}")

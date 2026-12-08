@@ -8,6 +8,11 @@ on:
         required: true
         default: 'SOON'
         type: string
+      langs:
+        description: 'MLA dubbing languages (default Tier 1~3: ja,de,zh_tw,es,ar,fr,ru,pt_br)'
+        required: false
+        default: 'ja,de,zh_tw,es,ar,fr,ru,pt_br'
+        type: string
 
 concurrency:
   group: bcs-mla-dub-pack
@@ -52,15 +57,17 @@ jobs:
             playwright install chromium
           fi
 
-      - name: Ensure ffmpeg & fonts-noto-cjk
+      - name: Ensure ffmpeg & Noto multilingual fonts
         run: |
           NEED_UPDATE=0
           which ffmpeg >/dev/null 2>&1 || NEED_UPDATE=1
           fc-list :lang=ko 2>/dev/null | grep -qi noto || NEED_UPDATE=1
+          fc-list :lang=ar 2>/dev/null | grep -qi noto || NEED_UPDATE=1
           if [ "$NEED_UPDATE" -eq 1 ]; then
             sudo apt-get update -qq
             which ffmpeg >/dev/null 2>&1 || sudo apt-get install -y -qq ffmpeg
             fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk
+            fc-list :lang=ar 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-core fonts-dejavu-core
           fi
 
       - name: Run mla_audio_builder.py
@@ -70,7 +77,8 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           TARGET_SYMBOL: ${{ inputs.symbol }}
-        run: python mla_audio_builder.py --symbol "$TARGET_SYMBOL"
+          TARGET_LANGS: ${{ inputs.langs }}
+        run: python mla_audio_builder.py --symbol "$TARGET_SYMBOL" --langs "$TARGET_LANGS"
 
       - name: Upload MLA output pack
         if: always()
