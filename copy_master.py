@@ -567,7 +567,7 @@ def build_v2_x_post_message(res, display_tps=None):
         f"🔺 {prefix}${base} ({symbol}) | {BRAND_FULL} Live Detection\n\n"
         f"- Detected Price: {_fmt_price_local(e_low)} ~ {_fmt_price_local(e_high)} USDT\n"
         f"- Max Reference Result (TP5): +{tp5_pct:.1f}% ({tp5_px_str})\n\n"
-        "Check the full breakdown in the video, with exact detection conditions revealed in our upcoming result video!\n"
+        "Check the full details in the video!\n"
         "Did you find these scanner outputs helpful?\n\n"
         f"{hashtags}\n\n"
         f"{X_DISCLAIMER_EN_COPY}"
@@ -601,8 +601,7 @@ def build_v2_rumble_signal_post_message(res, display_tps=None):
         f"${base} ({symbol})\n"
         f"- Detected Price: {_fmt_price_local(e_low)} ~ {_fmt_price_local(e_high)} USDT\n"
         f"- Max Reference Result (TP5): +{tp5_pct:.1f}% ({tp5_px_str})\n\n"
-        "Watch the full chart progression in this video!\n"
-        "The exact scanner conditions that triggered this detection will be revealed in our upcoming result video.\n"
+        "Check the full details in this video!\n"
         "Did you find these scanner outputs helpful?\n\n"
         f"{hashtags_en}\n\n"
         f"{RUMBLE_DISCLAIMER_EN_COPY}"
@@ -665,10 +664,10 @@ def get_signal_thumbnail_copy(lang_key="en", tp5_pct=0.0):
     tp5_pct_f = to_float(tp5_pct, 0.0)
     has_pct = tp5_pct_f > 0
     return {
-        "kicker": "BULLISH COIN SCANNER · LIVE DETECTION",
-        "tp_line": f"MAX TARGET TP5 +{tp5_pct_f:.0f}%" if has_pct else "TP1-TP5 SCANNER MAP",
+        "kicker": "BULLISH COIN SCANNER",
+        "tp_line": f"MAX RESULT TP5 +{tp5_pct_f:.0f}%" if has_pct else "TP1-TP5 SCANNER RESULT MAP",
         "mystery": "Detection Conditions Revealed Next Video!",
-        "ko_note": "블리쉬 코인 스캐너 · 실시간 포착 (감지 조건 추후 결과 영상 공개)",
+        "ko_note": "블리쉬 코인 스캐너 (감지 조건 추후 결과 영상 공개)",
         "bull_mood": "heart",
         "rtl": False,
     }

@@ -273,27 +273,69 @@ def _base_coin_str(sym):
 def _normalize_peak_pick(rec):
     sym = _norm_sym(rec.get("symbol"))
     base = _base_coin_str(rec.get("base_coin") or sym)
-    price = to_float(rec.get("price"), 1.0)
-    mfe = max(to_float(rec.get("max_favorable_pct"), 0.0), to_float(rec.get("peak_pct"), 0.0))
-    if mfe <= 0 and to_float(rec.get("tp3"), 0.0) > price > 0:
-        mfe = round(((to_float(rec.get("tp3")) - price) / price) * 100.0, 1)
     cond = _extract_condition_snapshot(rec)
-    sl_p = to_float(rec.get("stop_price"), price * (0.80 if cond["track_type"] == "TRACK_D" else 0.94))
-    tp1_p = to_float(rec.get("tp1"), price * 1.06)
-    tp2_p = to_float(rec.get("tp2"), price * 1.12)
-    tp3_p = to_float(rec.get("tp3"), price * max(1.18, 1.0 + mfe / 100.0 * 0.72))
+    mfe = max(to_float(rec.get("max_favorable_pct"), 0.0), to_float(rec.get("peak_pct"), 0.0))
+    sl_pct_val = abs(to_float(rec.get("sl_pct"), 20.0 if cond["track_type"] == "TRACK_D" else 6.0))
+    sl_pct = -round(sl_pct_val if sl_pct_val > 0 else 6.0, 2)
+
+    raw_tps = list(rec.get("tps") or [])
+    tp1_raw = to_float(raw_tps[0] if len(raw_tps) >= 1 else rec.get("tp1"), 0.0)
+    tp2_raw = to_float(raw_tps[1] if len(raw_tps) >= 2 else rec.get("tp2"), 0.0)
+    tp3_raw = to_float(raw_tps[2] if len(raw_tps) >= 3 else rec.get("tp3"), 0.0)
+    init_sl = to_float(rec.get("initial_stop_price"), 0.0)
+    cur_sl = to_float(rec.get("stop_price"), 0.0)
+    max_hi = to_float(rec.get("max_high_price") or rec.get("peak_price"), 0.0)
+
+    price = to_float(rec.get("price") or rec.get("entry_price"), 0.0)
+    if price <= 0 and init_sl > 0 and 0 < abs(sl_pct) < 90:
+        price = round(init_sl / (1.0 - abs(sl_pct) / 100.0), 8)
+    if price <= 0 and max_hi > 0 and mfe > 0:
+        price = round(max_hi / (1.0 + mfe / 100.0), 8)
+    if price <= 0 and tp1_raw > 0:
+        price = round(tp1_raw / 1.06, 8)
+    if price <= 0:
+        price = 1.0
+
+    if mfe <= 0 and tp3_raw > price > 0:
+        mfe = round(((tp3_raw - price) / price) * 100.0, 1)
+
+    if 0 < init_sl < price:
+        sl_p = init_sl
+    elif 0 < cur_sl < price:
+        sl_p = cur_sl
+    else:
+        sl_p = price * (1.0 - abs(sl_pct) / 100.0)
+
+    tp1_p = tp1_raw if tp1_raw > price else price * 1.06
+    tp2_p = tp2_raw if tp2_raw > tp1_p else price * max(1.12, 1.0 + mfe / 100.0 * 0.45)
+    tp3_p = tp3_raw if tp3_raw > tp2_p else price * max(1.18, 1.0 + mfe / 100.0 * 0.72)
+    peak_p = max_hi if max_hi > price else price * (1.0 + max(0.05, mfe / 100.0))
+
+    created_at = _to_ts_sec(rec.get("created_at"), time.time() - 86400)
+    peak_at = _to_ts_sec(rec.get("peak_ts_ms"), 0.0)
+    hold_min = to_float(rec.get("hold_minutes"), 0.0)
+    closed_at = _to_ts_sec(
+        rec.get("closed_at") or rec.get("tp3_at") or rec.get("be_at") or rec.get("last_checked_ts"),
+        0.0,
+    )
+    if closed_at <= created_at:
+        closed_at = max(created_at + max(3600.0, hold_min * 60.0), peak_at, created_at + 12 * 3600.0)
+
     out = {
         "symbol": sym,
         "base_coin": base,
         "price": price,
         "stop_price": sl_p,
+        "sl_pct": sl_pct,
         "tp1": tp1_p,
         "tp2": tp2_p,
         "tp3": tp3_p,
+        "peak_price": peak_p,
         "max_favorable_pct": round(mfe, 2),
         "peak_pct": round(mfe, 2),
-        "created_at": _to_ts_sec(rec.get("created_at"), time.time() - 86400),
-        "closed_at": _to_ts_sec(rec.get("closed_at") or rec.get("tp3_at"), time.time()),
+        "created_at": created_at,
+        "closed_at": closed_at,
+        "peak_at": peak_at,
         "snapshot_path": str(rec.get("snapshot_path") or ""),
         "tp1_hit": bool(rec.get("tp1_hit", True)),
         "tp2_hit": bool(rec.get("tp2_hit", True)),
@@ -410,17 +452,27 @@ def _compute_regret_score(rec, pm_rec=None):
         l_de = f"Starkes Signal ({sig_score} Pkt.), aber durch BTC ({btc_1h:+.1f}%) invalidiert: Risiko im Bärenmarkt reduzieren."
         l_zh = f"比特幣急跌 ({btc_1h:+.1f}%) 壓抑高分 ({sig_score}分) 結構，大盤轉弱時需降低倉位比重。"
 
-    price = to_float(rec.get("price"), to_float(pm.get("price"), 1.0))
-    sl_p = to_float(rec.get("stop_price"), price * (1.0 + actual_sl / 100.0))
+    price = to_float(rec.get("price") or rec.get("entry_price") or pm.get("entry_price") or pm.get("price"), 0.0)
+    init_sl = to_float(rec.get("initial_stop_price") or pm.get("initial_stop_price"), 0.0)
+    cur_sl = to_float(rec.get("stop_price") or pm.get("stop_price"), 0.0)
+    if price <= 0 and init_sl > 0:
+        price = round(init_sl / max(0.1, 1.0 + actual_sl / 100.0), 8)
+    if price <= 0:
+        price = 1.0
+    sl_p = init_sl if (0 < init_sl < price) else (cur_sl if (0 < cur_sl < price) else price * (1.0 + actual_sl / 100.0))
+    raw_tps = list(rec.get("tps") or pm.get("tps") or [])
+    tp1_r = to_float(raw_tps[0] if len(raw_tps) >= 1 else rec.get("tp1"), 0.0)
+    tp2_r = to_float(raw_tps[1] if len(raw_tps) >= 2 else rec.get("tp2"), 0.0)
+    tp3_r = to_float(raw_tps[2] if len(raw_tps) >= 3 else rec.get("tp3"), 0.0)
     cond = _extract_condition_snapshot({**pm, **rec, "score": sig_score})
     return {
         "symbol": sym,
         "base_coin": base,
         "price": price,
         "stop_price": sl_p,
-        "tp1": to_float(rec.get("tp1"), price * 1.06),
-        "tp2": to_float(rec.get("tp2"), price * 1.12),
-        "tp3": to_float(rec.get("tp3"), price * 1.18),
+        "tp1": tp1_r if tp1_r > price else price * 1.06,
+        "tp2": tp2_r if tp2_r > price else price * 1.12,
+        "tp3": tp3_r if tp3_r > price else price * 1.18,
         "regret_score": round(r_score, 2),
         "sl_pct": round(actual_sl, 2),
         "actual_sl_pct": round(actual_sl, 2),
@@ -609,10 +661,15 @@ def _make_synthetic_candles(
 
 
 def _load_report_coin_candles(item, is_missed=False, allow_synthetic=False):
-    """포착영상(V2 260봉 15m/1H · MA5/9/20 · 거래량)과 동일한 무손실 캔들 로더 (다운샘플링 생략 제거)"""
+    """포착영상(V2 260봉 15m/1H/4H · MA5/9/20 · 거래량)과 동일한 무손실 캔들 로더 (가격 일관성 검증 포함)"""
     symbol = item["symbol"]
+    entry_p = to_float(item.get("price") or item.get("entry_price"), 0.0)
     created_ms = int(_to_ts_sec(item.get("created_at"), time.time() - 3 * 86400) * 1000)
-    end_ms = int(_to_ts_sec(item.get("sl_at") if is_missed else item.get("closed_at"), time.time()) * 1000)
+    end_raw_sec = max(
+        _to_ts_sec(item.get("sl_at") if is_missed else item.get("closed_at"), time.time()),
+        _to_ts_sec(item.get("peak_at"), 0.0),
+    )
+    end_ms = int(end_raw_sec * 1000)
     if is_missed:
         end_ms += 24 * 3600 * 1000
     if end_ms <= created_ms + 3600 * 1000:
@@ -621,14 +678,15 @@ def _load_report_coin_candles(item, is_missed=False, allow_synthetic=False):
     post_span_ms = max(3600 * 1000, end_ms - created_ms)
     if post_span_ms <= 165 * 900 * 1000:
         iv_plan = [("15", 900, "15m"), ("60", 3600, "1H")]
-    elif post_span_ms <= 175 * 3600 * 1000:
-        iv_plan = [("60", 3600, "1H"), ("240", 14400, "4H")]
+    elif post_span_ms <= 195 * 3600 * 1000:
+        iv_plan = [("60", 3600, "1H"), ("240", 14400, "4H"), ("15", 900, "15m")]
     else:
         iv_plan = [("240", 14400, "4H"), ("60", 3600, "1H")]
 
     df = pd.DataFrame()
     chosen_tf, chosen_step = iv_plan[0][2], iv_plan[0][1]
     if not allow_synthetic:
+        best_fb = (pd.DataFrame(), chosen_tf, chosen_step)
         for iv_code, step_s, tf_lbl in iv_plan:
             try:
                 win_start = end_ms - V2_CHART_CANDLE_LIMIT * step_s * 1000
@@ -640,11 +698,20 @@ def _load_report_coin_candles(item, is_missed=False, allow_synthetic=False):
                     max_bars=V2_CHART_CANDLE_LIMIT + 40,
                 )
                 if df_try is not None and not df_try.empty and len(df_try) >= 20:
-                    df = df_try
-                    chosen_tf, chosen_step = tf_lbl, step_s
-                    break
+                    med_p = to_float(df_try["close"].median(), 0.0)
+                    if entry_p > 0 and med_p > 0 and not (0.04 <= (med_p / entry_p) <= 25.0):
+                        print(f"[리포트 캔들 스케일 불일치 스킵] {symbol} ({iv_code}): med={med_p}, entry={entry_p}")
+                        continue
+                    if len(df_try) >= 85:
+                        df = df_try
+                        chosen_tf, chosen_step = tf_lbl, step_s
+                        break
+                    if best_fb[0].empty or len(df_try) > len(best_fb[0]):
+                        best_fb = (df_try, tf_lbl, step_s)
             except Exception as e:
                 print(f"[리포트 캔들 조회 경고] {symbol} ({iv_code}): {e}")
+        if df.empty and not best_fb[0].empty:
+            df, chosen_tf, chosen_step = best_fb
 
     if not df.empty and len(df) >= 20:
         df = (
@@ -659,7 +726,9 @@ def _load_report_coin_candles(item, is_missed=False, allow_synthetic=False):
 
         ts_arr = df["timestamp"].astype("int64").values
         matches = np.where(ts_arr <= created_ms)[0]
-        entry_idx = int(matches[-1]) if len(matches) > 0 else min(len(df) // 2, len(df) - 12)
+        entry_idx = int(matches[-1]) if len(matches) > 0 else min(max(8, len(df) // 4), max(8, len(df) - 16))
+        if entry_idx < 8 and len(df) >= 28:
+            entry_idx = 8
         if entry_idx >= len(df) - 6 and len(df) >= 24:
             entry_idx = max(12, len(df) - 12)
         candles = [
@@ -681,7 +750,7 @@ def _load_report_coin_candles(item, is_missed=False, allow_synthetic=False):
         return candles, entry_idx
 
     return _make_synthetic_candles(
-        item.get("price", 1.0),
+        entry_p if entry_p > 0 else 1.0,
         target_peak_pct=to_float(item.get("max_favorable_pct") if is_missed else item.get("peak_pct", 25.0), 25.0),
         sl_pct=to_float(item.get("sl_pct", -6.0), -6.0),
         is_missed=is_missed,
@@ -1009,15 +1078,21 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
         base_c = str(raw_it.get("baseCoin") or _base_coin_str(raw_it.get("symbol")))
         sym_c = str(raw_it.get("symbol") or f"{base_c}USDT").upper()
         is_m = bool(raw_it.get("isMissed"))
-        entry_p = max(1e-8, to_float(raw_it.get("price"), 1.0))
-        sl_p = to_float(raw_it.get("stopPrice"), entry_p * 0.94)
+        entry_p = max(1e-8, to_float(raw_it.get("price") or raw_it.get("entry_price"), 1.0))
+        sl_pct = to_float(raw_it.get("slPct"), -6.0)
+        if sl_pct > 0:
+            sl_pct = -sl_pct
+        sl_p = to_float(raw_it.get("stopPrice"), entry_p * (1.0 - abs(sl_pct) / 100.0))
+        if sl_p <= 0 or sl_p >= entry_p:
+            sl_p = entry_p * (1.0 - max(0.02, abs(sl_pct) / 100.0))
         tp1_p = to_float(raw_it.get("tp1"), entry_p * 1.06)
         tp2_p = to_float(raw_it.get("tp2"), entry_p * 1.12)
         tp3_p = to_float(raw_it.get("tp3"), entry_p * 1.18)
         peak_pct = to_float(raw_it.get("peakPct"), 0.0)
-        sl_pct = to_float(raw_it.get("slPct"), -6.0)
         mfe_pct = to_float(raw_it.get("maxFavorablePct"), 0.0)
         post_hi_pct = to_float(raw_it.get("postHighPct"), 0.0)
+        raw_peak_p = to_float(raw_it.get("peakPrice"), 0.0)
+        peak_p = raw_peak_p if raw_peak_p > entry_p else entry_p * (1.0 + max(0.05, peak_pct / 100.0))
 
         candles_raw = list(raw_it.get("candles") or [])
         entry_idx = int(to_float(raw_it.get("entryBarIdx"), max(0, len(candles_raw) // 2)))
@@ -1027,7 +1102,26 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
         tz_off = 0 if is_en else (9 * 3600)
         tz_lbl = "UTC" if is_en else "KST"
 
+        pre_bars = candles_raw[: max(1, entry_idx + 1)] if candles_raw else []
+        pre_lo = min([to_float(b.get("l"), entry_p) for b in pre_bars] + [sl_p * 0.99, entry_p * 0.96]) if pre_bars else min(sl_p, entry_p * 0.94)
+        pre_hi = max([to_float(b.get("h"), entry_p) for b in pre_bars] + [entry_p * 1.12]) if pre_bars else entry_p * 1.12
+        if pre_hi <= pre_lo:
+            pre_lo, pre_hi = entry_p * 0.94, entry_p * 1.10
+        pre_span = max(pre_hi - pre_lo, entry_p * 0.05)
+        post_hi_all = max([to_float(b.get("h"), peak_p) for b in candles_raw] + [peak_p]) if candles_raw else peak_p
+        up_comp = float(np.clip((pre_span * 1.05) / max(post_hi_all - pre_hi, entry_p * 0.05), 0.16, 1.0)) if post_hi_all > pre_hi else 1.0
+        down_comp = float(np.clip((pre_span * 0.25) / max(pre_lo - sl_p, entry_p * 0.01), 0.18, 1.0)) if sl_p < pre_lo else 1.0
+
+        def _fwd_w(val):
+            v = to_float(val, entry_p)
+            if v > pre_hi:
+                return pre_hi + (v - pre_hi) * up_comp
+            if v < pre_lo:
+                return pre_lo - (pre_lo - v) * down_comp
+            return v
+
         c_list, v_list, m5_list, m9_list, m20_list, t_strs = [], [], [], [], [], []
+        c_raw_vals = []
         last_t = -1
         for b in candles_raw:
             ts_raw = int(to_float(b.get("t"), 0))
@@ -1043,36 +1137,37 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
             m5 = to_float(b.get("ma5"), c)
             m9 = to_float(b.get("ma9"), c)
             m20 = to_float(b.get("ma20"), c)
-            c_list.append({"time": t_s, "open": o, "high": h, "low": l, "close": c})
+            c_list.append({"time": t_s, "open": _fwd_w(o), "high": _fwd_w(h), "low": _fwd_w(l), "close": _fwd_w(c)})
+            c_raw_vals.append({"o": o, "h": h, "l": l, "c": c, "m5": m5, "m9": m9, "m20": m20})
             v_list.append({"time": t_s, "value": v, "color": "rgba(16,185,129,0.40)" if c >= o else "rgba(239,68,68,0.40)"})
-            m5_list.append({"time": t_s, "value": m5})
-            m9_list.append({"time": t_s, "value": m9})
-            m20_list.append({"time": t_s, "value": m20})
+            m5_list.append({"time": t_s, "value": _fwd_w(m5)})
+            m9_list.append({"time": t_s, "value": _fwd_w(m9)})
+            m20_list.append({"time": t_s, "value": _fwd_w(m20)})
             if ts_raw > 0:
                 t_strs.append(datetime.fromtimestamp(ts_raw + tz_off, tz=timezone.utc).strftime(f"%Y-%m-%d %H:%M {tz_lbl}"))
             else:
                 t_strs.append(tz_lbl)
 
-        ws_cnt = max(36, min(110, int(round(len(c_list) * 0.30)))) if c_list else 0
+        ws_cnt = max(54, min(115, int(round(len(c_list) * 0.40)))) if c_list else 0
         ws_tail = [{"time": c_list[-1]["time"] + (i * step_sec)} for i in range(1, ws_cnt + 1)] if c_list else []
 
         sl_bar_idx = entry_idx
         mfe_bar_idx = entry_idx
         post_bar_idx = entry_idx
         peak_bar_idx = entry_idx
-        if c_list:
-            post_bars = list(enumerate(c_list))[entry_idx:]
+        if c_raw_vals:
+            post_bars = list(enumerate(c_raw_vals))[entry_idx:]
             if is_m:
-                sl_hits = [i for i, bb in post_bars if bb["low"] <= sl_p or bb["close"] <= sl_p]
-                sl_bar_idx = sl_hits[0] if sl_hits else min(len(c_list) - 1, entry_idx + max(4, (len(c_list) - entry_idx) // 3))
-                before_sl = c_list[entry_idx:max(entry_idx + 1, sl_bar_idx + 1)]
+                sl_hits = [i for i, bb in post_bars if bb["l"] <= sl_p or bb["c"] <= sl_p]
+                sl_bar_idx = sl_hits[0] if sl_hits else min(len(c_raw_vals) - 1, entry_idx + max(4, (len(c_raw_vals) - entry_idx) // 3))
+                before_sl = c_raw_vals[entry_idx:max(entry_idx + 1, sl_bar_idx + 1)]
                 if before_sl:
-                    mfe_bar_idx = entry_idx + int(np.argmax([bb["high"] for bb in before_sl]))
-                after_sl = c_list[sl_bar_idx:]
+                    mfe_bar_idx = entry_idx + int(np.argmax([bb["h"] for bb in before_sl]))
+                after_sl = c_raw_vals[sl_bar_idx:]
                 if after_sl:
-                    post_bar_idx = sl_bar_idx + int(np.argmax([bb["high"] for bb in after_sl]))
+                    post_bar_idx = sl_bar_idx + int(np.argmax([bb["h"] for bb in after_sl]))
             elif post_bars:
-                peak_bar_idx = entry_idx + int(np.argmax([bb["high"] for _, bb in post_bars]))
+                peak_bar_idx = entry_idx + int(np.argmax([bb["h"] for _, bb in post_bars]))
 
         dec = 6 if entry_p < 0.01 else (5 if entry_p < 1 else (4 if entry_p < 10 else (3 if entry_p < 1000 else 2)))
         atype_raw = str(raw_it.get("autopsyType") or "STRUCTURE_BREAK")
@@ -1090,6 +1185,8 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
         else:
             prof_meta = f"{raw_it.get('sector') or 'Perpetual Altcoin'} · 시총 {raw_it.get('mcStr') or 'N/A'} · 24H {raw_it.get('volStr') or 'N/A'}"
 
+        mfe_p = entry_p * (1.0 + max(0.0, mfe_pct / 100.0))
+        post_hi_p = entry_p * (1.0 + max(0.0, post_hi_pct / 100.0))
         localized_items.append({
             "key": f"{sym_c}_{'M' if is_m else 'W'}_{len(localized_items)}",
             "symbol": sym_c,
@@ -1098,19 +1195,30 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
             "tfName": tf_name,
             "stepSec": step_sec,
             "decimals": dec,
-            "price": entry_p,
-            "stopPrice": sl_p,
-            "tp1": tp1_p,
-            "tp2": tp2_p,
-            "tp3": tp3_p,
-            "peakPrice": round(max(tp3_p, entry_p * (1.0 + max(0.05, peak_pct / 100.0))), 6),
-            "mfePrice": round(entry_p * (1.0 + max(0.0, mfe_pct / 100.0)), 6),
-            "postHighPrice": round(entry_p * (1.0 + max(0.0, post_hi_pct / 100.0)), 6),
+            "highPiv": pre_hi,
+            "lowPiv": pre_lo,
+            "upComp": up_comp,
+            "downComp": down_comp,
+            "price": round(_fwd_w(entry_p), 8),
+            "rawPrice": entry_p,
+            "stopPrice": round(_fwd_w(sl_p), 8),
+            "rawStopPrice": sl_p,
+            "tp1": round(_fwd_w(tp1_p), 8),
+            "tp2": round(_fwd_w(tp2_p), 8),
+            "tp3": round(_fwd_w(tp3_p), 8),
+            "peakPrice": round(_fwd_w(peak_p), 8),
+            "rawPeakPrice": round(peak_p, 8),
+            "tp1Reached": bool(peak_p >= tp1_p * 0.995),
+            "tp2Reached": bool(peak_p >= tp2_p * 0.995),
+            "tp3Reached": bool(peak_p >= tp3_p * 0.995),
+            "mfePrice": round(_fwd_w(mfe_p), 8),
+            "postHighPrice": round(_fwd_w(post_hi_p), 8),
             "priceStr": fmt_price(entry_p),
             "slStr": fmt_price(sl_p),
             "tp1Str": fmt_price(tp1_p),
             "tp2Str": fmt_price(tp2_p),
             "tp3Str": fmt_price(tp3_p),
+            "peakStr": fmt_price(peak_p),
             "tp1Pct": round(((tp1_p - entry_p) / entry_p) * 100.0, 1),
             "tp2Pct": round(((tp2_p - entry_p) / entry_p) * 100.0, 1),
             "tp3Pct": round(((tp3_p - entry_p) / entry_p) * 100.0, 1),
@@ -1138,6 +1246,7 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
             "postBarIdx": post_bar_idx,
             "peakBarIdx": peak_bar_idx,
             "candles": c_list,
+            "cRaw": c_raw_vals,
             "wsTail": ws_tail,
             "vol": v_list,
             "ma5": m5_list,
@@ -1241,15 +1350,11 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
 #v2-shell{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;display:flex;position:relative;z-index:10}}
 .left-col{{width:{V2_LEFT_W}px;height:{VIDEO_H_16X9}px;display:flex;flex-direction:column;border-right:1.5px solid rgba(56,189,248,0.22);position:relative}}
 .right-col{{width:{V2_RIGHT_W}px;height:{VIDEO_H_16X9}px;display:flex;flex-direction:column;padding:10px 14px;gap:7px;background:linear-gradient(180deg,#081124 0%,#050915 100%);overflow:hidden}}
-.topbar{{height:{V2_TOP_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#09142b;border-bottom:1px solid rgba(56,189,248,0.2);white-space:nowrap}}
+.topbar{{height:{V2_TOP_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#09142b;border-bottom:1px solid rgba(56,189,248,0.22);white-space:nowrap}}
 .sym-main{{font-size:28px;font-weight:900;color:#fff;letter-spacing:0.4px;white-space:nowrap}}
 .tf-pill{{font-size:15px;font-weight:800;color:#38bdf8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.38);padding:4px 13px;border-radius:999px;white-space:nowrap}}
 .tv-ohlc{{display:flex;gap:10px;font-size:15.5px;font-weight:800;color:#94a3b8;white-space:nowrap}}
 .tv-val-up{{color:#26a69a}}.tv-val-dn{{color:#ef5350}}
-.chap-bar{{height:{V2_CHAP_H}px;background:#060c1d;display:flex;align-items:center;padding:0 18px;gap:12px;border-bottom:1px solid rgba(148,163,184,0.14);white-space:nowrap}}
-.chap-track{{flex:1;height:7px;background:rgba(148,163,184,0.2);border-radius:999px;overflow:hidden}}
-.chap-fill{{height:100%;width:0%;background:linear-gradient(90deg,#00e5ff,#00ff9d);border-radius:999px}}
-.chap-lbl{{font-size:15px;font-weight:800;color:#67e8f9;min-width:360px;white-space:nowrap}}
 .chart-stage{{position:relative;width:{V2_LEFT_W}px;height:{V2_STAGE_H}px;background:#050814;overflow:hidden}}
 #chart-el{{position:absolute;inset:4px 4px 4px 4px}}
 .ma-legend{{position:absolute;top:12px;left:16px;z-index:8;display:flex;gap:16px;background:rgba(6,12,28,0.90);border:1px solid #24304a;border-radius:8px;padding:6px 15px;font-size:15.5px;font-weight:800}}
@@ -1258,18 +1363,18 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
 .tv-zone-amber{{position:absolute;background:rgba(250,204,21,0.09);border-top:1px dashed rgba(250,204,21,0.55)}}
 .tv-zone-red{{position:absolute;background:rgba(239,68,68,0.14);border-bottom:1.5px dashed rgba(248,113,113,0.68)}}
 #arrow-svg{{position:absolute;inset:4px;width:{V2_LEFT_W - 8}px;height:{V2_STAGE_H - 8}px;pointer-events:none;z-index:10;opacity:0}}
-.tp-tag,.tv-tag{{position:absolute;padding:6px 13px;border-radius:8px;font-size:16px;font-weight:900;color:#04101f;box-shadow:0 4px 14px rgba(0,0,0,0.45);opacity:0;white-space:nowrap;z-index:11}}
+.tp-tag,.tv-tag{{position:absolute;padding:6px 12px;border-radius:8px;font-size:15.5px;font-weight:900;color:#04101f;box-shadow:0 4px 14px rgba(0,0,0,0.48);opacity:0;white-space:nowrap;z-index:11}}
 .tv-measure-box{{position:absolute;background:rgba(16,185,129,0.95);color:#fff;font-size:17px;font-weight:900;padding:7px 15px;border-radius:9px;border:1.5px solid #34d399;opacity:0;z-index:12;white-space:nowrap}}
 
 #before-layer{{position:absolute;inset:0;background:#050814;z-index:22;display:none;align-items:center;justify-content:center;overflow:hidden}}
 .before-img{{width:100%;height:100%;object-fit:contain;transform-origin:center center}}
 .before-pill{{position:absolute;top:16px;left:18px;background:rgba(6,14,32,0.92);border:1.5px solid #38bdf8;color:#67e8f9;padding:8px 18px;border-radius:999px;font-size:17px;font-weight:900;letter-spacing:0.4px;z-index:25}}
 
-#reveal-float-card{{position:absolute;top:58px;left:18px;max-width:740px;background:rgba(6,14,32,0.93);backdrop-filter:blur(8px);border:2px solid #00ff9d;border-radius:16px;padding:16px 22px;z-index:28;display:none;box-shadow:0 12px 34px rgba(0,0,0,0.68)}}
-#reveal-float-card.missed{{border-color:#ff4d6d;background:rgba(24,8,16,0.93)}}
-.rfc-kicker{{font-size:16px;font-weight:900;letter-spacing:0.6px;margin-bottom:6px}}
-.rfc-title{{font-size:25px;font-weight:950;color:#ffffff;margin-bottom:8px}}
-.rfc-bullets{{list-style:none;display:flex;flex-direction:column;gap:5px;font-size:18px;font-weight:700;color:#e2e8f0;line-height:1.32}}
+#reveal-float-card{{position:absolute;top:56px;left:14px;max-width:560px;background:rgba(6,14,32,0.88);backdrop-filter:blur(8px);border:1.8px solid #00ff9d;border-radius:14px;padding:11px 16px;z-index:28;display:none;box-shadow:0 10px 28px rgba(0,0,0,0.64)}}
+#reveal-float-card.missed{{border-color:#ff4d6d;background:rgba(24,8,16,0.90)}}
+.rfc-kicker{{font-size:13.5px;font-weight:900;letter-spacing:0.5px;margin-bottom:4px}}
+.rfc-title{{font-size:21px;font-weight:950;color:#ffffff;margin-bottom:6px;line-height:1.18}}
+.rfc-bullets{{list-style:none;display:flex;flex-direction:column;gap:4px;font-size:15.5px;font-weight:700;color:#e2e8f0;line-height:1.25}}
 
 .footbar{{height:{V2_FOOT_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#060c1d;border-top:1px solid rgba(148,163,184,0.14);font-size:14.5px;font-weight:700;color:#94a3b8;white-space:nowrap}}
 
@@ -1299,16 +1404,16 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
 .wave-row{{display:flex;align-items:center;gap:4px;height:20px}}
 .wbar{{width:4px;background:#00ff9d;border-radius:2px}}
 
-#fullscreen-scene{{position:absolute;left:0;right:0;top:0;bottom:{V2_SUB_DOCK_H + V2_FOOT_H}px;z-index:55;background:radial-gradient(circle at 14% 20%, rgba(0,230,118,0.16), transparent 44%),radial-gradient(circle at 86% 24%, rgba(56,189,248,0.16), transparent 46%),#050814;display:none;flex-direction:column;padding:24px 48px 24px 48px;gap:20px}}
-.fs-hdr{{height:66px;display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid rgba(56,189,248,0.24);padding-bottom:12px}}
+#fullscreen-scene{{position:absolute;left:0;right:0;top:{V2_SUB_DOCK_H}px;bottom:{V2_FOOT_H}px;z-index:55;background:radial-gradient(circle at 14% 20%, rgba(0,230,118,0.16), transparent 44%),radial-gradient(circle at 86% 24%, rgba(56,189,248,0.16), transparent 46%),#050814;display:none;flex-direction:column;padding:18px 48px 20px 48px;gap:18px}}
+.fs-hdr{{height:60px;display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid rgba(56,189,248,0.24);padding-bottom:10px}}
 .fs-grid{{flex:1;display:grid;grid-template-columns:1.35fr 0.65fr;gap:30px;align-items:center}}
 .fs-card{{background:rgba(15,23,42,0.92);border:1.8px solid #334155;border-radius:20px;padding:20px 24px}}
 
-/* 포착영상 V2 동일: 거래량 아래 · 면책바(.footbar) 바로 위 전용 자막 바(.sub-dock) */
-.sub-dock{{height:{V2_SUB_DOCK_H}px;padding:4px 18px;background:#050a18;border-top:1px solid rgba(56,189,248,0.22);display:flex;align-items:center;justify-content:center;position:relative;z-index:75;flex-shrink:0}}
+/* 포착영상 V2 동일: 상단 종목명 헤더(.topbar) 바로 아래 · 차트(.chart-stage) 위 전용 자막 바(.sub-dock) */
+.sub-dock{{height:{V2_SUB_DOCK_H}px;padding:4px 18px;background:#050a18;border-bottom:1px solid rgba(56,189,248,0.24);display:flex;align-items:center;justify-content:center;position:relative;z-index:75;flex-shrink:0}}
 .cinema-sub-wrap{{width:100%;pointer-events:none;display:flex;justify-content:center;align-items:center}}
-.cinema-sub-wrap.fs-center{{position:fixed;left:0;right:0;bottom:{V2_FOOT_H}px;height:{V2_SUB_DOCK_H}px;width:{V2_LEFT_W + V2_RIGHT_W}px;padding:4px 48px;background:#050a18;border-top:1px solid rgba(56,189,248,0.22);z-index:75}}
-.cinema-sub-box{{background:rgba(4,8,20,0.92);border:1.5px solid rgba(56,189,248,0.58);border-radius:13px;padding:8px 26px;font-size:28px;font-weight:900;color:#ffffff;text-align:center;line-height:1.22;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1360px;box-shadow:0 6px 20px rgba(0,0,0,0.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.cinema-sub-wrap.fs-center{{position:fixed;left:0;right:0;top:0px;height:{V2_SUB_DOCK_H}px;width:{V2_LEFT_W + V2_RIGHT_W}px;padding:4px 48px;background:#050a18;border-bottom:1px solid rgba(56,189,248,0.24);z-index:75}}
+.cinema-sub-box{{background:rgba(4,8,20,0.92);border:1.5px solid rgba(56,189,248,0.58);border-radius:13px;padding:8px 26px;font-size:28px;font-weight:900;color:#ffffff;text-align:center;line-height:1.22;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1380px;box-shadow:0 6px 20px rgba(0,0,0,0.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 </style></head><body>
 <div id="v2-shell">
   <div class="left-col">
@@ -1320,13 +1425,12 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
       </div>
       <div style="display:flex;align-items:center;gap:14px">
         <span id="bar-time-lbl" style="font-size:15px;font-weight:800;color:#93c5fd">-</span>
-        <div id="hdr-leg-txt" style="font-size:14.5px;font-weight:800;color:#94a3b8">WEEKLY REPLAY</div>
+        <div id="hdr-leg-txt" style="font-size:14.5px;font-weight:800;color:#67e8f9">WEEKLY REPLAY</div>
+        <span style="font-size:14.5px;font-weight:800;color:#94a3b8" id="clock-lbl">00:00 / 03:30</span>
       </div>
     </div>
-    <div class="chap-bar">
-      <span class="chap-lbl" id="chap-lbl">CHAPTER</span>
-      <div class="chap-track"><div class="chap-fill" id="chap-fill"></div></div>
-      <span style="font-size:15px;font-weight:800;color:#94a3b8" id="clock-lbl">00:00 / 03:30</span>
+    <div class="sub-dock" id="sub-dock">
+      <div class="cinema-sub-wrap" id="cinema-sub-wrap"><div class="cinema-sub-box" id="sub-box">{html.escape(ui_copy['defaultSub'])}</div></div>
     </div>
     <div class="chart-stage">
       <div id="chart-el"></div>
@@ -1350,9 +1454,6 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
         <div class="rfc-title" id="rfc-title"></div>
         <ul class="rfc-bullets" id="rfc-bullets"></ul>
       </div>
-    </div>
-    <div class="sub-dock" id="sub-dock">
-      <div class="cinema-sub-wrap" id="cinema-sub-wrap"><div class="cinema-sub-box" id="sub-box">{html.escape(ui_copy['defaultSub'])}</div></div>
     </div>
     <div class="footbar">
       <span>{html.escape(BRAND_FULL)} · {html.escape(WATERMARK_HANDLE)}</span>
@@ -1414,17 +1515,27 @@ function coinIconTag(it, sz) {{
 
 let chart = null, cSeries = null, yBoundSeries = null, ma5S = null, ma9S = null, ma20S = null, vSeries = null;
 let curDecimals = 4;
+let activeCoinObj = null;
+function invScaleRep(y){{
+  if(!activeCoinObj) return y;
+  const hi = activeCoinObj.highPiv || y, lo = activeCoinObj.lowPiv || 0;
+  const uc = Math.max(activeCoinObj.upComp || 1.0, 1e-6), dc = Math.max(activeCoinObj.downComp || 1.0, 1e-6);
+  return y > hi ? (hi + (y - hi) / uc) : (y < lo ? (lo - (lo - y) / dc) : y);
+}}
+function fmtRealRep(val){{
+  return fmtPx(invScaleRep(val), curDecimals);
+}}
 if(typeof LightweightCharts !== 'undefined'){{
   chart = LightweightCharts.createChart(document.getElementById('chart-el'), {{
     width: {V2_LEFT_W - 8}, height: {V2_STAGE_H - 8},
     layout: {{ background: {{ color: '#050814' }}, textColor: '#cbd5e1', fontSize: 15 }},
     grid: {{ vertLines: {{ color: 'rgba(56,189,248,0.08)' }}, horzLines: {{ color: 'rgba(56,189,248,0.08)' }} }},
     watermark: {{ visible: true, fontSize: 54, horzAlign: 'center', vertAlign: 'center', color: 'rgba(148,163,184,0.10)', text: '{WATERMARK_HANDLE}', fontStyle: 'bold' }},
-    rightPriceScale: {{ borderColor: 'rgba(148,163,184,0.28)', autoScale: true, scaleMargins: {{ top: 0.06, bottom: 0.16 }}, entireTextOnly: true, ticksVisible: true, minimumWidth: 96 }},
+    rightPriceScale: {{ borderColor: 'rgba(148,163,184,0.28)', autoScale: true, scaleMargins: {{ top: 0.08, bottom: 0.16 }}, entireTextOnly: true, ticksVisible: true, minimumWidth: 96 }},
     timeScale: {{ borderColor: 'rgba(148,163,184,0.34)', timeVisible: true, secondsVisible: false, rightOffset: 2, barSpacing: 4, minBarSpacing: 1 }},
-    localization: {{ locale: 'en-US', priceFormatter: p => fmtPx(p, curDecimals) }}
+    localization: {{ locale: 'en-US', priceFormatter: p => fmtRealRep(p) }}
   }});
-  const pf0 = {{type:'custom',minMove:0.0001,formatter: p => fmtPx(p, curDecimals)}};
+  const pf0 = {{type:'custom',minMove:0.0001,formatter: p => fmtRealRep(p)}};
   cSeries = chart.addCandlestickSeries({{ upColor:'#10b981', downColor:'#ef4444', borderUpColor:'#10b981', borderDownColor:'#ef4444', wickUpColor:'#10b981', wickDownColor:'#ef4444', priceLineVisible:false, lastValueVisible:false, priceFormat:pf0 }});
   yBoundSeries = chart.addLineSeries({{ color:'rgba(0,0,0,0)', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false, priceFormat:pf0 }});
   ma5S = chart.addLineSeries({{ color:'#00e5ff', lineWidth:1.8, priceLineVisible:false, lastValueVisible:false, priceFormat:pf0 }});
@@ -1457,11 +1568,12 @@ let loadedCoinKey = '', lastBoundKey = '', lastFsScene = '';
 function loadCoinIfNeeded(it){{
   if(!it || loadedCoinKey === it.key) return;
   loadedCoinKey = it.key;
+  activeCoinObj = it;
   lastBoundKey = '';
   clearPriceLines();
   curDecimals = it.decimals || 4;
   if(cSeries){{
-    const pfNew = {{type:'custom',minMove:Math.pow(10,-curDecimals),formatter: p => fmtPx(p, curDecimals)}};
+    const pfNew = {{type:'custom',minMove:Math.pow(10,-curDecimals),formatter: p => fmtRealRep(p)}};
     cSeries.applyOptions({{priceFormat:pfNew}});
     yBoundSeries.applyOptions({{priceFormat:pfNew}});
     ma5S.applyOptions({{priceFormat:pfNew}});
@@ -1493,16 +1605,16 @@ function syncYBounds(it, showCount, includeTpLevel){{
   }}
   if(it.stopPrice > 0) lo = Math.min(lo, it.stopPrice);
   if(it.price > 0) {{ lo = Math.min(lo, it.price); hi = Math.max(hi, it.price); }}
-  if(includeTpLevel >= 1) hi = Math.max(hi, it.tp1 || 0);
-  if(includeTpLevel >= 2) hi = Math.max(hi, it.tp2 || 0);
-  if(includeTpLevel >= 3) hi = Math.max(hi, it.tp3 || 0);
+  if(includeTpLevel >= 1 && (it.tp1Reached !== false)) hi = Math.max(hi, it.tp1 || 0);
+  if(includeTpLevel >= 2 && (it.tp2Reached !== false)) hi = Math.max(hi, it.tp2 || 0);
+  if(includeTpLevel >= 3 && (it.tp3Reached !== false)) hi = Math.max(hi, it.tp3 || 0);
   if(includeTpLevel >= 4) hi = Math.max(hi, it.peakPrice || 0);
   if(it.isMissed && showCount > it.slBarIdx && it.postHighPrice > 0) hi = Math.max(hi, it.postHighPrice);
-  const span = Math.max(hi - lo, it.price * 0.03);
-  const key = (lo - span*0.12).toFixed(6) + '|' + (hi + span*0.12).toFixed(6);
+  const span = Math.max(hi - lo, Math.abs(it.price) * 0.04, 1e-6);
+  const key = (lo - span*0.14).toFixed(6) + '|' + (hi + span*0.14).toFixed(6);
   if(key !== lastBoundKey){{
     lastBoundKey = key;
-    yBoundSeries.setData([{{time:it.candles[0].time,value:lo - span*0.12}},{{time:it.wsTail[it.wsTail.length-1].time,value:hi + span*0.12}}]);
+    yBoundSeries.setData([{{time:it.candles[0].time,value:lo - span*0.14}},{{time:it.wsTail[it.wsTail.length-1].time,value:hi + span*0.14}}]);
   }}
 }}
 
@@ -1537,29 +1649,60 @@ function drawWinnerArrows(it, prog, showArrows){{
   }}
   svg.style.opacity = '1';
   const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 96;
-  const plotRight = Math.max(620, {V2_LEFT_W - 8} - (psW || 96) - 10);
+  const plotRight = Math.max(660, {V2_LEFT_W - 8} - (psW || 96) - 10);
   const entBar = it.candles[Math.min(it.candles.length-1, Math.max(0, it.entryBarIdx))];
   let x0 = chart.timeScale().timeToCoordinate(entBar.time);
   if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.56;
   const y0 = cSeries.priceToCoordinate(it.price) || 640;
   const lastCandleX = chart.timeScale().timeToCoordinate(it.candles[it.candles.length-1].time);
   const arrowStartX = Math.max(x0, isFinite(lastCandleX) ? lastCandleX : x0);
-  const maxTagX = plotRight - 138;
-  const tipSpan = Math.max(120, maxTagX - arrowStartX - 10);
+  const maxTagLeft = plotRight - 142;
+  const minTagLeft = Math.min(maxTagLeft - 140, Math.max(plotRight * 0.48, arrowStartX + 20));
+  const laneSpan = Math.max(80, maxTagLeft - minTagLeft);
 
   const lvls = [
-    {{ price: it.tp1, th: 0.22, label: 'TP1 +' + it.tp1Pct.toFixed(1) + '%' }},
-    {{ price: it.tp2, th: 0.48, label: 'TP2 +' + it.tp2Pct.toFixed(1) + '%' }},
-    {{ price: it.tp3, th: 0.74, label: 'TP3 +' + it.tp3Pct.toFixed(1) + '%' }},
-    {{ price: it.peakPrice, th: 0.88, label: 'PEAK +' + it.peakPct.toFixed(1) + '%' }},
+    {{ price: it.tp1, th: 0.22, reached: (it.tp1Reached !== false), label: 'TP1 +' + it.tp1Pct.toFixed(1) + '%' }},
+    {{ price: it.tp2, th: 0.48, reached: (it.tp2Reached !== false), label: 'TP2 +' + it.tp2Pct.toFixed(1) + '%' }},
+    {{ price: it.tp3, th: 0.74, reached: (it.tp3Reached !== false), label: 'TP3 +' + it.tp3Pct.toFixed(1) + '%' }},
+    {{ price: it.peakPrice, th: 0.88, reached: true, label: 'PEAK +' + it.peakPct.toFixed(1) + '%' }},
   ];
+  const placedBoxes = [];
+  const laneFracs = [0.06, 0.96, 0.24, 0.96];
   for(let i=1; i<=4; i++){{
     const lv = lvls[i-1];
     const pEl = document.getElementById('p'+i);
     const tEl = document.getElementById('tag'+i);
-    const yt = cSeries.priceToCoordinate(lv.price) || (y0 - i * 85);
-    const xt = Math.min(maxTagX, arrowStartX + 24 + ((tipSpan - 24) * i) / 4.0);
-    const d = 'M '+x0.toFixed(1)+' '+y0.toFixed(1)+' Q '+(x0+(xt-x0)*0.52).toFixed(1)+' '+(y0-(y0-yt)*0.24).toFixed(1)+' '+xt.toFixed(1)+' '+yt.toFixed(1);
+    if(!lv.reached){{
+      pEl.style.opacity = '0'; pEl.setAttribute('marker-end', 'none'); tEl.style.opacity = '0';
+      continue;
+    }}
+    tEl.textContent = lv.label;
+    const ytRaw = cSeries.priceToCoordinate(lv.price);
+    const yt = (ytRaw !== null && isFinite(ytRaw)) ? ytRaw : (y0 - i * 88);
+    const tagW = Math.max(114, tEl.offsetWidth || 124);
+    const tagH = Math.max(30, tEl.offsetHeight || 32);
+    let boxLeft = Math.min(plotRight - tagW - 8, minTagLeft + laneSpan * laneFracs[i-1]);
+    if(boxLeft < arrowStartX + 18) boxLeft = Math.min(plotRight - tagW - 8, arrowStartX + 18);
+    let boxTop = Math.max(52, Math.min({V2_STAGE_H - 54}, yt - tagH * 0.5));
+
+    for(let pass=0; pass<45; pass++){{
+      const hit = placedBoxes.find(b =>
+        boxLeft < (b.right + 10) && (boxLeft + tagW + 10) > b.left &&
+        boxTop < (b.bottom + 8) && (boxTop + tagH + 8) > b.top
+      );
+      if(!hit) break;
+      const nextTop = hit.top - tagH - 10;
+      if(nextTop >= 52){{
+        boxTop = nextTop;
+      }} else {{
+        boxLeft = Math.max(arrowStartX + 16, Math.min(plotRight - tagW - 8, (boxLeft + 136 <= plotRight - tagW - 8) ? (boxLeft + 136) : (hit.left - tagW - 14)));
+        boxTop = Math.max(52, boxTop - 8);
+      }}
+    }}
+
+    const xt = Math.max(arrowStartX + 18, boxLeft - 5);
+    const yEnd = boxTop + tagH * 0.5;
+    const d = 'M '+x0.toFixed(1)+' '+y0.toFixed(1)+' Q '+(x0+(xt-x0)*0.52).toFixed(1)+' '+(y0-(y0-yEnd)*0.24).toFixed(1)+' '+xt.toFixed(1)+' '+yEnd.toFixed(1);
     pEl.setAttribute('d', d);
     const len = Math.max(1, pEl.getTotalLength());
     pEl.style.strokeDasharray = len.toFixed(1);
@@ -1568,20 +1711,22 @@ function drawWinnerArrows(it, prog, showArrows){{
     }} else {{
       const frac = Math.min(1.0, (prog - (lv.th - 0.14)) / 0.14);
       const ease = 1 - Math.pow(1 - Math.max(0, frac), 2.1);
-      pEl.style.opacity = (prog >= lv.th && i < 4 && prog >= lvls[i].th) ? '0.45' : '1';
+      pEl.style.opacity = (prog >= lv.th && i < 4 && prog >= lvls[i].th && lvls[i].reached) ? '0.45' : '1';
       pEl.style.strokeDashoffset = (len * (1.0 - ease)).toFixed(1);
       pEl.setAttribute('marker-end', frac >= 0.88 ? 'url(#arr-hd)' : 'none');
-      tEl.textContent = lv.label;
-      tEl.style.left = Math.min(plotRight - 130, xt + 8).toFixed(1) + 'px';
-      tEl.style.top = Math.max(20, Math.min({V2_STAGE_H - 56}, yt - 14)).toFixed(1) + 'px';
+      tEl.style.left = boxLeft.toFixed(1) + 'px';
+      tEl.style.top = boxTop.toFixed(1) + 'px';
       tEl.style.opacity = (prog >= lv.th) ? '1' : '0';
+      if(prog >= lv.th){{
+        placedBoxes.push({{ left: boxLeft, right: boxLeft + tagW, top: boxTop, bottom: boxTop + tagH }});
+      }}
     }}
   }}
   if(prog >= 0.88){{
     const yPeak = cSeries.priceToCoordinate(it.peakPrice) || 90;
-    mb.textContent = 'PEAK +' + it.peakPct.toFixed(1) + '%';
-    mb.style.left = Math.max(160, Math.min(plotRight - 360, arrowStartX - 30)).toFixed(1) + 'px';
-    mb.style.top = Math.max(16, yPeak - 46).toFixed(1) + 'px';
+    mb.textContent = 'PEAK +' + it.peakPct.toFixed(1) + '% (' + (it.peakStr || fmtRealRep(it.peakPrice)) + ')';
+    mb.style.left = Math.max(180, Math.min(plotRight - 400, arrowStartX - 24)).toFixed(1) + 'px';
+    mb.style.top = Math.max(18, yPeak - 46).toFixed(1) + 'px';
     mb.style.opacity = '1';
   }} else {{
     mb.style.opacity = '0';
@@ -1624,13 +1769,13 @@ function renderWinnerRightAndOverlay(it, prog, phase){{
     const curPct = Math.min(it.peakPct, Math.max(0.0, it.peakPct * prog));
     kT.textContent = CFG.ui.liveGain;
     kV.textContent = '+' + curPct.toFixed(1) + '%'; kV.style.color = '#00ff9d';
-    kS.textContent = it.priceStr + ' → ' + (prog >= 0.88 ? fmtPx(it.peakPrice, it.decimals) : it.tp3Str);
+    kS.textContent = it.priceStr + ' → ' + (prog >= 0.88 ? (it.peakStr || fmtRealRep(it.peakPrice)) : it.tp3Str);
     const h1 = prog >= 0.22, h2 = prog >= 0.48, h3 = prog >= 0.74, hp = prog >= 0.88;
     setRow(1,'DETECT','#38bdf8',it.priceStr,'SL '+it.slPct.toFixed(1)+'%','#f87171', CFG.ui.entryInvFix,'arrived');
     setRow(2,'TP1','#4cc9f0',it.tp1Str,'+'+it.tp1Pct.toFixed(1)+'%','#4cc9f0', CFG.ui.tp1Clear, h1?(h2?'arrived':'active'):'waiting');
-    setRow(3,'TP2','#38bdf8',it.tp2Str,'+'+it.tp2Pct.toFixed(1)+'%','#38bdf8', CFG.ui.tp2Clear, h2?(h3?'arrived':'active'):'waiting');
-    setRow(4,'TP3','#00e5ff',it.tp3Str,'+'+it.tp3Pct.toFixed(1)+'%','#00e5ff', CFG.ui.tp3Unlock, h3?(hp?'arrived':'active'):'waiting');
-    setRow(5,'PEAK','#00ff9d', hp?fmtPx(it.peakPrice,it.decimals):'🔒 ••••', hp?('+'+it.peakPct.toFixed(1)+'%'):'🔒', '#00ff9d', CFG.ui.realPeak, hp?'active':'waiting');
+    setRow(3,'TP2','#38bdf8',it.tp2Str,'+'+it.tp2Pct.toFixed(1)+'%','#38bdf8', CFG.ui.tp2Clear, (h2 && it.tp2Reached!==false)?(h3?'arrived':'active'):'waiting');
+    setRow(4,'TP3','#00e5ff',it.tp3Str,'+'+it.tp3Pct.toFixed(1)+'%','#00e5ff', CFG.ui.tp3Unlock, (h3 && it.tp3Reached!==false)?(hp?'arrived':'active'):'waiting');
+    setRow(5,'PEAK','#00ff9d', hp?(it.peakStr || fmtRealRep(it.peakPrice)):'🔒 ••••', hp?('+'+it.peakPct.toFixed(1)+'%'):'🔒', '#00ff9d', CFG.ui.realPeak, hp?'active':'waiting');
     bullTag.textContent = h3 ? 'TP3 HIT! 🔓' : (h1 ? 'RUNNING 🚀' : 'BREAKOUT'); bullTag.style.color='#00ff9d'; bullTag.style.borderColor='#00ff9d';
     rfc.style.display = 'none';
     return h3 ? 'dollar' : 'bullish';
@@ -1712,16 +1857,17 @@ function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinn
 
     const lastIdx = Math.max(0, safeCnt - 1);
     const lb = it.candles[lastIdx];
+    const rb = (it.cRaw && it.cRaw[lastIdx]) ? it.cRaw[lastIdx] : lb;
     const cls = lb.close >= lb.open ? 'tv-val-up' : 'tv-val-dn';
     const oEl = document.getElementById('oh-o'), hEl = document.getElementById('oh-h'), lEl = document.getElementById('oh-l'), cEl = document.getElementById('oh-c');
-    oEl.textContent = fmtPx(lb.open, it.decimals); oEl.className = cls;
-    hEl.textContent = fmtPx(lb.high, it.decimals); hEl.className = cls;
-    lEl.textContent = fmtPx(lb.low, it.decimals); lEl.className = cls;
-    cEl.textContent = fmtPx(lb.close, it.decimals); cEl.className = cls;
+    oEl.textContent = fmtPx(rb.o !== undefined ? rb.o : invScaleRep(lb.open), it.decimals); oEl.className = cls;
+    hEl.textContent = fmtPx(rb.h !== undefined ? rb.h : invScaleRep(lb.high), it.decimals); hEl.className = cls;
+    lEl.textContent = fmtPx(rb.l !== undefined ? rb.l : invScaleRep(lb.low), it.decimals); lEl.className = cls;
+    cEl.textContent = fmtPx(rb.c !== undefined ? rb.c : invScaleRep(lb.close), it.decimals); cEl.className = cls;
     document.getElementById('bar-time-lbl').textContent = it.tAll[lastIdx] || '-';
-    document.getElementById('lg-m5').textContent = it.ma5[lastIdx] ? fmtPx(it.ma5[lastIdx].value, it.decimals) : '-';
-    document.getElementById('lg-m9').textContent = it.ma9[lastIdx] ? fmtPx(it.ma9[lastIdx].value, it.decimals) : '-';
-    document.getElementById('lg-m20').textContent = it.ma20[lastIdx] ? fmtPx(it.ma20[lastIdx].value, it.decimals) : '-';
+    document.getElementById('lg-m5').textContent = rb.m5 !== undefined ? fmtPx(rb.m5, it.decimals) : (it.ma5[lastIdx] ? fmtRealRep(it.ma5[lastIdx].value) : '-');
+    document.getElementById('lg-m9').textContent = rb.m9 !== undefined ? fmtPx(rb.m9, it.decimals) : (it.ma9[lastIdx] ? fmtRealRep(it.ma9[lastIdx].value) : '-');
+    document.getElementById('lg-m20').textContent = rb.m20 !== undefined ? fmtPx(rb.m20, it.decimals) : (it.ma20[lastIdx] ? fmtRealRep(it.ma20[lastIdx].value) : '-');
 
     const markers = [{{ time: it.candles[it.entryBarIdx].time, position:'belowBar', color:'#38bdf8', shape:'arrowUp', text:'DETECT', size:2 }}];
     if(isMissed){{
@@ -1751,9 +1897,9 @@ function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinn
       drawWinnerArrows(it, 0, false);
     }} else {{
       syncPriceLine('mfe', false, {{}}); syncPriceLine('post', false, {{}});
-      const s1 = showWinnerArrows && winnerProg >= 0.22;
-      const s2 = showWinnerArrows && winnerProg >= 0.48;
-      const s3 = showWinnerArrows && winnerProg >= 0.74;
+      const s1 = showWinnerArrows && winnerProg >= 0.22 && (it.tp1Reached !== false);
+      const s2 = showWinnerArrows && winnerProg >= 0.48 && (it.tp2Reached !== false);
+      const s3 = showWinnerArrows && winnerProg >= 0.74 && (it.tp3Reached !== false);
       const sp = showWinnerArrows && winnerProg >= 0.88;
       syncPriceLine('tp1', s1, {{ price: it.tp1, color:'#4cc9f0', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'TP1' }});
       syncPriceLine('tp2', s2, {{ price: it.tp2, color:'#38bdf8', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'TP2' }});
@@ -1822,7 +1968,6 @@ window.__renderFrame = function(frameIdx){{
     if(t >= sg.t0 && t <= sg.t1){{ subTxt = sg.sub; break; }}
   }}
   document.getElementById('sub-box').textContent = subTxt;
-  document.getElementById('chap-fill').style.width = Math.min(100, (t / Math.max(1, CFG.totalSec)) * 100).toFixed(2) + '%';
   document.getElementById('clock-lbl').textContent = fmtClock(t) + ' / ' + fmtClock(CFG.totalSec);
 
   const isTop3 = (CFG.mode === 'top3');
@@ -1878,14 +2023,13 @@ window.__renderFrame = function(frameIdx){{
     bfLayer.style.display = 'none';
   }}
 
-  const chapEl = document.getElementById('chap-lbl');
   const legEl = document.getElementById('hdr-leg-txt');
-  if(isMissed){{
-    chapEl.textContent = '$' + it.baseCoin + ' · ' + (phase === 'lesson' ? CFG.ui.lessonHdr : CFG.ui.missedHdr);
-    legEl.textContent = CFG.ui.missedHdr;
-  }} else {{
-    chapEl.textContent = '$' + it.baseCoin + ' · ' + (phase === 'before' ? CFG.ui.beforeLbl : (phase === 'replay' ? CFG.ui.replayHdr : CFG.ui.revealHdr));
-    legEl.textContent = phase === 'reveal' ? CFG.ui.revealHdr : CFG.ui.replayHdr;
+  if(legEl){{
+    if(isMissed){{
+      legEl.textContent = '$' + it.baseCoin + ' · ' + (phase === 'lesson' ? CFG.ui.lessonHdr : CFG.ui.missedHdr);
+    }} else {{
+      legEl.textContent = '$' + it.baseCoin + ' · ' + (phase === 'before' ? CFG.ui.beforeLbl : (phase === 'replay' ? CFG.ui.replayHdr : CFG.ui.revealHdr));
+    }}
   }}
 
   const nCand = it.candles.length;
@@ -2126,6 +2270,7 @@ def generate_weekly_report(
             "tp1": to_float(item.get("tp1"), 1.05),
             "tp2": to_float(item.get("tp2"), 1.12),
             "tp3": to_float(item.get("tp3"), 1.18),
+            "peakPrice": to_float(item.get("peak_price") or item.get("max_high_price"), 0.0),
             "peakPct": to_float(item.get("peak_pct"), 0.0),
             "slPct": to_float(item.get("sl_pct"), -6.0),
             "maxFavorablePct": to_float(item.get("max_favorable_pct"), 0.0),

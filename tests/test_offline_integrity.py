@@ -1824,6 +1824,8 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(x_v2))
                 self.assertIn("Detected Price:", x_v2)
                 self.assertIn("Max Reference Result (TP5):", x_v2)
+                self.assertIn("Check the full details in the video!", x_v2)
+                self.assertNotIn("exact detection conditions", x_v2)
                 self.assertLessEqual(copy_master.count_hashtags(x_v2), 2)
                 self.assertGreaterEqual(copy_master.count_hashtags(x_v2), 1)
                 mla_audio_builder.assert_zero_tip_text(x_v2)
@@ -1834,6 +1836,8 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertIn("Rumble 영문 업로드", tg_v2["rumble_guide_ko_html"])
                 self.assertIn("TP5", tg_v2["rumble_title_en"])
                 self.assertIn("Detected Price:", tg_v2["rumble_description_en"])
+                self.assertIn("Check the full details in this video!", tg_v2["rumble_description_en"])
+                self.assertNotIn("The exact scanner conditions", tg_v2["rumble_description_en"])
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_title_en"]))
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_description_en"]))
 
@@ -1922,7 +1926,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("DISTANCE FROM DETECTION", en_html)
             self.assertIn("cinema-sub-wrap", en_html)
             self.assertIn(".sub-dock", en_html)
+            self.assertNotIn('class="chap-bar"', en_html)
+            self.assertIn("syncFrameIfNeeded", en_html)
+            self.assertIn("placedBoxes", en_html)
             self.assertNotIn("bottom:128px", en_html)
+            self.assertEqual(video_signal_v2.V2_CHAP_H, 0)
             self.assertEqual(video_signal_v2.V2_SUB_DOCK_H, 76)
             self.assertIn("font-size:28px", en_html)
             self.assertIn("font-size:20px", en_html)
@@ -1939,9 +1947,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("barSpacing: 4", en_html)
             self.assertIn("nCand * 0.62", en_html)
             self.assertEqual(video_signal_v2.V2_CHART_CANDLE_LIMIT, 260)
-            self.assertLess(en_html.index('id="chart-el"'), en_html.index('class="sub-dock"'))
-            self.assertLess(en_html.index('class="sub-dock"'), en_html.index('class="cinema-sub-wrap"'))
-            self.assertLess(en_html.index('class="cinema-sub-wrap"'), en_html.index('class="footbar"'))
+            self.assertLess(en_html.index('class="topbar"'), en_html.index('class="sub-dock"'))
+            self.assertLess(en_html.index('class="sub-dock"'), en_html.index('id="chart-el"'))
+            self.assertLess(en_html.index('id="chart-el"'), en_html.index('class="footbar"'))
             ko_html = video_signal_v2._render_v2_html(dict(cfg_probe, isEn=False), tps5, meta1, None, lang="ko_jp")
             self.assertIn("15m 시간봉", ko_html)
             self.assertIn("감지 후 도달 거리", ko_html)
@@ -2173,7 +2181,8 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertIn("window.renderCyberBull3D", th_html)
                 self.assertIn("'heart'", th_html)
                 self.assertIn("BULLISH COIN SCANNER", th_html)
-                self.assertIn("MAX TARGET TP5", th_html)
+                self.assertIn("MAX RESULT TP5", th_html)
+                self.assertNotIn("LIVE DETECTION", th_html)
                 self.assertIn("$SOON", th_html)
                 self.assertNotIn("('SOON'", th_html)
                 self.assertNotIn('dir="rtl"', th_html)
@@ -2311,6 +2320,25 @@ class TestOfflineIntegrity(unittest.TestCase):
                 ],
                 "wins": [],
             }
+
+            norm_ckb = weekly_report_builder._normalize_peak_pick({
+                "symbol": "CKBUSDT",
+                "entry_price": 0.00093,
+                "initial_stop_price": 0.000744,
+                "stop_price": 0.001866,
+                "tps": [0.001265, 0.001581, 0.002346],
+                "max_high_price": 0.00212,
+                "max_favorable_pct": 127.96,
+                "sl_pct": 20.0,
+                "track_type": "TRACK_D",
+                "created_at": now_ts - 4 * 86400,
+                "peak_ts_ms": int((now_ts - 86400) * 1000),
+            })
+            self.assertAlmostEqual(norm_ckb["price"], 0.00093, places=6)
+            self.assertAlmostEqual(norm_ckb["stop_price"], 0.000744, places=6)
+            self.assertAlmostEqual(norm_ckb["tp1"], 0.001265, places=6)
+            self.assertAlmostEqual(norm_ckb["peak_price"], 0.00212, places=6)
+            self.assertEqual(norm_ckb["sl_pct"], -20.0)
 
             top3_picks = weekly_report_builder.select_top3_peak_picks(synth_state, now_ts=now_ts)
             self.assertEqual([x["symbol"] for x in top3_picks], ["SOONUSDT", "BEAMUSDT", "LINKUSDT"])
@@ -2462,8 +2490,13 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertIn("LightweightCharts.createChart", rep_html_en)
                 self.assertIn("cinema-sub-wrap", rep_html_en)
                 self.assertIn(".sub-dock", rep_html_en)
-                self.assertIn("bottom:42px;height:76px", rep_html_en)
+                self.assertNotIn('class="chap-bar"', rep_html_en)
+                self.assertIn("top:0px;height:76px", rep_html_en)
                 self.assertEqual(weekly_report_builder.V2_SUB_DOCK_H, 76)
+                self.assertLess(rep_html_en.index('class="topbar"'), rep_html_en.index('class="sub-dock"'))
+                self.assertLess(rep_html_en.index('class="sub-dock"'), rep_html_en.index('id="chart-el"'))
+                self.assertIn("placedBoxes", rep_html_en)
+                self.assertIn("invScaleRep", rep_html_en)
                 self.assertNotIn("bottom:170px", rep_html_en)
                 self.assertIn("barSpacing: 4", rep_html_en)
                 self.assertIn("MA(5)", rep_html_en)
@@ -2475,6 +2508,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertIn("LightweightCharts.createChart", rep_html_ko)
                 self.assertIn("cinema-sub-wrap", rep_html_ko)
                 self.assertIn(".sub-dock", rep_html_ko)
+                self.assertLess(rep_html_ko.index('class="sub-dock"'), rep_html_ko.index('id="chart-el"'))
                 self.assertNotIn("bottom:170px", rep_html_ko)
                 self.assertIn("시간봉", rep_html_ko)
                 mla_audio_builder.assert_zero_tip_text(rep_html_ko)
