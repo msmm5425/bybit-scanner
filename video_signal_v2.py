@@ -482,10 +482,7 @@ function renderVerticalRocketVisual(opts){
     sparksG.innerHTML = '';
   }
 
-  const maxTagLeft = plotRight - 142;
-  const minTagLeft = Math.min(maxTagLeft - 110, xAxis + 34);
-  const laneSpan = Math.max(70, maxTagLeft - minTagLeft);
-  const laneFracs = [0.02, 0.96, 0.06, 0.96, 0.14];
+  const boxRightEdge = plotRight - 2;
   const placedBoxes = [];
   let linksHtml = '';
   let msHtml = '';
@@ -497,24 +494,21 @@ function renderVerticalRocketVisual(opts){
       if(tEl) tEl.style.opacity = '0';
       continue;
     }
-    const tagW = Math.max(114, tEl.offsetWidth || 124);
-    const tagH = Math.max(30, tEl.offsetHeight || 32);
-    let boxLeft = Math.min(plotRight - tagW - 8, minTagLeft + laneSpan * laneFracs[i % laneFracs.length]);
-    if(boxLeft < xAxis + 28) boxLeft = Math.min(plotRight - tagW - 8, xAxis + 28);
+    const tagW = Math.max(110, tEl.offsetWidth || 122);
+    const tagH = Math.max(28, tEl.offsetHeight || 30);
+    const boxLeft = Math.max(xAxis + 28, boxRightEdge - tagW);
     let boxTop = Math.max(46, Math.min(stageH - 54, item.yt - tagH * 0.5));
 
     for(let pass=0; pass<45; pass++){
       const hit = placedBoxes.find(b =>
-        boxLeft < (b.right + 10) && (boxLeft + tagW + 10) > b.left &&
-        boxTop < (b.bottom + 8) && (boxTop + tagH + 8) > b.top
+        boxTop < (b.bottom + 4) && (boxTop + tagH + 4) > b.top
       );
       if(!hit) break;
-      const nextTop = hit.top - tagH - 10;
+      const nextTop = hit.top - tagH - 5;
       if(nextTop >= 46){
         boxTop = nextTop;
       } else {
-        boxLeft = Math.max(xAxis + 26, Math.min(plotRight - tagW - 8, (boxLeft + 136 <= plotRight - tagW - 8) ? (boxLeft + 136) : (hit.left - tagW - 14)));
-        boxTop = Math.max(46, boxTop - 8);
+        break;
       }
     }
 
@@ -929,11 +923,11 @@ function drawArrows(t){{
 
   const y0Raw = cSeries.priceToCoordinate(F.entryY);
   const yBase = Math.max(140, Math.min({V2_STAGE_H - 86}, (y0Raw !== null && isFinite(y0Raw)) ? y0Raw : 640));
-  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 96;
-  const plotRight = Math.max(760, {V2_LEFT_W - 8} - (psW || 96) - 10);
+  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 82;
+  const plotRight = Math.max(740, {V2_LEFT_W - 8} - (psW || 82) - 4);
   let x0 = (F.candles.length > 0) ? chart.timeScale().timeToCoordinate(F.candles[F.candles.length-1].time) : null;
   if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.56;
-  const xAxis = Math.min(plotRight - 275, Math.max(x0 + 58, plotRight * 0.72));
+  const xAxis = Math.min(plotRight - 178, Math.max(x0 + 54, plotRight * 0.80));
 
   const ytArr = [];
   for(let i=1; i<=5; i++){{
@@ -1080,7 +1074,7 @@ window.__renderFrame = function(fi){{
   for(let k=1; k<=5; k++){{
     const tm = C.tpTimings[String(k)];
     syncPriceLine('tp'+k, (tm && F.tpsY[k-1] !== undefined) ? (t >= tm.arrivedAt) : false, {{
-      price: F.tpsY[k-1], color: tpCols[k-1], lineWidth: k>=4?2:1.6, lineStyle:2, axisLabelVisible:true, title:'TP'+k
+      price: F.tpsY[k-1], color: tpCols[k-1], lineWidth: k>=4?2:1.6, lineStyle:2, axisLabelVisible:true, title:''
     }});
   }}
 

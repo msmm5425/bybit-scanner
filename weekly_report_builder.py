@@ -1653,8 +1653,8 @@ function drawWinnerArrows(it, prog, showArrows, tSec){{
     return;
   }}
 
-  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 96;
-  const plotRight = Math.max(740, {V2_LEFT_W - 8} - (psW || 96) - 10);
+  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 82;
+  const plotRight = Math.max(740, {V2_LEFT_W - 8} - (psW || 82) - 4);
   const entBar = it.candles[Math.min(it.candles.length-1, Math.max(0, it.entryBarIdx))];
   let x0 = chart.timeScale().timeToCoordinate(entBar.time);
   if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.56;
@@ -1662,7 +1662,7 @@ function drawWinnerArrows(it, prog, showArrows, tSec){{
   const yBase = Math.max(140, Math.min({V2_STAGE_H - 86}, (y0Raw !== null && isFinite(y0Raw)) ? y0Raw : 640));
   const lastCandleX = chart.timeScale().timeToCoordinate(it.candles[it.candles.length-1].time);
   const arrowStartX = Math.max(x0, isFinite(lastCandleX) ? lastCandleX : x0);
-  const xAxis = Math.min(plotRight - 275, Math.max(arrowStartX + 58, plotRight * 0.72));
+  const xAxis = Math.min(plotRight - 178, Math.max(arrowStartX + 54, plotRight * 0.80));
 
   const lvls = [
     {{ id: 'tag1', col: '#4cc9f0', price: it.tp1, th: 0.22, span: 0.14, reached: (it.tp1Reached !== false), label: 'TP1 +' + it.tp1Pct.toFixed(1) + '%' }},
@@ -1907,10 +1907,10 @@ function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinn
       const s2 = showWinnerArrows && winnerProg >= 0.48 && (it.tp2Reached !== false);
       const s3 = showWinnerArrows && winnerProg >= 0.74 && (it.tp3Reached !== false);
       const sp = showWinnerArrows && winnerProg >= 0.88;
-      syncPriceLine('tp1', s1, {{ price: it.tp1, color:'#4cc9f0', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'TP1' }});
-      syncPriceLine('tp2', s2, {{ price: it.tp2, color:'#38bdf8', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'TP2' }});
-      syncPriceLine('tp3', s3, {{ price: it.tp3, color:'#00e5ff', lineWidth:2.0, lineStyle:2, axisLabelVisible:true, title:'TP3' }});
-      syncPriceLine('peak', sp, {{ price: it.peakPrice, color:'#00ff9d', lineWidth:2.2, lineStyle:0, axisLabelVisible:true, title:'PEAK' }});
+      syncPriceLine('tp1', s1, {{ price: it.tp1, color:'#4cc9f0', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'' }});
+      syncPriceLine('tp2', s2, {{ price: it.tp2, color:'#38bdf8', lineWidth:1.6, lineStyle:2, axisLabelVisible:true, title:'' }});
+      syncPriceLine('tp3', s3, {{ price: it.tp3, color:'#00e5ff', lineWidth:2.0, lineStyle:2, axisLabelVisible:true, title:'' }});
+      syncPriceLine('peak', sp, {{ price: it.peakPrice, color:'#00ff9d', lineWidth:2.2, lineStyle:0, axisLabelVisible:true, title:'' }});
       const zTop = sp ? it.peakPrice : (s3 ? it.tp3 : (s2 ? it.tp2 : (s1 ? it.tp1 : 0)));
       updateZones(it, zTop);
       drawWinnerArrows(it, winnerProg, showWinnerArrows, tSec);
