@@ -1725,8 +1725,28 @@ function drawWinnerArrows(it, prog, showArrows){{
   if(prog >= 0.88){{
     const yPeak = cSeries.priceToCoordinate(it.peakPrice) || 90;
     mb.textContent = 'PEAK +' + it.peakPct.toFixed(1) + '% (' + (it.peakStr || fmtRealRep(it.peakPrice)) + ')';
-    mb.style.left = Math.max(180, Math.min(plotRight - 400, arrowStartX - 24)).toFixed(1) + 'px';
-    mb.style.top = Math.max(18, yPeak - 46).toFixed(1) + 'px';
+    const mbW = Math.max(220, mb.offsetWidth || 265);
+    const mbH = Math.max(36, mb.offsetHeight || 38);
+    const safeMinLeft = (prog >= 0.74) ? 592 : 180;
+    let mbLeft = Math.max(safeMinLeft, Math.min(plotRight - mbW - 14, arrowStartX - mbW * 0.50));
+    let mbTop = Math.max(18, yPeak - mbH - 12);
+    for(let pass=0; pass<30; pass++){{
+      const hit = placedBoxes.find(b =>
+        mbLeft < (b.right + 14) && (mbLeft + mbW + 14) > b.left &&
+        mbTop < (b.bottom + 10) && (mbTop + mbH + 10) > b.top
+      );
+      if(!hit) break;
+      if(hit.left - mbW - 16 >= safeMinLeft){{
+        mbLeft = hit.left - mbW - 16;
+      }} else if(hit.top - mbH - 12 >= 18){{
+        mbTop = hit.top - mbH - 12;
+      }} else {{
+        mbLeft = Math.max(180, hit.left - mbW - 16);
+        mbTop = Math.max(18, mbTop - 12);
+      }}
+    }}
+    mb.style.left = mbLeft.toFixed(1) + 'px';
+    mb.style.top = mbTop.toFixed(1) + 'px';
     mb.style.opacity = '1';
   }} else {{
     mb.style.opacity = '0';

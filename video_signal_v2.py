@@ -723,8 +723,27 @@ function drawArrows(t){{
   const mb = document.getElementById('measure-box');
   if(timings['5'] && t >= timings['5'].arrivedAt){{
     const y5 = cSeries.priceToCoordinate(F.tpsY[4]) || 110;
-    mb.style.left = Math.max(180, Math.min(plotRight - 420, x0 - 40)).toFixed(1) + 'px';
-    mb.style.top = Math.max(54, y5 - 48).toFixed(1) + 'px';
+    const mbW = Math.max(220, mb.offsetWidth || 260);
+    const mbH = Math.max(36, mb.offsetHeight || 38);
+    let mbLeft = Math.max(180, Math.min(plotRight - mbW - 14, x0 - mbW * 0.45));
+    let mbTop = Math.max(18, y5 - mbH - 12);
+    for(let pass=0; pass<30; pass++){{
+      const hit = placedBoxes.find(b =>
+        mbLeft < (b.right + 14) && (mbLeft + mbW + 14) > b.left &&
+        mbTop < (b.bottom + 10) && (mbTop + mbH + 10) > b.top
+      );
+      if(!hit) break;
+      if(hit.left - mbW - 16 >= 180){{
+        mbLeft = hit.left - mbW - 16;
+      }} else if(hit.top - mbH - 12 >= 18){{
+        mbTop = hit.top - mbH - 12;
+      }} else {{
+        mbLeft = Math.max(180, mbLeft - 48);
+        mbTop = Math.max(18, mbTop - 12);
+      }}
+    }}
+    mb.style.left = mbLeft.toFixed(1) + 'px';
+    mb.style.top = mbTop.toFixed(1) + 'px';
     mb.style.opacity = '1';
   }} else {{ mb.style.opacity = '0'; }}
   return {{ drawingOrArrivedMax, arrivedMax }};
@@ -873,6 +892,11 @@ window.__renderFrame = function(fi){{
     bMode = arrMax >= 3 ? 'dollar' : 'bullish';
     bTag = 'TP' + arrMax + ' ARRIVED ✓';
     bCol = arrMax >= 4 ? '#ffd166' : '#00ff9d';
+  }}
+  else if(arrMax >= 1 && t < (pb.teaserStart || 90.0)){{
+    bMode = 'star';
+    bTag = 'TP' + arrMax + ' FULL MAP ✓';
+    bCol = '#00ff9d';
   }}
   else if(t >= (pb.teaserStart || 90.0) && t < (pb.exitStart || 96.0)){{ bMode = 'star'; bTag = 'SECRET KEY ★'; bCol = '#ffd166'; }}
   else if(t >= (pb.exitStart || 96.0)){{ bMode = 'wink'; bTag = 'B.C.S ;)'; bCol = '#38bdf8'; }}
