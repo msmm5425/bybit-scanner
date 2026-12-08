@@ -586,11 +586,25 @@ def build_v2_rumble_signal_post_message(res):
     return _v2_rumble(res)
 
 
-def build_v2_telegram_signal_bundle(res, duration_sec=102.0, snapshot_path="", recipe_path=""):
+def build_v2_youtube_signal_post_message(res, display_tps=None, recipe_doc=None):
+    """[V2 포착 전용 · 기존 스캐너 미연결] YouTube 영문 원문 + 한국어 1탭 복사 안내."""
+    from copy_master import build_v2_youtube_signal_post_message as _v2_yt
+
+    return _v2_yt(res, display_tps=display_tps, recipe_doc=recipe_doc)
+
+
+def build_v2_telegram_signal_bundle(res, duration_sec=102.0, snapshot_path="", recipe_path="", display_tps=None, recipe_doc=None):
     """[V2 포착 전용 · 기존 스캐너 미연결] 텔레그램 한국어 관리 알림 패키지."""
     from copy_master import build_v2_telegram_signal_bundle as _v2_tg
 
-    return _v2_tg(res, duration_sec=duration_sec, snapshot_path=snapshot_path, recipe_path=recipe_path)
+    return _v2_tg(
+        res,
+        duration_sec=duration_sec,
+        snapshot_path=snapshot_path,
+        recipe_path=recipe_path,
+        display_tps=display_tps,
+        recipe_doc=recipe_doc,
+    )
 
 
 # =============================================================================

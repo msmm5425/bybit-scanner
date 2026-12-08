@@ -614,6 +614,15 @@ def _dispatch_mla_telegram_summary(pack_res):
         f"• 메타데이터: youtube_meta_i18n.txt / .json ({meta_cnt}개 로케일 · 번체 zh-TW 전용 · 팁/후원 0%)"
     )
     notifier.send_telegram_single(summary_msg)
+    en_meta = dict((pack_res.get("meta_i18n") or {}).get("en") or {})
+    if en_meta.get("title") and en_meta.get("description"):
+        yt_copy_html = (
+            f"<b>▶️ [YouTube 영문 업로드 1탭 복사 · ${html.escape(str(sym))}]</b>\n"
+            f"• 업로드 주소: https://studio.youtube.com\n\n"
+            f"<b>1) 제목 (터치 복사)</b>\n<code>{html.escape(str(en_meta['title']))}</code>\n\n"
+            f"<b>2) 본문 설명 (터치 복사)</b>\n<pre>{html.escape(str(en_meta['description'])[:3000])}</pre>"
+        )
+        notifier.send_telegram_single(yt_copy_html, parse_mode="HTML")
     for lang_key, thumb_path in sorted((pack_res.get("thumb_files") or {}).items()):
         try:
             with open(thumb_path, "rb") as tf:

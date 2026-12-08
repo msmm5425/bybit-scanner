@@ -623,12 +623,81 @@ def build_v2_rumble_signal_post_message(res, display_tps=None):
     }
 
 
-def build_v2_telegram_signal_bundle(res, duration_sec=102.0, snapshot_path="", recipe_path="", display_tps=None):
-    """텔레그램 관리자 알림(100% 한국어 안내 + X/Rumble 영문 복사) 패키지."""
+def build_v2_youtube_signal_post_message(res, display_tps=None, recipe_doc=None, chapters=None):
+    """[V2 YouTube 영문 업로드 1탭 복사 양식] Rumble과 동일한 제목(<code>)/본문(<pre>) 복사 지원."""
+    rec = dict(recipe_doc) if isinstance(recipe_doc, dict) else {}
+    base = _base_coin(rec.get("base_coin") or res.get("base_coin") or res.get("base") or res.get("symbol"))
+    symbol = str(rec.get("symbol") or res.get("symbol") or f"{base}USDT").upper()
+    price = to_float(rec.get("price") or res.get("price"), 1.0)
+    e_low = to_float(rec.get("entry_low") or res.get("entry_low"), price * 0.9970)
+    e_high = to_float(rec.get("entry_high") or res.get("entry_high"), price * 1.0015)
+
+    eff_tps = list(display_tps or rec.get("display_tps") or res.get("display_tps") or [])
+    if len(eff_tps) < 5:
+        tp5_pct, tp5_px_str = _resolve_tp5_summary(res, display_tps=display_tps)
+        while len(eff_tps) < 4:
+            eff_tps.append({"pct": 0.0, "price_str": _fmt_price_local(price)})
+        eff_tps.append({"pct": tp5_pct, "price_str": tp5_px_str})
+
+    eff_chapters = list(chapters or rec.get("chapters") or [])
+    if not eff_chapters:
+        eff_chapters = [
+            {"t": 0.0, "label_en": f"15m Live Candle Scan · ${base}"},
+            {"t": 16.0, "label_en": "AI Neural Engine & 10-Node Telemetry"},
+            {"t": 21.6, "label_en": "Detection Zone & Strategy Invalidation"},
+            {"t": 36.0, "label_en": "TP1-TP5 Arrival & Reason Breakdown"},
+            {"t": 84.0, "label_en": "Full Map & Secret Reveal Teaser"},
+        ]
+
+    meta_in = {
+        "symbol": symbol,
+        "base_coin": base,
+        "price": price,
+        "entry_low": e_low,
+        "entry_high": e_high,
+        "display_tps": eff_tps,
+        "chapters": eff_chapters,
+    }
+    en_meta = build_signal_youtube_meta_dict(meta_in, langs=("en",))["en"]
+    yt_title = en_meta["title"]
+    yt_desc = en_meta["description"]
+    assert_zero_tip_text(yt_title)
+    assert_zero_tip_text(yt_desc)
+
+    telegram_html = (
+        f"<b>▶️ [YouTube 영문 업로드 1탭 복사 · ${html.escape(base)}]</b>\n"
+        f"• 사용 영상: X·럼블·유튜브 공용 영문차트 마스터 (영어 원본 · 9개국 메타 지원)\n"
+        f"• 업로드 주소: https://studio.youtube.com\n\n"
+        f"<b>1) 제목 (터치 복사)</b>\n<code>{html.escape(yt_title)}</code>\n\n"
+        f"<b>2) 본문 설명 (터치 복사)</b>\n<pre>{html.escape(yt_desc[:3000])}</pre>"
+    )
+    return {
+        "title_en": yt_title,
+        "description_en": yt_desc,
+        "tags": list(en_meta.get("tags") or []),
+        "telegram_html": telegram_html,
+    }
+
+
+def build_v2_telegram_signal_bundle(
+    res, duration_sec=102.0, snapshot_path="", recipe_path="", display_tps=None, recipe_doc=None
+):
+    """텔레그램 관리자 알림(100% 한국어 안내 + X 버튼 + Rumble/YouTube 1탭 영문 복사) 패키지."""
+    rec_loaded = dict(recipe_doc) if isinstance(recipe_doc, dict) else None
+    if rec_loaded is None and recipe_path:
+        try:
+            with open(recipe_path, "r", encoding="utf-8") as rf:
+                loaded_obj = json.load(rf)
+            if isinstance(loaded_obj, dict):
+                rec_loaded = loaded_obj
+        except Exception:
+            rec_loaded = None
+
     base = _base_coin(res.get("base_coin") or res.get("base") or res.get("symbol"))
     symbol = str(res.get("symbol") or f"{base}USDT").upper()
     x_en_text = build_v2_x_post_message(res, display_tps=display_tps)
     rumble_pack = build_v2_rumble_signal_post_message(res, display_tps=display_tps)
+    youtube_pack = build_v2_youtube_signal_post_message(res, display_tps=display_tps, recipe_doc=rec_loaded)
     dur_s = round(to_float(duration_sec, 102.0), 1)
     lang_summary = ", ".join(LOCALE_SPEC_BY_KEY[k]["yt_code"] for k in SIGNAL_YOUTUBE_ACTIVE_LANGS)
 
@@ -652,6 +721,9 @@ def build_v2_telegram_signal_bundle(res, duration_sec=102.0, snapshot_path="", r
         "rumble_title_en": rumble_pack["title_en"],
         "rumble_description_en": rumble_pack["description_en"],
         "rumble_guide_ko_html": rumble_pack["telegram_html"],
+        "youtube_title_en": youtube_pack["title_en"],
+        "youtube_description_en": youtube_pack["description_en"],
+        "youtube_guide_ko_html": youtube_pack["telegram_html"],
     }
 
 
@@ -1044,6 +1116,31 @@ def build_report_rumble_copy_v2(mode, bundle):
         f"<b>2) 본문 설명 (터치 복사)</b>\n<pre>{html.escape(desc_en)}</pre>"
     )
     return {"title_en": title_en, "description_en": desc_en, "telegram_html": tg_html}
+
+
+def build_report_youtube_copy_v2(mode, bundle, meta_i18n=None):
+    """TOP3 / Monday 공용 YouTube 영문 원본 1탭 복사 (Rumble 동일 형식)."""
+    m = str(mode or (bundle or {}).get("mode") or "top3").strip().lower()
+    en_meta = dict((meta_i18n or {}).get("en") or {})
+    if not en_meta.get("title") or not en_meta.get("description"):
+        en_meta = build_report_youtube_meta_dict(bundle or {}, mode=m, langs=("en",))["en"]
+    title_en = str(en_meta.get("title") or "")
+    desc_en = str(en_meta.get("description") or "")
+    assert_zero_tip_text(title_en)
+    assert_zero_tip_text(desc_en)
+    tg_html = (
+        f"<b>▶️ [YouTube 영문 업로드 1탭 복사 · {'3종목 TOP 3' if m == 'top3' else '주간 TOP2+아쉬운2'}]</b>\n"
+        f"• 사용 영상: X·럼블·유튜브 공용 영문차트 마스터 (영어 원본 · 9개국 메타 지원)\n"
+        f"• 업로드 주소: https://studio.youtube.com\n\n"
+        f"<b>1) 제목 (터치 복사)</b>\n<code>{html.escape(title_en)}</code>\n\n"
+        f"<b>2) 본문 설명 (터치 복사)</b>\n<pre>{html.escape(desc_en[:3000])}</pre>"
+    )
+    return {
+        "title_en": title_en,
+        "description_en": desc_en,
+        "tags": list(en_meta.get("tags") or []),
+        "telegram_html": tg_html,
+    }
 
 
 def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUTUBE_ACTIVE_LANGS):

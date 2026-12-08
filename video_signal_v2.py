@@ -449,12 +449,67 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
     <div class="macro-frame-pill" id="macro-pill">🔭 MACRO FRAME · 4H</div>
     <div id="zone-overlay"></div>
     <svg id="arrow-svg" viewBox="0 0 {V2_LEFT_W - 8} {V2_STAGE_H - 8}">
-      <defs><marker id="arr-hd" markerWidth="10" markerHeight="10" refX="7" refY="5" orient="auto"><path d="M0,1 L9,5 L0,9 Z" fill="#00ff9d"/></marker></defs>
-      <path id="p1" fill="none" stroke="#4cc9f0" stroke-width="3.8" marker-end="url(#arr-hd)"/>
-      <path id="p2" fill="none" stroke="#38bdf8" stroke-width="3.8" marker-end="url(#arr-hd)"/>
-      <path id="p3" fill="none" stroke="#00e5ff" stroke-width="4.0" marker-end="url(#arr-hd)"/>
-      <path id="p4" fill="none" stroke="#ffd166" stroke-width="4.2" marker-end="url(#arr-hd)"/>
-      <path id="p5" fill="none" stroke="#00ff9d" stroke-width="4.6" marker-end="url(#arr-hd)"/>
+      <defs>
+        <linearGradient id="v-shaft-grad" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0%" stop-color="#047857" stop-opacity="0.94"/>
+          <stop offset="32%" stop-color="#10b981" stop-opacity="0.98"/>
+          <stop offset="72%" stop-color="#34d399" stop-opacity="1"/>
+          <stop offset="100%" stop-color="#a7f3d0" stop-opacity="1"/>
+        </linearGradient>
+        <linearGradient id="v-head-l" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ecfdf5"/>
+          <stop offset="55%" stop-color="#34d399"/>
+          <stop offset="100%" stop-color="#059669"/>
+        </linearGradient>
+        <linearGradient id="v-head-r" x1="1" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#6ee7b7"/>
+          <stop offset="55%" stop-color="#059669"/>
+          <stop offset="100%" stop-color="#064e3b"/>
+        </linearGradient>
+        <linearGradient id="flame-outer-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ff6b00" stop-opacity="0.96"/>
+          <stop offset="48%" stop-color="#ff3d00" stop-opacity="0.78"/>
+          <stop offset="100%" stop-color="#dc2626" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="flame-mid-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fde047" stop-opacity="1"/>
+          <stop offset="52%" stop-color="#fb923c" stop-opacity="0.92"/>
+          <stop offset="100%" stop-color="#ea580c" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="flame-core-g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+          <stop offset="65%" stop-color="#fef08a" stop-opacity="0.92"/>
+          <stop offset="100%" stop-color="#facc15" stop-opacity="0"/>
+        </linearGradient>
+        <filter id="emerald-bloom" x="-80%" y="-20%" width="260%" height="140%">
+          <feGaussianBlur stdDeviation="4.5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="flame-bloom" x="-120%" y="-30%" width="340%" height="220%">
+          <feGaussianBlur stdDeviation="4.2" result="fblur"/>
+          <feMerge><feMergeNode in="fblur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <g id="tp-links"></g>
+      <g id="rocket-arrow-grp">
+        <g id="rocket-flame" opacity="0" filter="url(#flame-bloom)">
+          <path id="flame-outer" fill="url(#flame-outer-g)"/>
+          <path id="flame-mid" fill="url(#flame-mid-g)"/>
+          <path id="flame-core" fill="url(#flame-core-g)"/>
+          <g id="flame-sparks"></g>
+        </g>
+        <line id="v-shaft-aura" stroke="rgba(16,185,129,0.22)" stroke-width="26" stroke-linecap="round"/>
+        <rect id="v-shaft-body" rx="4" fill="url(#v-shaft-grad)" stroke="#6ee7b7" stroke-width="1.2" filter="url(#emerald-bloom)"/>
+        <rect id="v-shaft-core" rx="1.6" fill="rgba(236,253,245,0.82)"/>
+        <path id="v-nozzle-wings" fill="#064e3b" stroke="#34d399" stroke-width="1.5" stroke-linejoin="round"/>
+        <path id="v-nozzle" fill="#065f46" stroke="#6ee7b7" stroke-width="1.6" stroke-linejoin="round"/>
+        <rect id="v-nozzle-glow" rx="1.5" fill="#10b981"/>
+        <g id="v-milestones"></g>
+        <ellipse id="v-tip-halo" fill="none" stroke="#a7f3d0" stroke-width="2.2" opacity="0"/>
+        <polygon id="v-head-left" fill="url(#v-head-l)"/>
+        <polygon id="v-head-right" fill="url(#v-head-r)"/>
+        <polyline id="v-head-rim" fill="none" stroke="#d1fae5" stroke-width="1.8" stroke-linejoin="round"/>
+      </g>
     </svg>
     <div class="tv-tag" id="tag1" style="background:#4cc9f0">TP1 +{display_tps[0]['pct']:.1f}%</div>
     <div class="tv-tag" id="tag2" style="background:#38bdf8">TP2 +{display_tps[1]['pct']:.1f}%</div>
@@ -646,36 +701,194 @@ function updateZones(showDetect, topTpIdx){{
 
 function drawArrows(t){{
   const svg = document.getElementById('arrow-svg');
+  const grp = document.getElementById('rocket-arrow-grp');
+  const linksG = document.getElementById('tp-links');
+  const msG = document.getElementById('v-milestones');
+  const flameG = document.getElementById('rocket-flame');
+  const sparksG = document.getElementById('flame-sparks');
   const timings = C.tpTimings;
   const firstStart = timings['1'] ? timings['1'].drawStart : 36.0;
-  svg.style.opacity = t >= firstStart ? '1' : '0';
-  const y0 = cSeries.priceToCoordinate(F.entryY) || 640;
-  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 96;
-  const plotRight = Math.max(680, {V2_LEFT_W - 8} - (psW || 96) - 10);
-  let x0 = (F.candles.length > 0) ? chart.timeScale().timeToCoordinate(F.candles[F.candles.length-1].time) : null;
-  if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.60;
-  const maxTagLeft = plotRight - 142;
-  const minTagLeft = Math.min(maxTagLeft - 140, Math.max(plotRight * 0.50, x0 + 22));
-  const laneSpan = Math.max(80, maxTagLeft - minTagLeft);
+  if(t < firstStart){{
+    svg.style.opacity = '0';
+    flameG.setAttribute('opacity', '0');
+    linksG.innerHTML = '';
+    msG.innerHTML = '';
+    for(let i=1; i<=5; i++) document.getElementById('tag'+i).style.opacity = '0';
+    document.getElementById('measure-box').style.opacity = '0';
+    return {{ drawingOrArrivedMax: 0, arrivedMax: 0 }};
+  }}
+  svg.style.opacity = '1';
 
-  // 지그재그 X 열 + 2D AABB 충돌 회피 배치로 TP1~TP5 태그 비겹침 보장
-  const placedBoxes = [];
-  const laneFracs = [0.06, 0.96, 0.24, 0.96, 0.42];
+  const y0Raw = cSeries.priceToCoordinate(F.entryY);
+  const yBase = Math.max(140, Math.min({V2_STAGE_H - 86}, (y0Raw !== null && isFinite(y0Raw)) ? y0Raw : 640));
+  const psW = (chart.priceScale('right') && chart.priceScale('right').width) ? chart.priceScale('right').width() : 96;
+  const plotRight = Math.max(760, {V2_LEFT_W - 8} - (psW || 96) - 10);
+  let x0 = (F.candles.length > 0) ? chart.timeScale().timeToCoordinate(F.candles[F.candles.length-1].time) : null;
+  if(x0 === null || !isFinite(x0)) x0 = plotRight * 0.56;
+
+  // 차트 우측 세로형 로켓 화살표 기준축 & 우측 TP1~TP5 비겹침 지그재그 태그 레이아웃
+  const xAxis = Math.min(plotRight - 275, Math.max(x0 + 58, plotRight * 0.72));
+  const maxTagLeft = plotRight - 142;
+  const minTagLeft = Math.min(maxTagLeft - 110, xAxis + 34);
+  const laneSpan = Math.max(70, maxTagLeft - minTagLeft);
+
+  const ytArr = [];
+  for(let i=1; i<=5; i++){{
+    const ytRaw = cSeries.priceToCoordinate(F.tpsY[i-1]);
+    const prevLim = (i === 1) ? (yBase - 14) : (ytArr[i-2] - 12);
+    let ytVal = (ytRaw !== null && isFinite(ytRaw)) ? ytRaw : (yBase - i * 86);
+    ytVal = Math.max(42, Math.min(prevLim, ytVal));
+    ytArr.push(ytVal);
+  }}
+
+  // 감지선(yBase) -> TP1(멈춤/불꽃OFF) -> TP2 -> ... -> TP5 순차 연속 연장 & 확장 중에만 불꽃 점화
   let drawingOrArrivedMax = 0;
   let arrivedMax = 0;
+  let yTip = yBase;
+  let isExtending = false;
+  let segProg = 0.0;
   for(let i=1; i<=5; i++){{
     const tm = timings[String(i)];
     if(!tm) continue;
-    const pEl = document.getElementById('p'+i);
-    const tEl = document.getElementById('tag'+i);
-    const ytRaw = cSeries.priceToCoordinate(F.tpsY[i-1]);
-    const yt = (ytRaw !== null && isFinite(ytRaw)) ? ytRaw : (y0 - i * 86);
+    const yStart = (i === 1) ? yBase : ytArr[i-2];
+    const yEnd = ytArr[i-1];
+    if(t >= tm.arrivedAt){{
+      arrivedMax = i;
+      drawingOrArrivedMax = i;
+      yTip = yEnd;
+    }} else if(t >= tm.drawStart){{
+      drawingOrArrivedMax = i;
+      const dur = Math.max(0.35, tm.arrivedAt - tm.drawStart);
+      const raw = Math.max(0.0, Math.min(1.0, (t - tm.drawStart) / dur));
+      const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+      yTip = yStart + (yEnd - yStart) * ease;
+      isExtending = true;
+      segProg = raw;
+      break;
+    }} else {{
+      break;
+    }}
+  }}
 
+  const totalLen = Math.max(12, yBase - yTip);
+  const headH = Math.min(36, Math.max(18, totalLen * 0.70));
+  const headW = Math.min(22, Math.max(12, totalLen * 0.44));
+  const notchY = yTip + headH * 0.72;
+  const shaftTop = Math.min(yBase - 2, notchY + 2);
+  const shaftBot = Math.max(shaftTop, yBase - 5);
+  const shaftW = 14;
+
+  grp.setAttribute('opacity', '1');
+  const auraEl = document.getElementById('v-shaft-aura');
+  auraEl.setAttribute('x1', xAxis.toFixed(1)); auraEl.setAttribute('x2', xAxis.toFixed(1));
+  auraEl.setAttribute('y1', shaftBot.toFixed(1)); auraEl.setAttribute('y2', (yTip + 6).toFixed(1));
+
+  const bodyEl = document.getElementById('v-shaft-body');
+  bodyEl.setAttribute('x', (xAxis - shaftW * 0.5).toFixed(1));
+  bodyEl.setAttribute('y', shaftTop.toFixed(1));
+  bodyEl.setAttribute('width', shaftW.toFixed(1));
+  bodyEl.setAttribute('height', Math.max(2, shaftBot - shaftTop).toFixed(1));
+
+  const coreEl = document.getElementById('v-shaft-core');
+  coreEl.setAttribute('x', (xAxis - 1.8).toFixed(1));
+  coreEl.setAttribute('y', (shaftTop + 2).toFixed(1));
+  coreEl.setAttribute('width', '3.6');
+  coreEl.setAttribute('height', Math.max(1, shaftBot - shaftTop - 2).toFixed(1));
+
+  // 바닥 로켓 엔진 노즐 칼라 + 측면 스태빌라이저 날개
+  const wingsD = 'M '+(xAxis-9)+' '+(yBase-12)+' L '+(xAxis-19)+' '+(yBase+2)+' L '+(xAxis-9)+' '+(yBase+2)+' Z '
+               + 'M '+(xAxis+9)+' '+(yBase-12)+' L '+(xAxis+19)+' '+(yBase+2)+' L '+(xAxis+9)+' '+(yBase+2)+' Z';
+  document.getElementById('v-nozzle-wings').setAttribute('d', wingsD);
+  const nozD = 'M '+(xAxis-9)+' '+(yBase-9)+' L '+(xAxis+9)+' '+(yBase-9)+' L '+(xAxis+13)+' '+(yBase+3)+' L '+(xAxis-13)+' '+(yBase+3)+' Z';
+  document.getElementById('v-nozzle').setAttribute('d', nozD);
+  const nozGlow = document.getElementById('v-nozzle-glow');
+  nozGlow.setAttribute('x', (xAxis - 10).toFixed(1));
+  nozGlow.setAttribute('y', (yBase + 1).toFixed(1));
+  nozGlow.setAttribute('width', '20');
+  nozGlow.setAttribute('height', '3');
+  nozGlow.setAttribute('fill', isExtending ? '#fde047' : '#34d399');
+
+  // 3D 베벨 녹색 화살표 촉 + Rim Highlight + 추진 쇼크 링
+  const hLeft = xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+(xAxis-headW).toFixed(1)+','+(yTip+headH).toFixed(1)+' '+xAxis.toFixed(1)+','+notchY.toFixed(1);
+  const hRight = xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+xAxis.toFixed(1)+','+notchY.toFixed(1)+' '+(xAxis+headW).toFixed(1)+','+(yTip+headH).toFixed(1);
+  const hRim = (xAxis-headW).toFixed(1)+','+(yTip+headH).toFixed(1)+' '+xAxis.toFixed(1)+','+yTip.toFixed(1)+' '+(xAxis+headW).toFixed(1)+','+(yTip+headH).toFixed(1);
+  document.getElementById('v-head-left').setAttribute('points', hLeft);
+  document.getElementById('v-head-right').setAttribute('points', hRight);
+  document.getElementById('v-head-rim').setAttribute('points', hRim);
+
+  const haloEl = document.getElementById('v-tip-halo');
+  if(isExtending){{
+    const pulse = 0.5 + 0.5 * Math.sin(t * 22.0);
+    haloEl.setAttribute('cx', xAxis.toFixed(1));
+    haloEl.setAttribute('cy', (yTip + 6).toFixed(1));
+    haloEl.setAttribute('rx', (headW * (0.75 + 0.25 * pulse)).toFixed(1));
+    haloEl.setAttribute('ry', (5 + 3 * pulse).toFixed(1));
+    haloEl.setAttribute('opacity', (0.35 + 0.45 * pulse).toFixed(2));
+  }} else {{
+    haloEl.setAttribute('opacity', '0');
+  }}
+
+  // 확장 중일 때만 로켓 추진 불꽃 & 스파크 모션, 정지/설명 구간에서는 불꽃 OFF
+  if(isExtending){{
+    const throttle = (segProg < 0.12) ? (segProg / 0.12) : ((segProg > 0.88) ? Math.max(0.0, (1.0 - segProg) / 0.12) : 1.0);
+    const ny = yBase + 3.5;
+    const maxRoom = Math.max(24, ({V2_STAGE_H - 12}) - ny);
+    const fLen = Math.min(maxRoom, (46 + 17 * Math.sin(t * 29.0) + 9 * Math.cos(t * 47.0)) * (0.45 + 0.55 * throttle));
+    const fW = (13.5 + 3.2 * Math.sin(t * 37.0)) * (0.65 + 0.35 * throttle);
+    const sw = 4.2 * Math.sin(t * 23.0);
+
+    const fOutD = 'M '+(xAxis-fW).toFixed(1)+' '+ny.toFixed(1)
+      +' C '+(xAxis-fW*1.12).toFixed(1)+' '+(ny+fLen*0.34).toFixed(1)+', '+(xAxis-fW*0.38+sw).toFixed(1)+' '+(ny+fLen*0.76).toFixed(1)+', '+(xAxis+sw).toFixed(1)+' '+(ny+fLen).toFixed(1)
+      +' C '+(xAxis+fW*0.38+sw).toFixed(1)+' '+(ny+fLen*0.76).toFixed(1)+', '+(xAxis+fW*1.12).toFixed(1)+' '+(ny+fLen*0.34).toFixed(1)+', '+(xAxis+fW).toFixed(1)+' '+ny.toFixed(1)+' Z';
+    document.getElementById('flame-outer').setAttribute('d', fOutD);
+
+    const mLen = fLen * 0.72, mW = fW * 0.66, swM = 2.8 * Math.cos(t * 34.0);
+    const fMidD = 'M '+(xAxis-mW).toFixed(1)+' '+ny.toFixed(1)
+      +' C '+(xAxis-mW*1.05).toFixed(1)+' '+(ny+mLen*0.35).toFixed(1)+', '+(xAxis-mW*0.34+swM).toFixed(1)+' '+(ny+mLen*0.78).toFixed(1)+', '+(xAxis+swM).toFixed(1)+' '+(ny+mLen).toFixed(1)
+      +' C '+(xAxis+mW*0.34+swM).toFixed(1)+' '+(ny+mLen*0.78).toFixed(1)+', '+(xAxis+mW*1.05).toFixed(1)+' '+(ny+mLen*0.35).toFixed(1)+', '+(xAxis+mW).toFixed(1)+' '+ny.toFixed(1)+' Z';
+    document.getElementById('flame-mid').setAttribute('d', fMidD);
+
+    const cLen = fLen * 0.42, cW = fW * 0.36;
+    const fCoreD = 'M '+(xAxis-cW).toFixed(1)+' '+ny.toFixed(1)
+      +' Q '+(xAxis-cW*0.5).toFixed(1)+' '+(ny+cLen*0.65).toFixed(1)+' '+xAxis.toFixed(1)+' '+(ny+cLen).toFixed(1)
+      +' Q '+(xAxis+cW*0.5).toFixed(1)+' '+(ny+cLen*0.65).toFixed(1)+' '+(xAxis+cW).toFixed(1)+' '+ny.toFixed(1)+' Z';
+    document.getElementById('flame-core').setAttribute('d', fCoreD);
+
+    let spHtml = '';
+    for(let s=0; s<6; s++){{
+      const ph = ((t * 2.5 + s * 0.17) % 1.0);
+      const sy = ny + 12 + ph * Math.min(maxRoom - 8, fLen + 22);
+      const sx = xAxis + Math.sin(t * 17.0 + s * 2.1) * (5 + ph * 11);
+      const sr = Math.max(0.8, 2.7 * (1.0 - ph * 0.65));
+      const sop = Math.max(0.0, (1.0 - ph) * 0.92 * throttle);
+      spHtml += '<circle cx="'+sx.toFixed(1)+'" cy="'+sy.toFixed(1)+'" r="'+sr.toFixed(1)+'" fill="#fef08a" opacity="'+sop.toFixed(2)+'"/>';
+    }}
+    sparksG.innerHTML = spHtml;
+    flameG.setAttribute('opacity', Math.min(1.0, 0.30 + 0.70 * throttle).toFixed(2));
+  }} else {{
+    flameG.setAttribute('opacity', '0');
+    sparksG.innerHTML = '';
+  }}
+
+  // 도달 완료된 TP1~TP5 태그를 세로 화살표 우측에 비겹침 지그재그 배치 + 수평 지시선 & 마디 노드 연결
+  const placedBoxes = [];
+  const laneFracs = [0.02, 0.96, 0.06, 0.96, 0.14];
+  const tpCols = ['#4cc9f0', '#38bdf8', '#00e5ff', '#ffd166', '#00ff9d'];
+  let linksHtml = '';
+  let msHtml = '';
+  for(let i=1; i<=5; i++){{
+    const tm = timings[String(i)];
+    const tEl = document.getElementById('tag'+i);
+    if(!tm || t < tm.arrivedAt){{
+      tEl.style.opacity = '0';
+      continue;
+    }}
+    const yt = ytArr[i-1];
     const tagW = Math.max(114, tEl.offsetWidth || 124);
     const tagH = Math.max(30, tEl.offsetHeight || 32);
     let boxLeft = Math.min(plotRight - tagW - 8, minTagLeft + laneSpan * laneFracs[i-1]);
-    if(boxLeft < x0 + 18) boxLeft = Math.min(plotRight - tagW - 8, x0 + 18);
-    let boxTop = Math.max(52, Math.min({V2_STAGE_H - 54}, yt - tagH * 0.5));
+    if(boxLeft < xAxis + 28) boxLeft = Math.min(plotRight - tagW - 8, xAxis + 28);
+    let boxTop = Math.max(46, Math.min({V2_STAGE_H - 54}, yt - tagH * 0.5));
 
     for(let pass=0; pass<45; pass++){{
       const hit = placedBoxes.find(b =>
@@ -684,49 +897,37 @@ function drawArrows(t){{
       );
       if(!hit) break;
       const nextTop = hit.top - tagH - 10;
-      if(nextTop >= 52){{
+      if(nextTop >= 46){{
         boxTop = nextTop;
       }} else {{
-        boxLeft = Math.max(x0 + 16, Math.min(plotRight - tagW - 8, (boxLeft + 136 <= plotRight - tagW - 8) ? (boxLeft + 136) : (hit.left - tagW - 14)));
-        boxTop = Math.max(52, boxTop - 8);
+        boxLeft = Math.max(xAxis + 26, Math.min(plotRight - tagW - 8, (boxLeft + 136 <= plotRight - tagW - 8) ? (boxLeft + 136) : (hit.left - tagW - 14)));
+        boxTop = Math.max(46, boxTop - 8);
       }}
     }}
 
-    const xt = Math.max(x0 + 18, boxLeft - 5);
-    const yEnd = boxTop + tagH * 0.5;
-    const d = 'M '+x0.toFixed(1)+' '+y0.toFixed(1)+' Q '+(x0+(xt-x0)*0.50).toFixed(1)+' '+(y0-(y0-yEnd)*0.22).toFixed(1)+' '+xt.toFixed(1)+' '+yEnd.toFixed(1);
-    pEl.setAttribute('d', d);
-    const len = Math.max(1, pEl.getTotalLength());
-    pEl.style.strokeDasharray = len.toFixed(1);
+    tEl.style.left = boxLeft.toFixed(1) + 'px';
+    tEl.style.top = boxTop.toFixed(1) + 'px';
+    tEl.style.opacity = '1';
+    placedBoxes.push({{ left: boxLeft, right: boxLeft + tagW, top: boxTop, bottom: boxTop + tagH }});
 
-    if(t < tm.drawStart){{
-      pEl.style.opacity = '0';
-      pEl.setAttribute('marker-end', 'none');
-      tEl.style.opacity = '0';
-    }} else {{
-      drawingOrArrivedMax = i;
-      const drawDur = Math.max(0.4, tm.arrivedAt - tm.drawStart);
-      const frac = Math.min(1.0, (t - tm.drawStart) / drawDur);
-      const ease = 1 - Math.pow(1 - frac, 2.2);
-      pEl.style.opacity = (t >= tm.arrivedAt && i < 5 && timings[String(i+1)] && t >= timings[String(i+1)].drawStart) ? '0.45' : '1';
-      pEl.style.strokeDashoffset = (len * (1.0 - ease)).toFixed(1);
-      pEl.setAttribute('marker-end', frac >= 0.90 ? 'url(#arr-hd)' : 'none');
-      tEl.style.left = boxLeft.toFixed(1) + 'px';
-      tEl.style.top = boxTop.toFixed(1) + 'px';
-      tEl.style.opacity = (t >= tm.arrivedAt) ? '1' : '0';
-      if(t >= tm.arrivedAt){{
-        arrivedMax = i;
-        placedBoxes.push({{ left: boxLeft, right: boxLeft + tagW, top: boxTop, bottom: boxTop + tagH }});
-      }}
-    }}
+    const col = tpCols[i-1];
+    const yTagMid = boxTop + tagH * 0.5;
+    const xStartL = xAxis + 10;
+    const xEndL = Math.max(xStartL + 6, boxLeft - 4);
+    const xMidL = xStartL + Math.min(18, (xEndL - xStartL) * 0.35);
+    linksHtml += '<path d="M '+xStartL.toFixed(1)+' '+yt.toFixed(1)+' L '+xMidL.toFixed(1)+' '+yTagMid.toFixed(1)+' L '+xEndL.toFixed(1)+' '+yTagMid.toFixed(1)+'" fill="none" stroke="'+col+'" stroke-width="2" stroke-dasharray="4 3" opacity="0.88"/>';
+    msHtml += '<polygon points="'+xAxis.toFixed(1)+','+(yt-6).toFixed(1)+' '+(xAxis+6).toFixed(1)+','+yt.toFixed(1)+' '+xAxis.toFixed(1)+','+(yt+6).toFixed(1)+' '+(xAxis-6).toFixed(1)+','+yt.toFixed(1)+'" fill="'+col+'" stroke="#04101f" stroke-width="1.4"/>';
   }}
+  linksG.innerHTML = linksHtml;
+  msG.innerHTML = msHtml;
+
   const mb = document.getElementById('measure-box');
   if(timings['5'] && t >= timings['5'].arrivedAt){{
-    const y5 = cSeries.priceToCoordinate(F.tpsY[4]) || 110;
+    const y5 = ytArr[4];
     const mbW = Math.max(220, mb.offsetWidth || 260);
     const mbH = Math.max(36, mb.offsetHeight || 38);
-    let mbLeft = Math.max(180, Math.min(plotRight - mbW - 14, x0 - mbW * 0.45));
-    let mbTop = Math.max(18, y5 - mbH - 12);
+    let mbLeft = Math.max(180, Math.min(plotRight - mbW - 14, xAxis - mbW - 24));
+    let mbTop = Math.max(18, y5 - mbH * 0.5);
     for(let pass=0; pass<30; pass++){{
       const hit = placedBoxes.find(b =>
         mbLeft < (b.right + 14) && (mbLeft + mbW + 14) > b.left &&
@@ -947,7 +1148,9 @@ def _load_v2_15m_chart_df(symbol, is_long, allow_synthetic_candles=False, ts_tag
     return df, tf_str
 
 
-def generate_signal_chart_video_bytes_v2(res, lang="en", out_root=".", allow_synthetic_candles=False):
+def generate_signal_chart_video_bytes_v2(
+    res, lang="en", out_root=".", allow_synthetic_candles=False, save_flame_preview=False
+):
     """
     1920x1080 16:9 (15분봉 · 1.1배속 무중첩 · 감지 3초전 AI 블러 · 순차 TP 해금 · 영화식 거래량 상단 자막).
     - 반환: {"video", "width", "height", "duration", "snapshot_path", "recipe_path", "display_tps"}
@@ -1240,6 +1443,13 @@ def generate_signal_chart_video_bytes_v2(res, lang="en", out_root=".", allow_syn
 
         total_frames = int(round(total_sec * V2_IN_FPS))
         snap_fi = min(total_frames - 1, int(round(narration_spec["snapshot_at"] * V2_IN_FPS)))
+        flame_fi = -1
+        flame_snap_path = ""
+        if save_flame_preview and 3 in narration_spec.get("tp_timings", {}):
+            tp3_tm = narration_spec["tp_timings"][3]
+            flame_t = float(tp3_tm["drawStart"]) + (float(tp3_tm["arrivedAt"]) - float(tp3_tm["drawStart"])) * 0.55
+            flame_fi = min(total_frames - 1, max(0, int(round(flame_t * V2_IN_FPS))))
+            flame_snap_path = os.path.join(snap_dir, f"{symbol}_{ts_tag}_flame_preview.png")
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as p:
@@ -1255,6 +1465,8 @@ def generate_signal_chart_video_bytes_v2(res, lang="en", out_root=".", allow_syn
                     page.screenshot(path=frame_p, type="jpeg", quality=90)
                     if fi == snap_fi:
                         page.screenshot(path=snap_path, type="png")
+                    if flame_fi >= 0 and fi == flame_fi and flame_snap_path:
+                        page.screenshot(path=flame_snap_path, type="png")
             finally:
                 browser.close()
 
@@ -1315,6 +1527,42 @@ def _pick_latest_signal_item(symbol_arg=None):
     }
 
 
+def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="", rec_meta=None, notif_mod=None):
+    """V2 포착영상 텔레그램 발송: X 버튼 전용(텍스트 X) + Rumble 1탭 복사 + YouTube 1탭 복사."""
+    import notifier as _notif_default
+
+    ntf = notif_mod or _notif_default
+    if thumb_png and os.path.exists(thumb_png):
+        with open(thumb_png, "rb") as tf:
+            ntf.send_telegram_photo_with_caption(
+                tf.read(),
+                caption_text=f"🖼️ [${base_lbl} 공용 영문 포착 썸네일] X·럼블·유튜브 전 국가 공용 (하트 황소봇)",
+            )
+    tg_bundle = build_v2_telegram_signal_bundle(
+        eff_res,
+        duration_sec=out["duration"],
+        snapshot_path=out["snapshot_path"],
+        recipe_path=out["recipe_path"],
+        display_tps=out.get("display_tps"),
+        recipe_doc=rec_meta,
+    )
+    fn = f"{eff_res.get('symbol', 'SIG').lower()}_v2_{out.get('lang', lg)}.mp4"
+    x_markup = build_x_intent_reply_markup(tg_bundle["x_post_en"], button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)")
+    ntf.send_telegram_video_with_caption(
+        out["video"],
+        caption_text=tg_bundle["video_caption_ko"],
+        filename=fn,
+        width=out["width"],
+        height=out["height"],
+        duration=int(round(out["duration"])),
+        reply_markup=x_markup,
+    )
+    # X는 영상 하단 인라인 버튼으로만 제공 (별도 X 텍스트 복사본 미발송), Rumble + YouTube는 1탭 제목/본문 복사 발송
+    ntf.send_telegram_single(tg_bundle["rumble_guide_ko_html"], parse_mode="HTML")
+    ntf.send_telegram_single(tg_bundle["youtube_guide_ko_html"], parse_mode="HTML")
+    return tg_bundle
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="B.C.S 16:9 Signal Video v2 Unified Master Generator")
     parser.add_argument("--test", action="store_true", help="Latest state signal test render & Korean Telegram admin send")
@@ -1325,25 +1573,27 @@ if __name__ == "__main__":
     target_res = _pick_latest_signal_item(args.symbol or None)
     # X·Rumble·YouTube 공용 영문차트 1개만 기본 제작 (--lang en), 특수 확인 시에만 다중 선택
     langs = ["en", "ko_jp"] if args.lang == "both" else [args.lang]
-    import notifier
 
     for lg in langs:
-        out = generate_signal_chart_video_bytes_v2(target_res, lang=lg, allow_synthetic_candles=True)
+        out = generate_signal_chart_video_bytes_v2(
+            target_res, lang=lg, allow_synthetic_candles=True, save_flame_preview=True
+        )
         if not out:
             print(f"[CLI V2] failed for {lg}")
             sys.exit(1)
         eff_res = out.get("res_effective") or target_res
         base_lbl = str(eff_res.get("base_coin") or eff_res.get("symbol") or "SIG").upper().replace("USDT", "")
+        rec_meta = {}
+        if out.get("recipe_path") and os.path.exists(out["recipe_path"]):
+            with open(out["recipe_path"], "r", encoding="utf-8") as rf:
+                rec_meta = json.load(rf)
+        thumb_png = ""
         try:
             from mla_audio_builder import (
                 download_coin_icon_b64,
                 render_signal_thumbnail_html,
                 render_thumbnail_png_from_html,
             )
-            rec_meta = {}
-            if out.get("recipe_path") and os.path.exists(out["recipe_path"]):
-                with open(out["recipe_path"], "r", encoding="utf-8") as rf:
-                    rec_meta = json.load(rf)
             coin_meta = dict(rec_meta.get("coin_meta") or {})
             icon_b64 = download_coin_icon_b64(coin_meta.get("icon_url")) if coin_meta.get("icon_url") else None
             thumb_html = render_signal_thumbnail_html(
@@ -1355,33 +1605,12 @@ if __name__ == "__main__":
                 lang="en",
             )
             os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
-            thumb_png = os.path.join(SNAPSHOTS_DIR, f"{eff_res.get('symbol', 'SIG').lower()}_thumb_en.png")
-            if render_thumbnail_png_from_html(thumb_html, thumb_png):
-                with open(thumb_png, "rb") as tf:
-                    notifier.send_telegram_photo_with_caption(
-                        tf.read(),
-                        caption_text=f"🖼️ [${base_lbl} 공용 영문 포착 썸네일] X·럼블·유튜브 전 국가 공용 (하트 황소봇)",
-                    )
+            cand_thumb = os.path.join(SNAPSHOTS_DIR, f"{eff_res.get('symbol', 'SIG').lower()}_thumb_en.png")
+            if render_thumbnail_png_from_html(thumb_html, cand_thumb):
+                thumb_png = cand_thumb
         except Exception as te:
             print(f"[CLI V2 썸네일 경고] {te}")
-        tg_bundle = build_v2_telegram_signal_bundle(
-            eff_res,
-            duration_sec=out["duration"],
-            snapshot_path=out["snapshot_path"],
-            recipe_path=out["recipe_path"],
-            display_tps=out.get("display_tps"),
+        tg_bundle = _dispatch_v2_signal_to_telegram(
+            out, eff_res, base_lbl, lg=lg, thumb_png=thumb_png, rec_meta=rec_meta
         )
-        fn = f"{eff_res.get('symbol', 'SIG').lower()}_v2_{out.get('lang', lg)}.mp4"
-        x_markup = build_x_intent_reply_markup(tg_bundle["x_post_en"], button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)")
-        notifier.send_telegram_video_with_caption(
-            out["video"],
-            caption_text=tg_bundle["video_caption_ko"],
-            filename=fn,
-            width=out["width"],
-            height=out["height"],
-            duration=int(round(out["duration"])),
-            reply_markup=x_markup,
-        )
-        notifier.send_telegram_single(tg_bundle["x_guide_ko_html"], parse_mode="HTML")
-        notifier.send_telegram_single(tg_bundle["rumble_guide_ko_html"], parse_mode="HTML")
         print(tg_bundle["video_caption_ko"])

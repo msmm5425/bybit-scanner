@@ -1834,12 +1834,18 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertIn("공용 영문차트 마스터", tg_v2["video_caption_ko"])
                 self.assertIn("최대 2개 제한", tg_v2["x_guide_ko_html"])
                 self.assertIn("Rumble 영문 업로드", tg_v2["rumble_guide_ko_html"])
+                self.assertIn("YouTube 영문 업로드 1탭 복사", tg_v2["youtube_guide_ko_html"])
+                self.assertIn("<code>", tg_v2["youtube_guide_ko_html"])
+                self.assertIn("<pre>", tg_v2["youtube_guide_ko_html"])
                 self.assertIn("TP5", tg_v2["rumble_title_en"])
                 self.assertIn("Detected Price:", tg_v2["rumble_description_en"])
                 self.assertIn("Check the full details in this video!", tg_v2["rumble_description_en"])
                 self.assertNotIn("The exact scanner conditions", tg_v2["rumble_description_en"])
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_title_en"]))
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_description_en"]))
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["youtube_title_en"]))
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["youtube_description_en"]))
+                mla_audio_builder.assert_zero_tip_text(tg_v2["youtube_title_en"] + "\n" + tg_v2["youtube_description_en"])
 
             import inspect
             import notifier
@@ -1929,6 +1935,12 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertNotIn('class="chap-bar"', en_html)
             self.assertIn("syncFrameIfNeeded", en_html)
             self.assertIn("placedBoxes", en_html)
+            self.assertIn("rocket-arrow-grp", en_html)
+            self.assertIn("rocket-flame", en_html)
+            self.assertIn("v-shaft-body", en_html)
+            self.assertIn("v-milestones", en_html)
+            self.assertIn("flame-outer", en_html)
+            self.assertIn("v-shaft-grad", en_html)
             self.assertNotIn("bottom:128px", en_html)
             self.assertEqual(video_signal_v2.V2_CHAP_H, 0)
             self.assertEqual(video_signal_v2.V2_SUB_DOCK_H, 76)
@@ -2047,6 +2059,24 @@ class TestOfflineIntegrity(unittest.TestCase):
                 ["en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"],
             )
             self.assertTrue(any(x["key"] == "bull_snort" and abs(x["at"] - rec_doc["bull_snort_at"]) < 0.02 for x in rec_doc["sfx_schedule"]))
+
+            # V2 포착 텔레그램 발송 검증: X는 버튼 전용(별도 X 원문 텍스트 미발송), Rumble + YouTube는 1탭 복사 HTML 발송
+            sig_vids, sig_texts = [], []
+            fake_sig_ntf = mock.Mock()
+            fake_sig_ntf.send_telegram_photo_with_caption.return_value = True
+            fake_sig_ntf.send_telegram_video_with_caption.side_effect = lambda *a, **kw: sig_vids.append(kw) or True
+            fake_sig_ntf.send_telegram_single.side_effect = lambda txt, **kw: sig_texts.append((txt, kw)) or True
+            video_signal_v2._dispatch_v2_signal_to_telegram(
+                v2_out, sample_res, "SOON", lg="en", rec_meta=rec_doc, notif_mod=fake_sig_ntf
+            )
+            self.assertEqual(len(sig_vids), 1)
+            self.assertIsNotNone(sig_vids[0].get("reply_markup"))
+            self.assertEqual(len(sig_texts), 2)
+            self.assertIn("Rumble 영문 업로드 1탭 복사", sig_texts[0][0])
+            self.assertIn("YouTube 영문 업로드 1탭 복사", sig_texts[1][0])
+            self.assertEqual(sig_texts[0][1].get("parse_mode"), "HTML")
+            self.assertEqual(sig_texts[1][1].get("parse_mode"), "HTML")
+            self.assertFalse(any("X 영문 포스팅 원문" in t[0] for t in sig_texts))
 
     def test_step3_mla_and_weekly_report_builders(self):
         import tempfile
@@ -2615,7 +2645,12 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(str(tg_videos[0].get("filename")), "monday_weekly_video.mp4")
             self.assertGreaterEqual(len(tg_photos), 1)
             self.assertIn("공용 영문 썸네일", str(tg_photos[0].get("caption_text")))
-            self.assertGreaterEqual(len(tg_texts), 1)
+            self.assertEqual(len(tg_texts), 2)
+            self.assertIn("Rumble 영문 업로드 1탭 복사", tg_texts[0])
+            self.assertIn("YouTube 영문 업로드 1탭 복사", tg_texts[1])
+            self.assertIn("<code>", tg_texts[1])
+            self.assertIn("<pre>", tg_texts[1])
+            self.assertFalse(any("=== X (" in t for t in tg_texts))
 
             # 3) 워크플로우 YAML 존재 및 핵심 지시어 확인
             repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

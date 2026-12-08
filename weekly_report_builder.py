@@ -67,6 +67,7 @@ from copy_master import (
     _weekly_multi_tts_fill,
     build_report_x_copy_v2,
     build_report_rumble_copy_v2,
+    build_report_youtube_copy_v2,
 )
 from post_templates import (
     fmt_price,
@@ -2169,10 +2170,14 @@ def _dispatch_report_to_telegram(res):
     mode = res.get("mode", "top3")
     mode_kor = "3종목 최고점 합본(TOP 3)" if mode == "top3" else "월요 주간리포트(TOP 2+아쉬운 2)"
     thumb_path = res.get("thumb_path", "")
-    up_path = res.get("upload_texts_path", "")
     dur_s = int(round(to_float(res.get("total_sec"), 210)))
     x_copy = res.get("x_copy") or {}
     rumble_copy = res.get("rumble_copy") or {}
+    youtube_copy = res.get("youtube_copy") or build_report_youtube_copy_v2(
+        mode,
+        res.get("bundle") or {},
+        meta_i18n=(res.get("mla") or {}).get("meta_i18n"),
+    )
 
     if thumb_path and os.path.exists(thumb_path):
         with open(thumb_path, "rb") as tf:
@@ -2182,9 +2187,9 @@ def _dispatch_report_to_telegram(res):
             )
 
     en_mp4 = res.get("video_path", "")
+    markup = build_x_intent_reply_markup(x_copy.get("en", ""), button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)") if x_copy.get("en") else None
     if en_mp4 and os.path.exists(en_mp4):
         sz_en = os.path.getsize(en_mp4)
-        markup = build_x_intent_reply_markup(x_copy.get("en", ""), button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)") if x_copy.get("en") else None
         if sz_en < TELEGRAM_SAFE_MAX_BYTES:
             with open(en_mp4, "rb") as ve:
                 notifier.send_telegram_video_with_caption(
@@ -2204,12 +2209,13 @@ def _dispatch_report_to_telegram(res):
             notifier.send_telegram_single(
                 f"📦 [{mode_kor}] MP4 크기 {sz_en / (1024*1024):.1f} MB (>= 48 MB). GitHub Actions Artifact({WEEKLY_OUTPUTS_DIR}/)에서 내려받아 주세요."
             )
+            if markup:
+                notifier.send_telegram_single(f"📲 [{mode_kor}] X 포스팅 바로가기", reply_markup=markup)
 
     if rumble_copy.get("telegram_html"):
         notifier.send_telegram_single(rumble_copy["telegram_html"][:3800], parse_mode="HTML")
-    if up_path and os.path.exists(up_path):
-        with open(up_path, "r", encoding="utf-8") as uf:
-            notifier.send_telegram_single(uf.read()[:3500])
+    if youtube_copy.get("telegram_html"):
+        notifier.send_telegram_single(youtube_copy["telegram_html"][:3800], parse_mode="HTML")
 
 
 def generate_weekly_report(
@@ -2425,6 +2431,7 @@ def generate_weekly_report(
     up_path = _write_upload_texts(out_dir, m, bundle, mla_res.get("meta_i18n"))
     x_copy = _build_report_x_copy(m, bundle)
     rumble_copy = build_report_rumble_copy_v2(m, bundle)
+    youtube_copy = build_report_youtube_copy_v2(m, bundle, meta_i18n=mla_res.get("meta_i18n"))
     result = {
         "mode": m,
         "lang": lang_arg,
@@ -2442,6 +2449,7 @@ def generate_weekly_report(
         "upload_texts_path": up_path,
         "x_copy": x_copy,
         "rumble_copy": rumble_copy,
+        "youtube_copy": youtube_copy,
         "mla": mla_res,
     }
     if send_telegram:
