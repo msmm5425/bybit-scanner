@@ -2020,6 +2020,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         import tempfile
         import json
         import config
+        import copy_master
         import mla_audio_builder
         import weekly_report_builder
 
