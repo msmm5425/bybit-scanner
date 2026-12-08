@@ -276,7 +276,7 @@ def generate_signal_chart_bytes(res):
 # =============================================================================
 # 2. 텔레그램 발송기 (텍스트 · 무손실 PNG · 풀HD MP4)
 # =============================================================================
-def send_telegram_single(text, reply_markup=None):
+def send_telegram_single(text, reply_markup=None, parse_mode=None):
     token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
     chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
     if not text or not token or not chat_id:
@@ -285,6 +285,8 @@ def send_telegram_single(text, reply_markup=None):
     payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
     if reply_markup:
         payload["reply_markup"] = reply_markup
+    if parse_mode:
+        payload["parse_mode"] = str(parse_mode)
     for attempt in range(3):
         try:
             resp = requests.post(url, json=payload, timeout=12)
@@ -292,6 +294,10 @@ def send_telegram_single(text, reply_markup=None):
                 return True
             if resp.status_code == 429:
                 time.sleep(_safe_retry_after(resp, 3) + 0.5)
+                continue
+            if resp.status_code == 400 and "parse_mode" in payload:
+                print(f"[sendMessage HTML 경고] {resp.text[:140]} -> 평문 폴백")
+                payload.pop("parse_mode", None)
                 continue
             print(f"[sendMessage 오류 {attempt + 1}/3] HTTP {resp.status_code}: {resp.text[:160]}")
         except Exception as e:

@@ -1145,6 +1145,37 @@ if __name__ == "__main__":
             print(f"[CLI V2] failed for {lg}")
             sys.exit(1)
         eff_res = out.get("res_effective") or target_res
+        base_lbl = str(eff_res.get("base_coin") or eff_res.get("symbol") or "SIG").upper().replace("USDT", "")
+        try:
+            from mla_audio_builder import (
+                download_coin_icon_b64,
+                render_signal_thumbnail_html,
+                render_thumbnail_png_from_html,
+            )
+            rec_meta = {}
+            if out.get("recipe_path") and os.path.exists(out["recipe_path"]):
+                with open(out["recipe_path"], "r", encoding="utf-8") as rf:
+                    rec_meta = json.load(rf)
+            coin_meta = dict(rec_meta.get("coin_meta") or {})
+            icon_b64 = download_coin_icon_b64(coin_meta.get("icon_url")) if coin_meta.get("icon_url") else None
+            thumb_html = render_signal_thumbnail_html(
+                eff_res.get("symbol", ""),
+                base_lbl,
+                out.get("display_tps") or rec_meta.get("display_tps") or [],
+                coin_meta,
+                icon_b64=icon_b64,
+                lang="en",
+            )
+            os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
+            thumb_png = os.path.join(SNAPSHOTS_DIR, f"{eff_res.get('symbol', 'SIG').lower()}_thumb_en.png")
+            if render_thumbnail_png_from_html(thumb_html, thumb_png):
+                with open(thumb_png, "rb") as tf:
+                    notifier.send_telegram_photo_with_caption(
+                        tf.read(),
+                        caption_text=f"🖼️ [${base_lbl} 공용 영문 포착 썸네일] X·럼블·유튜브 전 국가 공용 (하트 황소봇)",
+                    )
+        except Exception as te:
+            print(f"[CLI V2 썸네일 경고] {te}")
         tg_bundle = build_v2_telegram_signal_bundle(
             eff_res,
             duration_sec=out["duration"],

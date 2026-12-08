@@ -1837,6 +1837,30 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_title_en"]))
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_description_en"]))
 
+            import inspect
+            import notifier
+
+            sg_sig = inspect.signature(notifier.send_telegram_single)
+            self.assertIn("parse_mode", sg_sig.parameters)
+            posted_payloads = []
+            fake_resps = [
+                mock.Mock(status_code=400, text="Bad Request: can't parse entities"),
+                mock.Mock(status_code=200, text="ok"),
+            ]
+            with (
+                mock.patch.object(notifier, "TELEGRAM_BOT_TOKEN", "tok"),
+                mock.patch.object(notifier, "TELEGRAM_CHAT_ID", "123"),
+                mock.patch.object(
+                    notifier.requests,
+                    "post",
+                    side_effect=lambda u, json=None, timeout=12: posted_payloads.append(dict(json or {})) or fake_resps.pop(0),
+                ),
+                mock.patch.object(notifier.time, "sleep", return_value=None),
+            ):
+                self.assertTrue(notifier.send_telegram_single("<b>hello</b>", parse_mode="HTML"))
+            self.assertEqual(posted_payloads[0].get("parse_mode"), "HTML")
+            self.assertNotIn("parse_mode", posted_payloads[1])
+
             long_spec = video_signal_v2._build_v2_signal_narration_spec(
                 sample_res, meta1, tps5, measured_durs={"profile": 18.0, "tp1": 16.0, "tp2": 15.0, "tp3": 15.0}
             )
