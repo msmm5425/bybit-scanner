@@ -2,7 +2,10 @@ name: Weekly 16:9 Video Report (Monday & TOP 3)
 
 on:
   schedule:
+    # 매주 월요일 09:00 KST(00:00 UTC) 기본 + 백업 2슬롯(10:20, 12:40 KST) — 주간 1회 성공 시 gate가 스킵
     - cron: '0 0 * * 1'
+    - cron: '20 1 * * 1'
+    - cron: '40 3 * * 1'
   workflow_dispatch:
     inputs:
       mode:
@@ -28,17 +31,40 @@ on:
           - both
           - ko_jp
 
-concurrency:
-  group: bcs-weekly-video-report
-  cancel-in-progress: false
-
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.decide.outputs.should_run }}
+    steps:
+      - name: Checkout gate script
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/scripts
+
+      - name: Skip duplicate weekly video backup
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/actions_gate.py --mode weekly --workflow weekly_video_report.yml --weekly-cooldown-hours 18
+
   build-weekly-video:
+    needs: gate
+    if: ${{ needs.gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: bcs-weekly-video-report
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

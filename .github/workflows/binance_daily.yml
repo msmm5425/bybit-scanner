@@ -2,21 +2,46 @@ name: Bybit Top 5 Daily DNA Learner
 
 on:
   schedule:
-    # 매일 08:45 KST (정각 스캐너 시작 15분 전 백그라운드 자동 학습 실행)
+    # 매일 08:45 KST 기본 + 지연·누락 복구 백업 2슬롯(10:15, 12:45 KST) — 금일(KST) 완료 시 gate가 스킵
     - cron: '45 23 * * *'
+    - cron: '15 1 * * *'
+    - cron: '45 3 * * *'
   workflow_dispatch:
-
-concurrency:
-  group: bybit-daily-analyzer
-  cancel-in-progress: true
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.decide.outputs.should_run }}
+    steps:
+      - name: Checkout gate script
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/scripts
+
+      - name: Skip duplicate daily backup if KST date already succeeded
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/actions_gate.py --mode daily --workflow binance_daily.yml
+
   analyze:
+    needs: gate
+    if: ${{ needs.gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: bybit-daily-analyzer
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

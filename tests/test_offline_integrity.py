@@ -2805,6 +2805,97 @@ class TestOfflineIntegrity(unittest.TestCase):
                 os.chdir(old_cwd)
                 postmortem.invalidate_cache()
 
+    def test_github_actions_auto_recovery_gate_and_minimal_backup_crons(self):
+        import importlib.util
+        from datetime import datetime, timezone
+
+        gate_path = REPO_ROOT / ".github" / "scripts" / "actions_gate.py"
+        self.assertTrue(gate_path.exists())
+        spec = importlib.util.spec_from_file_location("actions_gate", str(gate_path))
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+
+        # 1) 4개 스케줄 워크플로우에 최소 백업 크론 + actions: read + gate 잡 + job concurrency 분리 적용 확인
+        for wf_name, must_tokens in (
+            ("scan.yml", ("actions: read", "cron: '47 1,4,7,10,13,16,19,22 * * *'", "actions_gate.py --mode scan", "needs: gate", "bybit-scanner-media-test", "bybit-scanner-main")),
+            ("binance_daily.yml", ("actions: read", "cron: '15 1 * * *'", "cron: '45 3 * * *'", "actions_gate.py --mode daily", "needs: gate")),
+            ("weekly_report.yml", ("actions: read", "cron: '30 16 * * 0'", "cron: '20 22 * * 0'", "actions_gate.py --mode weekly", "needs: gate")),
+            ("weekly_video_report.yml", ("actions: read", "cron: '20 1 * * 1'", "cron: '40 3 * * 1'", "actions_gate.py --mode weekly", "needs: gate")),
+        ):
+            txt = (REPO_ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            for tok in must_tokens:
+                self.assertIn(tok, txt, f"{wf_name} missing {tok}")
+
+        now_u = datetime(2026, 12, 9, 1, 47, tzinfo=timezone.utc)
+
+        # 2) scan: active scan 스킵 / media_test 전용은 무시 / 150분 이내 최근 성공 스킵 / 실패 후 즉시 재시도
+        ok, _ = gate.evaluate_gate(
+            "scan", "schedule", "200",
+            [{"id": 150, "event": "schedule", "status": "in_progress", "run_started_at": "2026-12-09T00:17:00Z"}],
+            now_utc=now_u,
+        )
+        self.assertFalse(ok)
+
+        ok, _ = gate.evaluate_gate(
+            "scan", "schedule", "200",
+            [{"id": 151, "event": "workflow_dispatch", "status": "in_progress", "run_started_at": "2026-12-09T01:40:00Z"}],
+            now_utc=now_u,
+            jobs_fetcher=lambda _rid: {"jobs": [{"name": "media_test"}]},
+        )
+        self.assertTrue(ok)
+
+        ok, _ = gate.evaluate_gate(
+            "scan", "schedule", "200",
+            [{"id": 149, "event": "schedule", "status": "completed", "conclusion": "success", "run_started_at": "2026-12-09T00:17:00Z"}],
+            now_utc=now_u,
+        )
+        self.assertFalse(ok)
+
+        ok, _ = gate.evaluate_gate(
+            "scan", "schedule", "200",
+            [{"id": 148, "event": "schedule", "status": "completed", "conclusion": "failure", "run_started_at": "2026-12-09T00:17:00Z"}],
+            now_utc=now_u,
+        )
+        self.assertTrue(ok)
+
+        # 동시 경합 시 작은 ID 우선 통과, 큰 ID 양보
+        sib = [{"id": 201, "event": "schedule", "status": "in_progress", "run_started_at": "2026-12-09T01:46:50Z"}]
+        self.assertTrue(gate.evaluate_gate("scan", "schedule", "200", sib, now_utc=now_u)[0])
+        self.assertFalse(gate.evaluate_gate("scan", "schedule", "202", sib, now_utc=now_u)[0])
+
+        # 3) daily: 같은 KST 날짜 성공 시 백업 스킵, 전날 성공 시 금일 실행 허용
+        self.assertFalse(
+            gate.evaluate_gate(
+                "daily", "schedule", "300",
+                [{"id": 290, "event": "schedule", "status": "completed", "conclusion": "success", "run_started_at": "2026-12-08T23:45:00Z"}],
+                now_utc=datetime(2026, 12, 9, 1, 15, tzinfo=timezone.utc),
+            )[0]
+        )
+        self.assertTrue(
+            gate.evaluate_gate(
+                "daily", "schedule", "300",
+                [{"id": 289, "event": "schedule", "status": "completed", "conclusion": "success", "run_started_at": "2026-12-07T23:45:00Z"}],
+                now_utc=datetime(2026, 12, 8, 23, 45, tzinfo=timezone.utc),
+            )[0]
+        )
+
+        # 4) weekly: 수동 workflow_dispatch(top3 등)는 정기 스케줄을 막지 않음, 정기 schedule 성공은 18h 백업 스킵
+        self.assertTrue(
+            gate.evaluate_gate(
+                "weekly", "schedule", "400",
+                [{"id": 390, "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "run_started_at": "2026-12-08T22:00:00Z"}],
+                now_utc=datetime(2026, 12, 9, 0, 0, tzinfo=timezone.utc),
+            )[0]
+        )
+        self.assertFalse(
+            gate.evaluate_gate(
+                "weekly", "schedule", "401",
+                [{"id": 400, "event": "schedule", "status": "completed", "conclusion": "success", "run_started_at": "2026-12-09T00:05:00Z"}],
+                now_utc=datetime(2026, 12, 9, 1, 20, tzinfo=timezone.utc),
+            )[0]
+        )
+        self.assertTrue(gate.evaluate_gate("scan", "workflow_dispatch", "500", sib, now_utc=now_u)[0])
+
 
 if __name__ == "__main__":
     unittest.main()
