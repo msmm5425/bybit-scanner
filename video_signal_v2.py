@@ -65,12 +65,13 @@ V2_CHART_CANDLE_LIMIT = 260  # 15분봉 약 2.7일(65시간) 매크로 큰 프�
 SNAPSHOTS_DIR = "snapshots"
 RECIPES_DIR = "audio_recipes"
 
-# 16:9 1920x1080 분할 규격 (우측 폭 480px로 슬림화 + 큰 글씨/황소, 좌측 1440px + 영화 자막)
+# 16:9 1920x1080 분할 규격 (우측 480px, 좌측 1440px: 상단/챕터/차트+거래량/독립 자막바/면책바)
 V2_LEFT_W = 1440
 V2_RIGHT_W = 480
 V2_TOP_H = 64
 V2_CHAP_H = 32
-V2_STAGE_H = 942
+V2_STAGE_H = 866
+V2_SUB_DOCK_H = 76
 V2_FOOT_H = 42
 
 
@@ -384,9 +385,10 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
 .tp-tag,.tv-tag{{position:absolute;padding:6px 13px;border-radius:8px;font-size:16px;font-weight:900;color:#04101f;box-shadow:0 4px 14px rgba(0,0,0,0.45);opacity:0;white-space:nowrap;z-index:11}}
 .tv-measure-box{{position:absolute;background:rgba(16,185,129,0.94);color:#fff;font-size:17px;font-weight:900;padding:7px 15px;border-radius:9px;border:1.5px solid #34d399;opacity:0;z-index:12;white-space:nowrap}}
 
-/* 요청사항 #7: 영화처럼 전체 영상(차트) 하단 거래량 위에 가로로 떠있는 시네마 자막 (전체 확대 폰트 반영)! */
-.cinema-sub-wrap{{position:absolute;left:24px;right:108px;bottom:128px;z-index:45;pointer-events:none;display:flex;justify-content:center}}
-.cinema-sub-box{{background:rgba(4,8,20,0.88);backdrop-filter:blur(7px);border:1.5px solid rgba(56,189,248,0.56);border-radius:15px;padding:12px 30px;font-size:28px;font-weight:900;color:#ffffff;text-align:center;line-height:1.34;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1240px;box-shadow:0 8px 26px rgba(0,0,0,0.65)}}
+/* 요청사항 #7 & 자막 겹침 방지: 거래량 아래 · 하단 면책바(.footbar) 바로 위 전용 자막 바(.sub-dock) */
+.sub-dock{{height:{V2_SUB_DOCK_H}px;padding:4px 18px;background:#050a18;border-top:1px solid rgba(56,189,248,0.22);display:flex;align-items:center;justify-content:center;position:relative;z-index:45;flex-shrink:0}}
+.cinema-sub-wrap{{width:100%;pointer-events:none;display:flex;justify-content:center;align-items:center}}
+.cinema-sub-box{{background:rgba(4,8,20,0.92);border:1.5px solid rgba(56,189,248,0.56);border-radius:13px;padding:8px 26px;font-size:28px;font-weight:900;color:#ffffff;text-align:center;line-height:1.22;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1360px;box-shadow:0 6px 20px rgba(0,0,0,0.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 
 .footbar{{height:{V2_FOOT_H}px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:#060c1d;border-top:1px solid rgba(148,163,184,0.14);font-size:14.5px;font-weight:700;color:#94a3b8;white-space:nowrap}}
 
@@ -463,8 +465,10 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
     <div class="tv-tag" id="tag4" style="background:#ffd166">TP4 +{display_tps[3]['pct']:.1f}%</div>
     <div class="tv-tag" id="tag5" style="background:#00ff9d">TP5 +{display_tps[4]['pct']:.1f}%</div>
     <div class="tv-measure-box" id="measure-box">TP5 MAX +{tp5['pct']:.1f}% ({html.escape(tp5['price_str'])})</div>
-    <div class="cinema-sub-wrap"><div class="cinema-sub-box" id="sub-box">{html.escape(cfg_obj['defaultSub'])}</div></div>
     {intro_html}
+  </div>
+  <div class="sub-dock">
+    <div class="cinema-sub-wrap"><div class="cinema-sub-box" id="sub-box">{html.escape(cfg_obj['defaultSub'])}</div></div>
   </div>
   <div class="footbar">
     <span>{html.escape(BRAND_FULL)} · {html.escape(WATERMARK_HANDLE)}</span>
@@ -1146,6 +1150,7 @@ if __name__ == "__main__":
             duration_sec=out["duration"],
             snapshot_path=out["snapshot_path"],
             recipe_path=out["recipe_path"],
+            display_tps=out.get("display_tps"),
         )
         fn = f"{eff_res.get('symbol', 'SIG').lower()}_v2_{out.get('lang', lg)}.mp4"
         x_markup = build_x_intent_reply_markup(tg_bundle["x_post_en"], button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)")

@@ -41,6 +41,7 @@ from voice_bull_v2 import (
 )
 from mla_audio_builder import (
     DEFAULT_MLA_LANGS,
+    SIGNAL_MLA_DUB_LANGS,
     assert_zero_tip_text,
     contains_simplified_cn,
     render_report_thumbnail_html,
@@ -56,9 +57,16 @@ from video_signal_v2 import (
     V2_TOP_H,
     V2_CHAP_H,
     V2_STAGE_H,
+    V2_SUB_DOCK_H,
     V2_FOOT_H,
     V2_VOICE_TEMPO,
     _contains_non_english_cjk,
+)
+from copy_master import (
+    ALL_KNOWN_LOCALE_KEYS,
+    _weekly_multi_tts_fill,
+    build_report_x_copy_v2,
+    build_report_rumble_copy_v2,
 )
 from post_templates import (
     fmt_price,
@@ -718,7 +726,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             {"t": 135.0, "label_en": f"#3 {picks[2]['base_coin'] if len(picks) > 2 else 'Pick 3'} Replay & TP3 Condition Reveal"},
             {"t": 195.0, "label_en": "TOP 3 Recap & Next Catch"},
         ]
-        segments.append({
+        segments.append(_weekly_multi_tts_fill({
             "key": "intro",
             "t0": 0.9,
             "t1": 14.2,
@@ -729,7 +737,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             "tts_ja": f"ビーシーエス・スキャナー実績TOP3、{syms_en}！今回はTP3到達時のスキャナー検出条件を初公開します！",
             "tts_de": f"Bullish Coin Scanner TOP 3 PEAK-Gewinner: {syms_en}! Heute enthüllen wir die exakten Scanner-Bedingungen bei TP3!",
             "tts_zh_tw": f"B.C.S 牛市掃描器每週 TOP 3 實戰精選：{syms_en}！今天完整揭曉突破 TP3 目標的偵測條件，先看排行。",
-        })
+        }, "top3", date_str=date_str, sym_txt=syms_en))
 
         for idx, p in enumerate(picks):
             t_base = 15.0 + idx * 60.0
@@ -750,7 +758,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 {"key": "tp3", "at": t_base + 38.2, "vol": 0.62},
             ])
             # 0~10s Before
-            segments.append({
+            segments.append(_weekly_multi_tts_fill({
                 "key": f"top3_{idx}_before",
                 "t0": t_base + 0.6,
                 "t1": t_base + 9.4,
@@ -761,9 +769,9 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 "tts_ja": f"第{idx + 1}位、{base}、最大プラス{peak:.1f}パーセント！こちらが検出直前のBeforeスナップショットです。",
                 "tts_de": f"Platz {idx + 1}: {base} mit plus {peak:.1f} Prozent Peak. Hier der ursprüngliche Before-Snapshot zum Alarmzeitpunkt.",
                 "tts_zh_tw": f"第 {idx + 1} 名 {base}，最高漲幅正 {peak:.1f}%！這就是當時發送的偵測前基準線與失效止損區域。",
-            })
+            }, "top3", date_str=date_str, base=base, peak=peak))
             # 10~38s After live replay
-            segments.append({
+            segments.append(_weekly_multi_tts_fill({
                 "key": f"top3_{idx}_replay",
                 "t0": t_base + 10.6,
                 "t1": t_base + 37.2,
@@ -774,9 +782,9 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 "tts_ja": f"検出後の実際のバイビット足リプレイです。TP1、TP2を次々と突破し、TP3そしてピークのプラス{peak:.1f}パーセントまで急伸！",
                 "tts_de": f"Jetzt das Live-Kerzen-Replay: Nach der Erkennung bricht der Kurs durch TP1, TP2 und erreicht TP3 bis plus {peak:.1f} Prozent!",
                 "tts_zh_tw": f"看實戰 K 線一路突破 TP1、TP2 與 TP3，強勢噴出至最高正 {peak:.1f}%！",
-            })
+            }, "top3", date_str=date_str, base=base, peak=peak))
             # 38~60s TP3 Condition Reveal
-            segments.append({
+            segments.append(_weekly_multi_tts_fill({
                 "key": f"top3_{idx}_reveal",
                 "t0": t_base + 38.6,
                 "t1": t_base + 59.2,
@@ -787,9 +795,9 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 "tts_ja": f"TP3到達につき検出条件を公開！{base}は{c_track}、スコア{score}点、出来高{vol_m:.1f}倍、OI比率{oi_r:.1f}パーセントが揃いました。",
                 "tts_de": f"TP3 erreicht, Bedingungen enthüllt! {base} startete mit {c_track}, Score {score}, Volumen {vol_m:.1f}x und OI-Quote {oi_r:.1f} Prozent.",
                 "tts_zh_tw": f"成功站上 TP3，公開觸發條件！{base} 觸發自 {c_track}，綜合評分 {score} 分，成交量 {vol_m:.1f} 倍與 OI 佔比 {oi_r:.1f}%。",
-            })
+            }, "top3", date_str=date_str, base=base, score=score, c_track=c_track))
 
-        segments.append({
+        segments.append(_weekly_multi_tts_fill({
             "key": "outro",
             "t0": 195.8,
             "t1": tot - 1.0,
@@ -800,7 +808,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             "tts_ja": "以上、実績TOP3と検出条件の公開でした。次の急騰アラートを見逃さないようフォローと通知オンをお願いします！",
             "tts_de": "Das waren die TOP 3 PEAK-Gewinner mit allen Scanner-Bedingungen. Jetzt folgen und Benachrichtigungen aktivieren!",
             "tts_zh_tw": "以上就是本次 TOP 3 實戰精選與偵測條件公開。追蹤本頻道與開啟小鈴鐺，掌握下一次爆發！",
-        })
+        }, "top3", date_str=date_str))
     else:
         tot = float(total_sec or MONDAY_TOTAL_SEC)
         top2 = list(selection.get("top2") or [])[:2]
@@ -814,7 +822,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             {"t": 165.0, "label_en": f"Regret #2 {missed2[1]['base_coin'] if len(missed2) > 1 else 'Lesson 2'} · Postmortem"},
             {"t": 210.0, "label_en": "4-Coin Summary & Next Week Focus"},
         ]
-        segments.append({
+        segments.append(_weekly_multi_tts_fill({
             "key": "intro",
             "t0": 0.9,
             "t1": 19.2,
@@ -840,7 +848,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 f"{date_str} 本週復盤：兩檔最佳強勢幣種與兩檔遺憾止損教訓。"
                 f"過去七日共追蹤 {stats.get('total_signals', 0)} 檔訊號，最高漲幅達正 {stats.get('best_peak_pct', 0):.1f}%。"
             ),
-        })
+        }, "monday", date_str=date_str))
 
         for idx, p in enumerate(top2):
             t_base = 20.0 + idx * 50.0
@@ -856,7 +864,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 {"key": "tp3", "at": t_base + 32.2, "vol": 0.62},
             ])
             segments.extend([
-                {
+                _weekly_multi_tts_fill({
                     "key": f"mon_top_{idx}_before",
                     "t0": t_base + 0.6,
                     "t1": t_base + 9.4,
@@ -867,8 +875,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "tts_ja": f"週間TOP{idx + 1}、{base}、プラス{peak:.1f}パーセント！検出時のBeforeチャートです。",
                     "tts_de": f"Wochen-TOP {idx + 1}: {base} mit plus {peak:.1f} Prozent. Hier der Before-Snapshot.",
                     "tts_zh_tw": f"本週最佳第 {idx + 1} 名 {base}，最高正 {peak:.1f}%，偵測前結構圖表。",
-                },
-                {
+                }, "monday", date_str=date_str, base=base, peak=peak),
+                _weekly_multi_tts_fill({
                     "key": f"mon_top_{idx}_replay",
                     "t0": t_base + 10.5,
                     "t1": t_base + 31.4,
@@ -879,8 +887,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "tts_ja": f"{base}がTP1・TP2を越えてTP3へ到達した実戦リプレイです。",
                     "tts_de": f"Live-Replay von {base} über TP1 und TP2 bis zum TP3-Durchbruch.",
                     "tts_zh_tw": f"看實戰 K 線一路突破 TP1、TP2 與 TP3 達到正 {peak:.1f}%。",
-                },
-                {
+                }, "monday", date_str=date_str, base=base, peak=peak),
+                _weekly_multi_tts_fill({
                     "key": f"mon_top_{idx}_reveal",
                     "t0": t_base + 32.6,
                     "t1": t_base + 49.4,
@@ -891,7 +899,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "tts_ja": f"TP3到達で公開：{base}は{c_track}、スコア{score}点での検出でした。",
                     "tts_de": f"Bedingungen bei TP3: {base} über {c_track} mit {score} Punkten ausgelöst.",
                     "tts_zh_tw": f"成功站上 TP3，公開觸發條件：{base} 觸發於 {c_track} 評分 {score} 分。",
-                },
+                }, "monday", date_str=date_str, base=base, score=score, c_track=c_track),
             ])
 
         for idx, m_it in enumerate(missed2):
@@ -908,7 +916,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 {"key": "tick", "at": t_base + 22.2, "vol": 0.45},
             ])
             segments.extend([
-                {
+                _weekly_multi_tts_fill({
                     "key": f"mon_missed_{idx}_replay",
                     "t0": t_base + 0.6,
                     "t1": t_base + 21.4,
@@ -930,8 +938,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "tts_zh_tw": (
                         f"遺憾止損第 {idx + 1} 檔 {base}：曾達正 {mfe:.1f}% 後觸發 {sl_p:.1f}% 止損，止損後 24 小時反彈達正 {post_hi:.1f}%。"
                     ),
-                },
-                {
+                }, "monday", date_str=date_str, base=base, sl_p=sl_p, mfe=mfe, post_hi=post_hi),
+                _weekly_multi_tts_fill({
                     "key": f"mon_missed_{idx}_card",
                     "t0": t_base + 22.5,
                     "t1": t_base + 44.2,
@@ -942,10 +950,10 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "tts_ja": f"事後検証は{atype}、BTC1時間足は{btc_1h:+.1f}%。教訓：{m_it['lesson_ja']}",
                     "tts_de": f"Postmortem: {atype}, BTC 1H lag bei {btc_1h:+.1f}%. Lektion: {m_it['lesson_de']}",
                     "tts_zh_tw": f"止損觸發後卻出現強勁反彈，來檢視事後數據與風控啟示：{atype}。{m_it['lesson_zh_tw']}",
-                },
+                }, "monday", date_str=date_str, base=base, btc_1h=btc_1h, lesson_en=m_it["lesson_en"], atype=atype),
             ])
 
-        segments.append({
+        segments.append(_weekly_multi_tts_fill({
             "key": "outro",
             "t0": 210.8,
             "t1": tot - 1.0,
@@ -956,11 +964,11 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             "tts_ja": "今週の4銘柄レビューは以上です。リスクを厳格に抑え、データで進化を続けます。フォローをお忘れなく！",
             "tts_de": "Das war der 4-Coin-Wochenrückblick! Risiko eng begrenzen und für die nächsten Scans abonnieren!",
             "tts_zh_tw": "以上就是本週四檔幣種復盤。嚴守風險控管並持續透過數據最佳化策略，訂閱我們掌握下週突破！",
-        })
+        }, "monday", date_str=date_str))
 
     for sg in segments:
-        for lk in ("tts_en", "tts_ko", "tts_ja", "tts_de", "tts_zh_tw"):
-            assert_zero_tip_text(sg.get(lk, ""))
+        for lk in ALL_KNOWN_LOCALE_KEYS:
+            assert_zero_tip_text(sg.get(f"tts_{lk}", ""))
         if contains_simplified_cn(sg.get("tts_zh_tw", "")):
             raise ValueError(f"Simplified CN detected in zh_tw segment {sg.get('key')}: {sg.get('tts_zh_tw')}")
 
@@ -1291,15 +1299,16 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
 .wave-row{{display:flex;align-items:center;gap:4px;height:20px}}
 .wbar{{width:4px;background:#00ff9d;border-radius:2px}}
 
-#fullscreen-scene{{position:absolute;left:0;right:0;top:0;bottom:{V2_FOOT_H}px;z-index:55;background:radial-gradient(circle at 14% 20%, rgba(0,230,118,0.16), transparent 44%),radial-gradient(circle at 86% 24%, rgba(56,189,248,0.16), transparent 46%),#050814;display:none;flex-direction:column;padding:24px 48px 140px 48px;gap:20px}}
+#fullscreen-scene{{position:absolute;left:0;right:0;top:0;bottom:{V2_SUB_DOCK_H + V2_FOOT_H}px;z-index:55;background:radial-gradient(circle at 14% 20%, rgba(0,230,118,0.16), transparent 44%),radial-gradient(circle at 86% 24%, rgba(56,189,248,0.16), transparent 46%),#050814;display:none;flex-direction:column;padding:24px 48px 24px 48px;gap:20px}}
 .fs-hdr{{height:66px;display:flex;align-items:center;justify-content:space-between;border-bottom:1.5px solid rgba(56,189,248,0.24);padding-bottom:12px}}
 .fs-grid{{flex:1;display:grid;grid-template-columns:1.35fr 0.65fr;gap:30px;align-items:center}}
 .fs-card{{background:rgba(15,23,42,0.92);border:1.8px solid #334155;border-radius:20px;padding:20px 24px}}
 
-/* 포착영상 V2 동일 하단 가로 시네마 자막 (거래량 위 · 모든 씬 최상위 고정) */
-.cinema-sub-wrap{{position:absolute;left:24px;right:{V2_RIGHT_W + 96}px;bottom:{V2_FOOT_H + 128}px;z-index:75;pointer-events:none;display:flex;justify-content:center}}
-.cinema-sub-wrap.fs-center{{right:48px;left:48px}}
-.cinema-sub-box{{background:rgba(4,8,20,0.90);backdrop-filter:blur(7px);border:1.5px solid rgba(56,189,248,0.58);border-radius:15px;padding:12px 30px;font-size:28px;font-weight:900;color:#ffffff;text-align:center;line-height:1.34;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1320px;box-shadow:0 8px 26px rgba(0,0,0,0.68)}}
+/* 포착영상 V2 동일: 거래량 아래 · 면책바(.footbar) 바로 위 전용 자막 바(.sub-dock) */
+.sub-dock{{height:{V2_SUB_DOCK_H}px;padding:4px 18px;background:#050a18;border-top:1px solid rgba(56,189,248,0.22);display:flex;align-items:center;justify-content:center;position:relative;z-index:75;flex-shrink:0}}
+.cinema-sub-wrap{{width:100%;pointer-events:none;display:flex;justify-content:center;align-items:center}}
+.cinema-sub-wrap.fs-center{{position:fixed;left:0;right:0;bottom:{V2_FOOT_H}px;height:{V2_SUB_DOCK_H}px;width:{V2_LEFT_W + V2_RIGHT_W}px;padding:4px 48px;background:#050a18;border-top:1px solid rgba(56,189,248,0.22);z-index:75}}
+.cinema-sub-box{{background:rgba(4,8,20,0.92);border:1.5px solid rgba(56,189,248,0.58);border-radius:13px;padding:8px 26px;font-size:28px;font-weight:900;color:#ffffff;text-align:center;line-height:1.22;letter-spacing:0.2px;text-shadow:0 2px 8px rgba(0,0,0,0.95);max-width:1360px;box-shadow:0 6px 20px rgba(0,0,0,0.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 </style></head><body>
 <div id="v2-shell">
   <div class="left-col">
@@ -1342,6 +1351,9 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
         <ul class="rfc-bullets" id="rfc-bullets"></ul>
       </div>
     </div>
+    <div class="sub-dock" id="sub-dock">
+      <div class="cinema-sub-wrap" id="cinema-sub-wrap"><div class="cinema-sub-box" id="sub-box">{html.escape(ui_copy['defaultSub'])}</div></div>
+    </div>
     <div class="footbar">
       <span>{html.escape(BRAND_FULL)} · {html.escape(WATERMARK_HANDLE)}</span>
       <span>{html.escape(ui_copy['footerNfa'])}</span>
@@ -1377,7 +1389,6 @@ body{{width:{VIDEO_W_16X9}px;height:{VIDEO_H_16X9}px;overflow:hidden;background:
   </div>
 </div>
 <div id="fullscreen-scene"></div>
-<div class="cinema-sub-wrap" id="cinema-sub-wrap"><div class="cinema-sub-box" id="sub-box">{html.escape(ui_copy['defaultSub'])}</div></div>
 <script>
 {bull_js}
 const CFG = {payload_json};
@@ -1918,39 +1929,20 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{{
 
 
 def _build_report_x_copy(mode, bundle):
-    """X 피드용 한·일 버전 + 영문 버전 본문 딕셔너리 생성 (팁 0%)"""
-    m = str(mode or "top3").strip().lower()
-    if m == "top3":
-        picks = bundle.get("picks") or []
-        p_txt = " | ".join(f"${p['base_coin']} +{p['peak_pct']:.1f}%" for p in picks)
-        x_en = f"Weekly TOP 3 PEAK Runners ({p_txt}) + Full Scanner Detection Conditions Revealed in Video! #Crypto #Bybit"
-        x_ko = (
-            f"🏆 [B.C.S 실전 TOP 3 급등 결과 공개]\n{p_txt}\n\n"
-            f"Before 차트부터 TP3 돌파 시점 스캐너 포착 조건까지 영상에서 공개합니다! 🎬\n"
-            f"#바이비트 #알트코인 #암호화폐 #B_C_S\n\n{X_POST_DISCLAIMER}"
-        )
-    else:
-        t2 = " | ".join(f"${p['base_coin']} +{p['peak_pct']:.1f}%" for p in (bundle.get("top2") or []))
-        m2 = " | ".join(f"${p['base_coin']} {p['sl_pct']:.1f}%" for p in (bundle.get("missed2") or []))
-        x_en = f"Monday Quant Review: TOP 2 ({t2}) & 2 Postmortem Lessons ({m2}). Full Breakdown Inside! #Crypto #Trading"
-        x_ko = (
-            f"📊 [B.C.S 주간 정량 복기]\n▲ TOP 2: {t2}\n▼ 아쉬운 손절 2선: {m2}\n\n"
-            f"동일 차트 24H 사후 부검 & 스캐너 포착 조건 복기 영상입니다! 🎬\n"
-            f"#바이비트 #알트코인 #트레이딩복기 #B_C_S\n\n{X_POST_DISCLAIMER}"
-        )
-    assert_zero_tip_text(x_en)
-    assert_zero_tip_text(x_ko)
-    return {"ko_jp": x_ko, "en": x_en}
+    """X 피드용 영문 단일 원문 생성 (해시태그 <= 2개 · 팁 0%)."""
+    return build_report_x_copy_v2(mode, bundle)
 
 
 def _write_upload_texts(out_dir, mode, bundle, meta_i18n):
     en_meta = (meta_i18n or {}).get("en") or {}
     x_copy = _build_report_x_copy(mode, bundle)
+    rumble_pack = build_report_rumble_copy_v2(mode, bundle)
     txt = (
-        f"=== X (한·일 KO/JP 영상용 자동포스팅 복사) ===\n{x_copy['ko_jp']}\n\n"
-        f"=== X / RUMBLE SHORT COPY (EN) ===\n{x_copy['en']}\n\n"
-        f"=== YOUTUBE / RUMBLE EN TITLE ===\n{en_meta.get('title', '')}\n\n"
-        f"=== YOUTUBE / RUMBLE EN DESCRIPTION ===\n{en_meta.get('description', '')}\n\n"
+        f"=== X (공용 영문차트 · 해시태그 최대 2개) ===\n{x_copy['en']}\n\n"
+        f"=== RUMBLE TITLE (EN) ===\n{rumble_pack['title_en']}\n\n"
+        f"=== RUMBLE DESCRIPTION (EN) ===\n{rumble_pack['description_en']}\n\n"
+        f"=== YOUTUBE ORIGINAL TITLE (EN) ===\n{en_meta.get('title', '')}\n\n"
+        f"=== YOUTUBE ORIGINAL DESCRIPTION (EN) ===\n{en_meta.get('description', '')}\n\n"
         f"NFA: Data simulation only. Not financial advice.\n"
     )
     assert_zero_tip_text(txt)
@@ -2011,30 +2003,34 @@ def _encode_telegram_safe_report_mp4(img_pattern, out_mp4, total_sec, audio_path
 
 def _dispatch_report_to_telegram(res):
     mode = res.get("mode", "top3")
-    mode_kor = "3종목 최고수익 합본" if mode == "top3" else "월요 주간리포트(TOP2+아쉬운2)"
+    mode_kor = "3종목 최고점 합본(TOP 3)" if mode == "top3" else "월요 주간리포트(TOP 2+아쉬운 2)"
     thumb_path = res.get("thumb_path", "")
-    thumb_ko_path = res.get("thumb_ko_jp_path", "")
     up_path = res.get("upload_texts_path", "")
     dur_s = int(round(to_float(res.get("total_sec"), 210)))
     x_copy = res.get("x_copy") or {}
+    rumble_copy = res.get("rumble_copy") or {}
 
     if thumb_path and os.path.exists(thumb_path):
         with open(thumb_path, "rb") as tf:
-            notifier.send_telegram_photo_with_caption(tf.read(), caption_text=f"📊 [B.C.S {mode_kor}] 썸네일 (EN)")
-    if thumb_ko_path and os.path.exists(thumb_ko_path) and thumb_ko_path != thumb_path:
-        with open(thumb_ko_path, "rb") as tfk:
-            notifier.send_telegram_photo_with_caption(tfk.read(), caption_text=f"📊 [B.C.S {mode_kor}] 썸네일 (KO)")
+            notifier.send_telegram_photo_with_caption(
+                tf.read(),
+                caption_text=f"🖼️ [B.C.S {mode_kor}] X·럼블·유튜브 공용 영문 썸네일 (하트 황소봇)",
+            )
 
-    ko_mp4 = res.get("video_ko_jp_path", "")
-    if ko_mp4 and os.path.exists(ko_mp4):
-        sz_ko = os.path.getsize(ko_mp4)
-        if sz_ko < TELEGRAM_SAFE_MAX_BYTES:
-            markup = build_x_intent_reply_markup(x_copy.get("ko_jp", ""), button_label="🚀 X(트위터)에 한·일 결과 영상 본문 입력하기") if x_copy.get("ko_jp") else None
-            with open(ko_mp4, "rb") as vk:
+    en_mp4 = res.get("video_path", "")
+    if en_mp4 and os.path.exists(en_mp4):
+        sz_en = os.path.getsize(en_mp4)
+        markup = build_x_intent_reply_markup(x_copy.get("en", ""), button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)") if x_copy.get("en") else None
+        if sz_en < TELEGRAM_SAFE_MAX_BYTES:
+            with open(en_mp4, "rb") as ve:
                 notifier.send_telegram_video_with_caption(
-                    vk.read(),
-                    caption_text=f"🇯🇵🇰🇷 [B.C.S 한·일 버전 · {mode_kor}] 16:9 풀영상 ({dur_s}s · {sz_ko / (1024*1024):.1f} MB)",
-                    filename=os.path.basename(ko_mp4),
+                    ve.read(),
+                    caption_text=(
+                        f"🎬 [B.C.S {mode_kor} · 공용 영문차트 마스터] ({dur_s}s · {sz_en / (1024*1024):.1f} MB)\n"
+                        f"• 공용 사용처: X / Rumble / YouTube 원본 (en-US 영어 음성)\n"
+                        f"• 유튜브 다국어 오디오(8종) · 메타(9종) 동시 생성 완료"
+                    ),
+                    filename=os.path.basename(en_mp4),
                     width=VIDEO_W_16X9,
                     height=VIDEO_H_16X9,
                     duration=dur_s,
@@ -2042,27 +2038,11 @@ def _dispatch_report_to_telegram(res):
                 )
         else:
             notifier.send_telegram_single(
-                f"📦 [한·일 {mode.upper()}] MP4 크기 {sz_ko / (1024*1024):.1f} MB (>= 48 MB). Actions Artifact ({WEEKLY_OUTPUTS_DIR}/)에서 내려받아 주세요."
+                f"📦 [{mode_kor}] MP4 크기 {sz_en / (1024*1024):.1f} MB (>= 48 MB). GitHub Actions Artifact({WEEKLY_OUTPUTS_DIR}/)에서 내려받아 주세요."
             )
 
-    en_mp4 = res.get("video_path", "")
-    if en_mp4 and os.path.exists(en_mp4):
-        sz_en = os.path.getsize(en_mp4)
-        if sz_en < TELEGRAM_SAFE_MAX_BYTES:
-            with open(en_mp4, "rb") as ve:
-                notifier.send_telegram_video_with_caption(
-                    ve.read(),
-                    caption_text=f"🇺🇸 [B.C.S 영문 버전 · {mode.upper()}] 16:9 유튜브/럼블 마스터 ({dur_s}s · {sz_en / (1024*1024):.1f} MB)",
-                    filename=os.path.basename(en_mp4),
-                    width=VIDEO_W_16X9,
-                    height=VIDEO_H_16X9,
-                    duration=dur_s,
-                )
-        else:
-            notifier.send_telegram_single(
-                f"📦 [EN {mode.upper()}] Full MP4 size is {sz_en / (1024*1024):.1f} MB (>= 48 MB). Download directly from GitHub Actions Artifact ({WEEKLY_OUTPUTS_DIR}/)."
-            )
-
+    if rumble_copy.get("telegram_html"):
+        notifier.send_telegram_single(rumble_copy["telegram_html"][:3800], parse_mode="HTML")
     if up_path and os.path.exists(up_path):
         with open(up_path, "r", encoding="utf-8") as uf:
             notifier.send_telegram_single(uf.read()[:3500])
@@ -2082,17 +2062,17 @@ def generate_weekly_report(
     render_mla=True,
     send_telegram=False,
     now_ts=None,
-    lang="both",
+    lang="en",
 ):
     """
-    주간 TOP 3 / 월요 복기 통합 실행 엔트리포인트 (포착영상 V2 동일 차트 + 한일/영문 2버전 영상 + MLA 4개국 팩).
-    - lang="both" (기본값): 한·일 버전(ko_jp, JP-3 보이스) + 영문 버전(en, EN-2 보이스) 모두 풀영상 생성 & 텔레그램 발송.
+    주간 3종목(TOP 3) / 탑2(Monday) 공용 영문차트 마스터 1종 + 9개 활성 로케일 유튜브 MLA 팩.
+    - X·Rumble·YouTube 모두 동일한 영문차트 1종(en-US 영어 음성) 사용
     """
     parsed = parse_manual_picks_cmd(manual_cmd)
     m = str(parsed.get("mode") or mode or "top3").strip().lower()
-    lang_arg = str(lang or "both").strip().lower()
+    lang_arg = str(lang or "en").strip().lower()
     if lang_arg in ("both", "all"):
-        target_langs = ["ko_jp", "en"]
+        target_langs = ["en", "ko_jp"]
     elif lang_arg in ("ko_jp", "kr_jp"):
         target_langs = ["ko_jp"]
     else:
@@ -2272,14 +2252,14 @@ def generate_weekly_report(
             total_sec=total_sec,
             out_dir=out_dir,
             mode=m,
-            langs=DEFAULT_MLA_LANGS,
+            langs=SIGNAL_MLA_DUB_LANGS,
             synth_audio=render_video,
             render_thumbs=render_video,
         )
 
     up_path = _write_upload_texts(out_dir, m, bundle, mla_res.get("meta_i18n"))
     x_copy = _build_report_x_copy(m, bundle)
-    thumb_ko_jp_path = (mla_res.get("thumb_files") or {}).get("ko", "")
+    rumble_copy = build_report_rumble_copy_v2(m, bundle)
     result = {
         "mode": m,
         "lang": lang_arg,
@@ -2288,7 +2268,6 @@ def generate_weekly_report(
         "selection": selection,
         "bundle": bundle,
         "thumb_path": thumb_path,
-        "thumb_ko_jp_path": thumb_ko_jp_path,
         "bed_wav_path": bed_wav_path,
         "video_path": video_path,
         "video_ko_jp_path": video_ko_jp_path,
@@ -2297,6 +2276,7 @@ def generate_weekly_report(
         "teaser_ko_jp_path": teaser_ko_jp_path,
         "upload_texts_path": up_path,
         "x_copy": x_copy,
+        "rumble_copy": rumble_copy,
         "mla": mla_res,
     }
     if send_telegram:
@@ -2305,9 +2285,9 @@ def generate_weekly_report(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build Weekly TOP 3 or Monday Quant Review 16:9 Videos + MLA Packs.")
+    parser = argparse.ArgumentParser(description="Build Weekly TOP 3 or Monday Quant Review 16:9 Unified English Videos + MLA Packs.")
     parser.add_argument("--mode", default="top3", choices=["top3", "monday"], help="Report mode")
-    parser.add_argument("--lang", default="both", choices=["both", "ko_jp", "en"], help="Video language output")
+    parser.add_argument("--lang", default="en", choices=["en", "ko_jp", "both"], help="Video language output (default single English master)")
     parser.add_argument("--picks", nargs="*", default=None, help="Manual symbols for --mode top3")
     parser.add_argument("--top2", nargs="*", default=None, help="Manual TOP 2 symbols for --mode monday")
     parser.add_argument("--missed", nargs="*", default=None, help="Manual missed symbols for --mode monday")

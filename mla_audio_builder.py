@@ -34,6 +34,7 @@ from copy_master import (
     SIGNAL_YOUTUBE_ACTIVE_LANGS,
     SIMPLIFIED_CN_FORBIDDEN_CHARS,
     assert_zero_tip_text,
+    build_report_youtube_meta_dict,
     build_signal_youtube_meta_dict,
     contains_simplified_cn,
     get_signal_thumbnail_copy,
@@ -53,8 +54,7 @@ from video_signal import _ensure_playwright
 from post_templates import fmt_price
 import notifier
 
-# DEFAULT_MLA_LANGS는 주간 리포트 Phase 2 개편 전까지 weekly_report_builder.py 호환용으로 보존
-DEFAULT_MLA_LANGS = ("ko", "ja", "de", "zh_tw")
+DEFAULT_MLA_LANGS = SIGNAL_MLA_DUB_LANGS
 META_LANGS = SIGNAL_YOUTUBE_ACTIVE_LANGS
 RECIPES_DIR = "audio_recipes"
 MLA_OUTPUTS_DIR = "mla_outputs"
@@ -170,8 +170,7 @@ window.__THUMB_READY = true;
 
 
 def render_signal_thumbnail_html(symbol, base_coin, display_tps, coin_meta, icon_b64=None, lang="en"):
-    """단일 신호 영상용 9개 활성 로케일(+ko) 16:9 썸네일 HTML 생성 (조건 비공개 · 팁 0%)"""
-    canon = canonical_lang(lang) if lang != "en" else "en"
+    """포착영상 16:9 공용 영문 썸네일 HTML 생성 (티커 + TP5% + 하트 황소봇 + 블리쉬 코인 스캐너 문구 · 영문 통일)"""
     base = _base_coin_str(base_coin or symbol)
     tp5_pct = 0.0
     tp5_price_str = ""
@@ -180,10 +179,11 @@ def render_signal_thumbnail_html(symbol, base_coin, display_tps, coin_meta, icon
         tp5_price_str = str(display_tps[4].get("price_str") or "")
     sector = str((coin_meta or {}).get("sector") or "Perpetual Altcoin")
 
-    copy_blk = get_signal_thumbnail_copy(canon, tp5_pct=tp5_pct)
+    copy_blk = get_signal_thumbnail_copy("en", tp5_pct=tp5_pct)
     kicker = copy_blk["kicker"]
     tp_line = copy_blk["tp_line"]
     mystery_line = copy_blk["mystery"]
+    mood = copy_blk.get("bull_mood", "heart")
     badge_html = _coin_badge_html(coin_meta or {"base_coin": base}, icon_b64, size=144)
 
     body = f"""
@@ -205,28 +205,21 @@ def render_signal_thumbnail_html(symbol, base_coin, display_tps, coin_meta, icon
         <span>🔒 {html.escape(mystery_line)}</span>
       </div>
     </div>
-    <div id="bull-thumb-box" style="width:520px;height:560px;background:radial-gradient(circle, rgba(37,99,235,0.24), rgba(5,7,13,0.4));border:2px solid rgba(76,201,240,0.42);border-radius:32px"><canvas id="bull-thumb-cv" width="480" height="520" style="width:100%;height:100%"></canvas></div>
+    <div id="bull-thumb-box" style="width:520px;height:560px;background:radial-gradient(circle, rgba(255,92,147,0.24), rgba(5,7,13,0.4));border:2px solid rgba(255,92,147,0.48);border-radius:32px"><canvas id="bull-thumb-cv" width="480" height="520" style="width:100%;height:100%"></canvas></div>
   </div>"""
-    html_out = _render_thumbnail_html_shell(body, bull_mood="bullish", lang=canon)
+    html_out = _render_thumbnail_html_shell(body, bull_mood=mood, lang="en")
     assert_zero_tip_text(html_out)
     return html_out
 
 
 def render_report_thumbnail_html(report_bundle, mode="top3", lang="en"):
-    """주간/TOP3 리포트 5개국어(en/ko/ja/de/zh_tw) 16:9 썸네일 HTML 생성"""
-    canon = canonical_lang(lang) if lang != "en" else "en"
+    """3종목(TOP3) / 탑2(Monday) 공용 영문 16:9 썸네일 HTML 생성 (영문 통일 · 하트 황소봇)"""
     m = str(mode or report_bundle.get("mode") or "top3").strip().lower()
 
     if m == "top3":
         picks = list(report_bundle.get("picks") or [])[:3]
-        headlines = {
-            "en": ("TOP 3 PEAK WINNERS", "SCANNER DETECTION CONDITIONS REVEALED"),
-            "ko": ("실전 TOP 3 급등 달성", "스캐너 포착 조건 최초 공개"),
-            "ja": ("実績 TOP 3 急騰銘柄", "スキャナー検出条件を初公開"),
-            "de": ("TOP 3 PEAK-GEWINNER", "SCANNER-BEDINGUNGEN ENTHÜLLT"),
-            "zh_tw": ("實戰 TOP 3 飆漲精選", "掃描器偵測條件首度公開"),
-        }
-        badge_lbl, title_txt = headlines.get(canon, headlines["en"])
+        badge_lbl = "BULLISH COIN SCANNER · TOP 3 PEAK WINNERS"
+        title_txt = "SCANNER DETECTION CONDITIONS REVEALED"
         cards = []
         for idx, p in enumerate(picks, start=1):
             sym = _base_coin_str(p.get("base_coin") or p.get("symbol"))
@@ -251,27 +244,22 @@ def render_report_thumbnail_html(report_bundle, mode="top3", lang="en"):
     <div style="display:flex;align-items:center;justify-content:space-between;gap:28px">
       <div style="flex:1">
         <div style="display:inline-block;padding:10px 22px;border-radius:999px;background:rgba(0,230,118,0.18);border:1.5px solid #00e676;color:#00e676;font-size:25px;font-weight:900;letter-spacing:1px">{html.escape(badge_lbl)}</div>
-        <div style="font-size:66px;font-weight:950;line-height:1.12;color:#ffffff;margin-top:16px;text-shadow:0 0 28px rgba(56,189,248,0.35)">{html.escape(title_txt)}</div>
+        <div style="font-size:64px;font-weight:950;line-height:1.12;color:#ffffff;margin-top:16px;text-shadow:0 0 28px rgba(56,189,248,0.35)">{html.escape(title_txt)}</div>
       </div>
-      <div id="bull-thumb-box" style="width:320px;height:300px;background:radial-gradient(circle, rgba(250,204,21,0.2), rgba(5,7,13,0.4));border:2px solid rgba(250,204,21,0.45);border-radius:26px"><canvas id="bull-thumb-cv" width="300" height="280" style="width:100%;height:100%"></canvas></div>
+      <div id="bull-thumb-box" style="width:320px;height:300px;background:radial-gradient(circle, rgba(255,92,147,0.22), rgba(5,7,13,0.4));border:2px solid rgba(255,92,147,0.5);border-radius:26px"><canvas id="bull-thumb-cv" width="300" height="280" style="width:100%;height:100%"></canvas></div>
     </div>
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px">{cards_html}</div>
   </div>"""
-        html_out = _render_thumbnail_html_shell(body, bull_mood="bullish")
+        html_out = _render_thumbnail_html_shell(body, bull_mood="heart", lang="en")
         assert_zero_tip_text(html_out)
         return html_out
 
-    # monday mode: Left Green TOP 2 PEAK vs Center Bull vs Right Red MISSED 2 · INVALIDATED
+    # monday mode: Left Green TOP 2 PEAK vs Center Heart Bull vs Right Red MISSED 2 STOP LOSS
     top2 = list(report_bundle.get("top2") or [])[:2]
     missed2 = list(report_bundle.get("missed2") or [])[:2]
-    headlines = {
-        "en": ("WEEKLY REVIEW: TOP 2 & 2 MISSED LESSONS", "TOP 2 PEAK", "MISSED 2 · INVALIDATED"),
-        "ko": ("주간 복기: TOP 2 & 아쉬운 손절 2선", "주간 TOP 2 수익", "아쉬운 무효화 2선 · 복기"),
-        "ja": ("週間振り返り: TOP 2 & 惜敗 2銘柄", "週間 TOP 2 PEAK", "惜敗 2銘柄 · 教訓"),
-        "de": ("WOCHENRÜCKBLICK: TOP 2 & 2 LEKTIONEN", "TOP 2 PEAK", "VERPASST 2 · LEKTIONEN"),
-        "zh_tw": ("每週復盤：TOP 2 與 2 檔遺憾止損教訓", "每週 TOP 2 PEAK", "遺憾止損 2 檔 · 復盤"),
-    }
-    title_txt, left_hdr, right_hdr = headlines.get(canon, headlines["en"])
+    title_txt = "WEEKLY REVIEW: TOP 2 PEAK & 2 STOP LOSS LESSONS"
+    left_hdr = "TOP 2 PEAK"
+    right_hdr = "MISSED 2 · STOP LOSS"
 
     def _side_cards(items, is_win=True):
         out = []
@@ -289,7 +277,7 @@ def render_report_thumbnail_html(report_bundle, mode="top3", lang="en"):
                 if sl_pct > 0:
                     sl_pct = -sl_pct
                 post_hi = to_float(it.get("autopsy_post_high_pct"), 0.0)
-                pct_str = f"{sl_pct:.1f}%"
+                pct_str = f"SL {sl_pct:.1f}%"
                 sub = str(it.get("autopsy_type") or "REGRET") + (f" · POST +{post_hi:.0f}%" if post_hi > 0 else "")
             out.append(f"""
             <div style="background:rgba(15,23,42,0.92);border:2px solid {border};border-radius:20px;padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px">
@@ -300,7 +288,7 @@ def render_report_thumbnail_html(report_bundle, mode="top3", lang="en"):
                   <div style="font-size:19px;font-weight:800;color:#cbd5e1;margin-top:4px">{html.escape(sub)}</div>
                 </div>
               </div>
-              <div style="font-size:44px;font-weight:950;color:{color}">{html.escape(pct_str)}</div>
+              <div style="font-size:40px;font-weight:950;color:{color}">{html.escape(pct_str)}</div>
             </div>""")
         return "".join(out) or '<div style="color:#94a3b8;font-size:26px">NO DATA</div>'
 
@@ -309,20 +297,20 @@ def render_report_thumbnail_html(report_bundle, mode="top3", lang="en"):
     extra_css = ".bg-glow{background:radial-gradient(circle at 18% 55%, rgba(0,230,118,0.22), transparent 46%),radial-gradient(circle at 82% 55%, rgba(255,77,109,0.22), transparent 46%);}"
     body = f"""
   <div style="display:flex;flex-direction:column;gap:24px;flex:1;justify-content:center">
-    <div style="text-align:center;font-size:56px;font-weight:950;color:#ffffff;letter-spacing:0.5px">{html.escape(title_txt)}</div>
+    <div style="text-align:center;font-size:52px;font-weight:950;color:#ffffff;letter-spacing:0.5px">{html.escape(title_txt)}</div>
     <div style="display:grid;grid-template-columns:1fr 310px 1fr;gap:24px;align-items:center">
       <div style="display:flex;flex-direction:column;gap:16px">
         <div style="font-size:26px;font-weight:950;color:#00e676;letter-spacing:1px">▲ {html.escape(left_hdr)}</div>
         {left_cards}
       </div>
-      <div id="bull-thumb-box" style="width:310px;height:380px;background:radial-gradient(circle, rgba(56,189,248,0.22), rgba(5,7,13,0.45));border:2px solid rgba(56,189,248,0.45);border-radius:26px"><canvas id="bull-thumb-cv" width="290" height="350" style="width:100%;height:100%"></canvas></div>
+      <div id="bull-thumb-box" style="width:310px;height:380px;background:radial-gradient(circle, rgba(255,92,147,0.22), rgba(5,7,13,0.45));border:2px solid rgba(255,92,147,0.52);border-radius:26px"><canvas id="bull-thumb-cv" width="290" height="350" style="width:100%;height:100%"></canvas></div>
       <div style="display:flex;flex-direction:column;gap:16px">
         <div style="font-size:26px;font-weight:950;color:#ff4d6d;letter-spacing:1px">▼ {html.escape(right_hdr)}</div>
         {right_cards}
       </div>
     </div>
   </div>"""
-    html_out = _render_thumbnail_html_shell(body, bull_mood="spotted", extra_css=extra_css)
+    html_out = _render_thumbnail_html_shell(body, bull_mood="heart", extra_css=extra_css, lang="en")
     assert_zero_tip_text(html_out)
     return html_out
 
@@ -367,127 +355,9 @@ def build_signal_youtube_meta_i18n(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
     return build_signal_youtube_meta_dict(recipe_doc, langs=langs)
 
 
-def build_report_youtube_meta_i18n(report_bundle, mode="top3"):
-    """TOP3 / 월요 복기 리포트용 5개국어 YouTube 메타 딕셔너리 생성 (팁 0% · 번체 zh-TW)"""
-    m = str(mode or report_bundle.get("mode") or "top3").strip().lower()
-    date_str = str(report_bundle.get("date_str") or datetime.now(KST).strftime("%Y-%m-%d"))
-    chapters = list(report_bundle.get("chapters") or [])
-    ts_lines = "\n".join(f"{_fmt_timestamp(c.get('t', 0))} {c.get('label_en', '')}" for c in chapters)
-
-    if m == "top3":
-        picks = list(report_bundle.get("picks") or [])[:3]
-        syms_str = ", ".join(f"${_base_coin_str(p.get('base_coin') or p.get('symbol'))}" for p in picks) or "$ALT"
-        meta = {
-            "en": {
-                "title": f"TOP 3 PEAK WINNERS ({syms_str}) · Scanner Conditions Revealed | {BRAND_NAME}",
-                "description": (
-                    f"Realized PEAK showcase ({date_str}): {syms_str}.\n"
-                    f"Watch the original Before snapshot, live Bybit candle replay past TP1-TP3, and full scanner condition reveal at TP3.\n\n"
-                    f"Chapters:\n{ts_lines}\n\n"
-                    f"Data review only. Not financial advice (NFA). {WATERMARK_HANDLE}"
-                ),
-                "tags": ["Crypto", "Bybit", "Top3", "Altcoins", "QuantScanner", BRAND_NAME],
-            },
-            "ko": {
-                "title": f"실전 TOP 3 급등 달성 ({syms_str}) · 스캐너 포착 조건 공개 | {BRAND_NAME}",
-                "description": (
-                    f"{date_str} 기준 최고 수익률 TOP 3 ({syms_str}) 실전 복기입니다.\n"
-                    f"Before 스냅샷부터 TP1~TP3 실전 캔들 리플레이, 그리고 TP3 달성 시점의 실제 스캐너 포착 조건까지 모두 공개합니다.\n\n"
-                    f"타임라인:\n{ts_lines}\n\n"
-                    f"본 영상은 투자 권유가 아닌 데이터 복기 시뮬레이션입니다(NFA). {WATERMARK_HANDLE}"
-                ),
-                "tags": ["바이비트", "알트코인", "TOP3", "퀀트스캐너", "실전복기", BRAND_NAME],
-            },
-            "ja": {
-                "title": f"実績 TOP 3 急騰達成 ({syms_str}) · 検出条件を公開 | {BRAND_NAME}",
-                "description": (
-                    f"{date_str} 実績ハイライト ({syms_str})。\n"
-                    f"検出前スナップショットからTP1〜TP3リプレイ、そしてTP3到達時のスキャナー検出条件を公開します。\n\n"
-                    f"チャプター:\n{ts_lines}\n\n"
-                    f"投資助言ではありません(NFA)。{WATERMARK_HANDLE}"
-                ),
-                "tags": ["仮想通貨", "バイビット", "アルトコイン", "週間レビュー", BRAND_NAME],
-            },
-            "de": {
-                "title": f"TOP 3 PEAK-GEWINNER ({syms_str}) · Scanner-Bedingungen enthüllt | {BRAND_NAME}",
-                "description": (
-                    f"Performance-Showcase ({date_str}) für {syms_str}: Before-Snapshot, Live-Kerzen-Replay und vollständige Bedingungsanalyse bei TP3.\n\n"
-                    f"Kapitel:\n{ts_lines}\n\n"
-                    f"Keine Anlageberatung (NFA). {WATERMARK_HANDLE}"
-                ),
-                "tags": ["Krypto", "Bybit", "Top3", "Futures", "Scanner", BRAND_NAME],
-            },
-            "zh_tw": {
-                "title": f"實戰 TOP 3 飆漲精選 ({syms_str}) · 掃描器偵測條件公開 | {BRAND_NAME}",
-                "description": (
-                    f"{date_str} 實戰精選復盤 ({syms_str})。\n"
-                    f"完整呈現偵測前快照、Bybit 實戰 K 線回放，以及突破 TP3 時公開的掃描器關鍵條件。\n\n"
-                    f"章節時間軸：\n{ts_lines}\n\n"
-                    f"純屬量化數據復盤，不構成任何投資建議 (NFA)。{WATERMARK_HANDLE}"
-                ),
-                "tags": ["加密貨幣", "Bybit", "山寨幣", "量化復盤", "技術分析", BRAND_NAME],
-            },
-        }
-    else:
-        top2 = list(report_bundle.get("top2") or [])[:2]
-        missed2 = list(report_bundle.get("missed2") or [])[:2]
-        w_str = ", ".join(f"${_base_coin_str(p.get('base_coin') or p.get('symbol'))}" for p in top2) or "TOP2"
-        m_str = ", ".join(f"${_base_coin_str(p.get('base_coin') or p.get('symbol'))}" for p in missed2) or "MISSED2"
-        meta = {
-            "en": {
-                "title": f"Weekly Review ({date_str}): TOP 2 ({w_str}) & 2 Missed Lessons ({m_str}) | {BRAND_NAME}",
-                "description": (
-                    f"Weekly quantitative postmortem ({date_str}): TOP 2 PEAK winners ({w_str}) + 2 highest-regret invalidations ({m_str}).\n"
-                    f"Full replay, post-SL path check, and next-week focus.\n\n"
-                    f"Chapters:\n{ts_lines}\n\n"
-                    f"Data review only. Not financial advice (NFA). {WATERMARK_HANDLE}"
-                ),
-                "tags": ["Crypto", "WeeklyReview", "Bybit", "Postmortem", "RiskManagement", BRAND_NAME],
-            },
-            "ko": {
-                "title": f"주간 복기 ({date_str}): TOP 2 ({w_str}) & 아쉬운 손절 2선 ({m_str}) | {BRAND_NAME}",
-                "description": (
-                    f"{date_str} 주간 정량 리포트입니다. 최고 수익 TOP 2 ({w_str}) 포착 조건 공개 및 가장 아쉬운 무효화 2선 ({m_str}) 사후 부검 교훈을 정리합니다.\n\n"
-                    f"타임라인:\n{ts_lines}\n\n"
-                    f"본 영상은 투자 권유가 아닌 데이터 복기입니다(NFA). {WATERMARK_HANDLE}"
-                ),
-                "tags": ["주간리포트", "사후부검", "바이비트", "리스크관리", BRAND_NAME],
-            },
-            "ja": {
-                "title": f"週間振り返り ({date_str}): TOP 2 ({w_str}) & 惜敗 2銘柄 ({m_str}) | {BRAND_NAME}",
-                "description": (
-                    f"{date_str} 週間定量レビュー：TOP 2 急騰銘柄 ({w_str}) と損切り後の反発など惜敗2銘柄 ({m_str}) の検証教訓。\n\n"
-                    f"チャプター:\n{ts_lines}\n\n"
-                    f"投資助言ではありません(NFA)。{WATERMARK_HANDLE}"
-                ),
-                "tags": ["週間レビュー", "仮想通貨", "バイビット", "リスク管理", BRAND_NAME],
-            },
-            "de": {
-                "title": f"Wochenrückblick ({date_str}): TOP 2 ({w_str}) & 2 Lektionen ({m_str}) | {BRAND_NAME}",
-                "description": (
-                    f"Wöchentliche Quant-Analyse ({date_str}): Die besten 2 Gewinner ({w_str}) und 2 schmerzhafte Fehlausbrüche ({m_str}) im Detail.\n\n"
-                    f"Kapitel:\n{ts_lines}\n\n"
-                    f"Keine Anlageberatung (NFA). {WATERMARK_HANDLE}"
-                ),
-                "tags": ["Wochenrückblick", "Krypto", "Bybit", "Risikomanagement", BRAND_NAME],
-            },
-            "zh_tw": {
-                "title": f"每週復盤 ({date_str})：TOP 2 ({w_str}) 與 2 檔遺憾止損教訓 ({m_str}) | {BRAND_NAME}",
-                "description": (
-                    f"{date_str} 每週量化覆盤：解析本週最佳 2 檔強勢幣種 ({w_str}) 偵測條件，以及 2 檔遺憾止損 ({m_str}) 的後續走勢與風控教訓。\n\n"
-                    f"章節時間軸：\n{ts_lines}\n\n"
-                    f"純屬量化數據復盤，不構成任何投資建議 (NFA)。{WATERMARK_HANDLE}"
-                ),
-                "tags": ["每週復盤", "加密貨幣", "Bybit", "風險控管", "山寨幣", BRAND_NAME],
-            },
-        }
-
-    for lang_key, block in meta.items():
-        assert_zero_tip_text(block["title"])
-        assert_zero_tip_text(block["description"])
-    if contains_simplified_cn(meta["zh_tw"]["title"] + meta["zh_tw"]["description"]):
-        raise ValueError("Simplified Chinese character detected in zh_tw report metadata")
-    return meta
+def build_report_youtube_meta_i18n(report_bundle, mode="top3", langs=SIGNAL_YOUTUBE_ACTIVE_LANGS):
+    """TOP3 / 월요 복기 리포트용 9개 활성 로케일(+선택 ko) YouTube 메타 딕셔너리 생성 (팁 0% · 번체 zh-TW)"""
+    return build_report_youtube_meta_dict(report_bundle, mode=mode, langs=langs)
 
 
 def write_youtube_meta_files(meta_dict, out_dir):
@@ -623,15 +493,14 @@ def build_signal_mla_pack(
     if render_thumbs and coin_meta.get("icon_url"):
         icon_b64 = download_coin_icon_b64(coin_meta.get("icon_url"))
 
-    thumb_langs = (["en"] + [c for c in norm_dub_langs if c != "en"]) if include_en_thumb else list(norm_dub_langs)
-    for canon in thumb_langs:
-        thumb_html = render_signal_thumbnail_html(symbol, base, display_tps, coin_meta, icon_b64=icon_b64, lang=canon)
-        if render_thumbs:
-            out_png = os.path.join(out_dir, f"thumb_{canon}.png")
-            if render_thumbnail_png_from_html(thumb_html, out_png):
-                thumb_files[canon] = out_png
-            else:
-                errors.append(f"thumb_{canon}:render_failed")
+    # A2 확정: 썸네일은 유튜브 전 국가·럼블·X 공용 영문 1장(하트 황소봇)으로만 통일 제작
+    thumb_html = render_signal_thumbnail_html(symbol, base, display_tps, coin_meta, icon_b64=icon_b64, lang="en")
+    if render_thumbs:
+        out_png = os.path.join(out_dir, "thumb_en.png")
+        if render_thumbnail_png_from_html(thumb_html, out_png):
+            thumb_files["en"] = out_png
+        else:
+            errors.append("thumb_en:render_failed")
 
     return {
         "symbol": symbol,
@@ -653,13 +522,13 @@ def build_report_mla_pack(
     total_sec,
     out_dir,
     mode="top3",
-    langs=DEFAULT_MLA_LANGS,
+    langs=SIGNAL_MLA_DUB_LANGS,
     synth_audio=True,
     render_thumbs=True,
 ):
     """
     주간/TOP3 리포트가 이미 생성한 sfx_bgm_bed.wav를 그대로 재사용하여
-    ko/ja/de/zh_tw 4개국어 더빙 오디오 + 5개국어 메타 + 4개국어 썸네일 생성.
+    8개국어 더빙 오디오 + 9개 활성 로케일 메타 + 공용 영문 썸네일 1장(하트 황소봇) 생성.
     """
     os.makedirs(out_dir, exist_ok=True)
     m = str(mode or report_script_bundle.get("mode") or "top3").strip().lower()
@@ -669,9 +538,14 @@ def build_report_mla_pack(
     thumb_files = {}
     errors = []
 
+    norm_dub_langs = []
+    for x in langs:
+        c = canonical_lang(x)
+        if c not in norm_dub_langs:
+            norm_dub_langs.append(c)
+
     if synth_audio and bed_wav_path and os.path.exists(bed_wav_path):
-        for lang in langs:
-            canon = canonical_lang(lang)
+        for canon in norm_dub_langs:
             out_mp3 = os.path.join(out_dir, f"audio_{canon}.mp3")
             ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon)
             if ok_m and os.path.exists(out_mp3):
@@ -679,18 +553,17 @@ def build_report_mla_pack(
             else:
                 errors.append(f"audio_{canon}:{err_m}")
 
-    meta_dict = build_report_youtube_meta_i18n(report_script_bundle, mode=m)
+    meta_langs = tuple(["en"] + [c for c in norm_dub_langs if c != "en"])
+    meta_dict = build_report_youtube_meta_i18n(report_bundle=report_script_bundle, mode=m, langs=meta_langs)
     meta_txt_path, meta_json_path = write_youtube_meta_files(meta_dict, out_dir)
 
-    for lang in langs:
-        canon = canonical_lang(lang)
-        thumb_html = render_report_thumbnail_html(report_script_bundle, mode=m, lang=canon)
-        if render_thumbs:
-            out_png = os.path.join(out_dir, f"{thumb_prefix}_{canon}.png")
-            if render_thumbnail_png_from_html(thumb_html, out_png):
-                thumb_files[canon] = out_png
-            else:
-                errors.append(f"{thumb_prefix}_{canon}:render_failed")
+    thumb_html = render_report_thumbnail_html(report_script_bundle, mode=m, lang="en")
+    if render_thumbs:
+        out_png = os.path.join(out_dir, f"{thumb_prefix}_en.png")
+        if render_thumbnail_png_from_html(thumb_html, out_png):
+            thumb_files["en"] = out_png
+        else:
+            errors.append(f"{thumb_prefix}_en:render_failed")
 
     return {
         "mode": m,
@@ -745,12 +618,14 @@ def _dispatch_mla_telegram_summary(pack_res):
         try:
             with open(thumb_path, "rb") as tf:
                 img_bytes = tf.read()
-            spec = LOCALE_SPEC_BY_KEY.get(lang_key, {})
-            ko_lbl = spec.get("name_ko") or lang_key
-            yt_cd = spec.get("yt_code") or lang_key
-            notifier.send_telegram_photo_with_caption(
-                img_bytes, caption_text=f"🖼️ [${sym} 유튜브 썸네일] {ko_lbl} (yt={yt_cd})"
-            )
+            if lang_key == "en":
+                cap = f"🖼️ [${sym} 공용 영문 썸네일] X·럼블·유튜브 전 국가 공용 (하트 황소봇)"
+            else:
+                spec = LOCALE_SPEC_BY_KEY.get(lang_key, {})
+                ko_lbl = spec.get("name_ko") or lang_key
+                yt_cd = spec.get("yt_code") or lang_key
+                cap = f"🖼️ [${sym} 유튜브 썸네일] {ko_lbl} (yt={yt_cd})"
+            notifier.send_telegram_photo_with_caption(img_bytes, caption_text=cap)
         except Exception as e:
             print(f"[MLA 텔레그램 썸네일 전송 경고] {lang_key}: {e}")
 

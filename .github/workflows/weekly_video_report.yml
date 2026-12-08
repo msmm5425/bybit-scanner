@@ -19,14 +19,14 @@ on:
         default: ''
         type: string
       lang:
-        description: 'Output video language version (both = 한일 KO/JP + 영문 EN, ko_jp, en)'
+        description: 'Output video language version (en = unified English video for X/Rumble/YouTube + Korean admin notifications)'
         required: false
-        default: 'both'
+        default: 'en'
         type: choice
         options:
+          - en
           - both
           - ko_jp
-          - en
 
 concurrency:
   group: bcs-weekly-video-report
@@ -93,7 +93,7 @@ jobs:
           if [ "$NEED_UPDATE" -eq 1 ]; then
             sudo apt-get update -qq
             which ffmpeg >/dev/null 2>&1 || sudo apt-get install -y -qq ffmpeg
-            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk
+            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-core fonts-dejavu-core
           fi
 
       - name: Run weekly_report_builder.py
@@ -108,7 +108,7 @@ jobs:
           MANUAL_CMD: ${{ github.event.inputs.manual_cmd }}
         run: |
           MODE="${INPUT_MODE:-monday}"
-          LANG_VAL="${INPUT_LANG:-both}"
+          LANG_VAL="${INPUT_LANG:-en}"
           if [ -n "$MANUAL_CMD" ]; then
             python weekly_report_builder.py --mode "$MODE" --lang "$LANG_VAL" --cmd "$MANUAL_CMD"
           else

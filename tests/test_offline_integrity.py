@@ -1818,10 +1818,12 @@ class TestOfflineIntegrity(unittest.TestCase):
                     t_num = int(sg["tier"])
                     self.assertGreaterEqual(sg["t0"], spec["tp_timings"][t_num]["arrivedAt"])
 
-            # V2 X(영어 원문 + 해시태그 <=2) · Rumble(영어 원문) · 텔레그램 한국어 안내 검증 + V1 스캐너 분리 확인
+            # V2 X(영어 원문 + 해시태그 <=2 + TP5) · Rumble(영어 원문 + TP5) · 텔레그램 한국어 안내 검증 + V1 스캐너 분리 확인
             for probe_coin in (sample_res, dict(sample_res, symbol="1000BONKUSDT", base_coin="1000BONK", is_long_term=True)):
                 x_v2 = post_templates.build_v2_x_post_message(probe_coin)
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(x_v2))
+                self.assertIn("Detected Price:", x_v2)
+                self.assertIn("Max Reference Result (TP5):", x_v2)
                 self.assertLessEqual(copy_master.count_hashtags(x_v2), 2)
                 self.assertGreaterEqual(copy_master.count_hashtags(x_v2), 1)
                 mla_audio_builder.assert_zero_tip_text(x_v2)
@@ -1830,6 +1832,8 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertIn("공용 영문차트 마스터", tg_v2["video_caption_ko"])
                 self.assertIn("최대 2개 제한", tg_v2["x_guide_ko_html"])
                 self.assertIn("Rumble 영문 업로드", tg_v2["rumble_guide_ko_html"])
+                self.assertIn("TP5", tg_v2["rumble_title_en"])
+                self.assertIn("Detected Price:", tg_v2["rumble_description_en"])
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_title_en"]))
                 self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_description_en"]))
 
@@ -1893,7 +1897,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("syncPriceLine('tp'+k", en_html)
             self.assertIn("DISTANCE FROM DETECTION", en_html)
             self.assertIn("cinema-sub-wrap", en_html)
-            self.assertIn("bottom:128px", en_html)
+            self.assertIn(".sub-dock", en_html)
+            self.assertNotIn("bottom:128px", en_html)
+            self.assertEqual(video_signal_v2.V2_SUB_DOCK_H, 76)
             self.assertIn("font-size:28px", en_html)
             self.assertIn("font-size:20px", en_html)
             self.assertIn("font-size:16px", en_html)
@@ -1901,6 +1907,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 video_signal_v2.V2_TOP_H
                 + video_signal_v2.V2_CHAP_H
                 + video_signal_v2.V2_STAGE_H
+                + video_signal_v2.V2_SUB_DOCK_H
                 + video_signal_v2.V2_FOOT_H,
                 1080,
             )
@@ -1908,7 +1915,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("barSpacing: 4", en_html)
             self.assertIn("nCand * 0.62", en_html)
             self.assertEqual(video_signal_v2.V2_CHART_CANDLE_LIMIT, 260)
-            self.assertLess(en_html.index('class="cinema-sub-wrap"'), en_html.index('class="right-col"'))
+            self.assertLess(en_html.index('id="chart-el"'), en_html.index('class="sub-dock"'))
+            self.assertLess(en_html.index('class="sub-dock"'), en_html.index('class="cinema-sub-wrap"'))
+            self.assertLess(en_html.index('class="cinema-sub-wrap"'), en_html.index('class="footbar"'))
             ko_html = video_signal_v2._render_v2_html(dict(cfg_probe, isEn=False), tps5, meta1, None, lang="ko_jp")
             self.assertIn("15m 시간봉", ko_html)
             self.assertIn("감지 후 도달 거리", ko_html)
@@ -2113,7 +2122,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             )
             self.assertEqual(
                 set(sig_pack["thumb_files"].keys()),
-                {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+                {"en"},
             )
             self.assertTrue(os.path.exists(sig_pack["meta_txt_path"]))
             self.assertTrue(os.path.exists(sig_pack["meta_json_path"]))
@@ -2128,6 +2137,8 @@ class TestOfflineIntegrity(unittest.TestCase):
             mla_audio_builder.assert_zero_tip_text(meta_txt_blob)
             self.assertFalse(mla_audio_builder.contains_simplified_cn(meta_j["zh_tw"]["title"] + meta_j["zh_tw"]["description"]))
             self.assertIn("00:00", meta_j["en"]["description"])
+            self.assertIn("Detected Price:", meta_j["en"]["description"])
+            self.assertIn("Max Reference Result (TP5):", meta_j["en"]["description"])
             self.assertNotIn("ttm", meta_j["en"]["description"].lower())
 
             for lcode in ("en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"):
@@ -2135,11 +2146,12 @@ class TestOfflineIntegrity(unittest.TestCase):
                     "SOONUSDT", "SOON", sample_recipe["display_tps"], sample_recipe["coin_meta"], icon_b64=fake_uri, lang=lcode
                 )
                 self.assertIn("window.renderCyberBull3D", th_html)
+                self.assertIn("'heart'", th_html)
+                self.assertIn("BULLISH COIN SCANNER", th_html)
+                self.assertIn("MAX TARGET TP5", th_html)
                 self.assertIn("$SOON", th_html)
                 self.assertNotIn("('SOON'", th_html)
-                if lcode == "ar":
-                    self.assertIn('dir="rtl"', th_html)
-                    self.assertIn('dir="ltr"', th_html)
+                self.assertNotIn('dir="rtl"', th_html)
                 mla_audio_builder.assert_zero_tip_text(th_html)
 
             # 2) weekly_report_builder: 명령 파서 + TOP3 SL 배제 + Monday Regret Score TOP 2
@@ -2314,15 +2326,26 @@ class TestOfflineIntegrity(unittest.TestCase):
                 for sg in bnd["segments"]:
                     self.assertTrue(sg.get("sub_en"))
                     self.assertTrue(sg.get("sub_ko_jp"))
-                    for lk in ("tts_en", "tts_ko", "tts_ja", "tts_de", "tts_zh_tw", "sub_en", "sub_ko_jp"):
+                    for lk in ("tts_en", "tts_ko", "tts_ja", "tts_de", "tts_zh_tw", "tts_es", "tts_ar", "tts_fr", "tts_ru", "tts_pt_br", "sub_en", "sub_ko_jp"):
+                        self.assertTrue(sg.get(lk), f"missing {lk} on {r_mode}")
                         mla_audio_builder.assert_zero_tip_text(sg[lk])
                     self.assertFalse(mla_audio_builder.contains_simplified_cn(sg["tts_zh_tw"]))
 
-                # 썸네일 HTML 및 bed_wav 재사용 MLA 팩 검증
-                for lcode in ("en", "ko", "ja", "de", "zh_tw"):
+                x_rep_map = weekly_report_builder._build_report_x_copy(r_mode, bnd)
+                self.assertEqual(set(x_rep_map.keys()), {"en"})
+                self.assertLessEqual(copy_master.count_hashtags(x_rep_map["en"]), 2)
+                mla_audio_builder.assert_zero_tip_text(x_rep_map["en"])
+
+                # 통일 영문 하트 황소봇 썸네일 HTML 및 bed_wav 재사용 8개국 더빙/9개국 메타 MLA 팩 검증
+                for lcode in ("en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"):
                     rth = mla_audio_builder.render_report_thumbnail_html(bnd, mode=r_mode, lang=lcode)
                     self.assertIn("window.renderCyberBull3D", rth)
+                    self.assertIn("'heart'", rth)
                     self.assertIn("$SOON", rth)
+                    if r_mode == "top3":
+                        self.assertIn("SCANNER DETECTION CONDITIONS REVEALED", rth)
+                    else:
+                        self.assertIn("MISSED 2 · STOP LOSS", rth)
                     mla_audio_builder.assert_zero_tip_text(rth)
 
                 rep_bed = os.path.join(rep["out_dir"], "sfx_bgm_bed.wav")
@@ -2335,8 +2358,15 @@ class TestOfflineIntegrity(unittest.TestCase):
                     rmla = mla_audio_builder.build_report_mla_pack(
                         bnd, bed_wav_path=rep_bed, total_sec=expected_dur, out_dir=rep["out_dir"], mode=r_mode
                     )
-                self.assertEqual(set(rmla["audio_files"].keys()), {"ko", "ja", "de", "zh_tw"})
-                self.assertEqual(set(rmla["thumb_files"].keys()), {"ko", "ja", "de", "zh_tw"})
+                self.assertEqual(
+                    set(rmla["audio_files"].keys()),
+                    {"ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+                )
+                self.assertEqual(set(rmla["thumb_files"].keys()), {"en"})
+                self.assertEqual(
+                    set(rmla["meta_i18n"].keys()),
+                    {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+                )
 
                 probe_items = [
                     {
@@ -2406,6 +2436,10 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertIn("window.renderCyberBull3D", rep_html_en)
                 self.assertIn("LightweightCharts.createChart", rep_html_en)
                 self.assertIn("cinema-sub-wrap", rep_html_en)
+                self.assertIn(".sub-dock", rep_html_en)
+                self.assertIn("bottom:42px;height:76px", rep_html_en)
+                self.assertEqual(weekly_report_builder.V2_SUB_DOCK_H, 76)
+                self.assertNotIn("bottom:170px", rep_html_en)
                 self.assertIn("barSpacing: 4", rep_html_en)
                 self.assertIn("MA(5)", rep_html_en)
                 self.assertIn("font-size:28px", rep_html_en)
@@ -2415,6 +2449,8 @@ class TestOfflineIntegrity(unittest.TestCase):
                 rep_html_ko = weekly_report_builder.render_weekly_report_html(bnd, probe_items, lang="ko_jp")
                 self.assertIn("LightweightCharts.createChart", rep_html_ko)
                 self.assertIn("cinema-sub-wrap", rep_html_ko)
+                self.assertIn(".sub-dock", rep_html_ko)
+                self.assertNotIn("bottom:170px", rep_html_ko)
                 self.assertIn("시간봉", rep_html_ko)
                 mla_audio_builder.assert_zero_tip_text(rep_html_ko)
 
@@ -2493,7 +2529,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_photo_with_caption", side_effect=lambda *a, **kw: tg_photos.append(kw) or True),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_single", side_effect=lambda *a, **kw: tg_texts.append(a) or True),
             ):
-                dual_rep = weekly_report_builder.generate_weekly_report(
+                unified_rep = weekly_report_builder.generate_weekly_report(
                     mode="monday",
                     state=synth_state,
                     pm_db=synth_pm_db,
@@ -2503,24 +2539,30 @@ class TestOfflineIntegrity(unittest.TestCase):
                     render_mla=True,
                     send_telegram=True,
                     now_ts=now_ts,
-                    lang="both",
                 )
-            self.assertTrue(os.path.exists(dual_rep["video_path"]))
-            self.assertTrue(os.path.exists(dual_rep["video_ko_jp_path"]))
-            self.assertEqual(set(dual_rep["videos"].keys()), {"ko_jp", "en"})
-            self.assertTrue(any(l == "ja" and ft == 1.10 for l, ft in voice_calls))
+            self.assertTrue(os.path.exists(unified_rep["video_path"]))
+            self.assertFalse(unified_rep["video_ko_jp_path"] and os.path.exists(unified_rep["video_ko_jp_path"]))
+            self.assertEqual(set(unified_rep["videos"].keys()), {"en"})
+            self.assertEqual(set(unified_rep["mla"]["thumb_files"].keys()), {"en"})
+            self.assertEqual(
+                set(unified_rep["mla"]["audio_files"].keys()),
+                {"ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+            )
             self.assertTrue(any(l == "en" and ft == 1.10 for l, ft in voice_calls))
-            self.assertEqual(len(tg_videos), 2)
+            self.assertFalse(any(l == "ja" for l, ft in voice_calls))
+            self.assertEqual(len(tg_videos), 1)
             self.assertIsNotNone(tg_videos[0].get("reply_markup"))
-            self.assertIn("ko_jp", str(tg_videos[0].get("filename")))
+            self.assertIn("공용 영문차트 마스터", str(tg_videos[0].get("caption_text")))
+            self.assertEqual(str(tg_videos[0].get("filename")), "monday_weekly_video.mp4")
             self.assertGreaterEqual(len(tg_photos), 1)
+            self.assertIn("공용 영문 썸네일", str(tg_photos[0].get("caption_text")))
             self.assertGreaterEqual(len(tg_texts), 1)
 
             # 3) 워크플로우 YAML 존재 및 핵심 지시어 확인
             repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             for wf_name, must_tokens in (
                 ("test_v2_media.yml", ("workflow_dispatch", "video_signal_v2.py", "default: 'en'")),
-                ("weekly_video_report.yml", ("0 0 * * 1", "workflow_dispatch", "upload-artifact@v4", "weekly_outputs/", "lightweight-charts.standalone.production.js", "--lang")),
+                ("weekly_video_report.yml", ("0 0 * * 1", "workflow_dispatch", "upload-artifact@v4", "weekly_outputs/", "lightweight-charts.standalone.production.js", "--lang", "default: 'en'")),
                 ("mla_dub_pack.yml", ("workflow_dispatch", "mla_audio_builder.py", "upload-artifact@v4", "mla_outputs/", "ja,de,zh_tw,es,ar,fr,ru,pt_br")),
             ):
                 wf_path = os.path.join(repo_root, ".github", "workflows", wf_name)
