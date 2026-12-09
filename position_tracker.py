@@ -713,7 +713,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         sl_before_long_1a = (not is_long) or sl_is_emergency or (long_1a_first_ts_ms <= 0) or (sl_first_ts_ms < long_1a_first_ts_ms)
         sl_before_long_be = (not is_long) or (long_be_first_ts_ms <= 0) or (sl_first_ts_ms < long_be_first_ts_ms)
         if sl_before_tp2 and sl_before_tp3 and sl_before_short_1a and sl_before_short_be and sl_before_long_1a and sl_before_long_be:
-            em_lbl = "비상 하드스탑(-23%) 즉시 손절" if sl_is_emergency else ""
+            em_lbl = f"비상 하드스탑(-{int(round(LONG_HARD_SL_PCT))}%) 즉시 손절" if sl_is_emergency else ""
             return _build_sl_result(sl_trig_price, sl_basis_override=em_lbl)
 
     pm_win_payload = None
@@ -1140,10 +1140,10 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         or t_item.get("long_be_armed")
         or t_item.get("long_lock15_armed")
     ):
-        em_lbl = "비상 하드스탑(-23%) 즉시 손절" if sl_is_emergency else ""
+        em_lbl = f"비상 하드스탑(-{int(round(LONG_HARD_SL_PCT))}%) 즉시 손절" if sl_is_emergency else ""
         return _build_sl_result(sl_trig_price, sl_basis_override=em_lbl)
     if sl_triggered and sl_trig_price > 0 and sl_is_emergency and not (t_item.get("long_be_armed") or t_item.get("long_lock15_armed")):
-        return _build_sl_result(sl_trig_price, sl_basis_override="비상 하드스탑(-23%) 즉시 손절")
+        return _build_sl_result(sl_trig_price, sl_basis_override=f"비상 하드스탑(-{int(round(LONG_HARD_SL_PCT))}%) 즉시 손절")
 
     return {
         "messages": msgs, "sl_record": None, "video_payload": None,

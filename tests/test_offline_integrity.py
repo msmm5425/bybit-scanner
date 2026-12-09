@@ -1096,6 +1096,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertTrue(110.0 < tp_bull[2] <= 140.0)
 
     def test_scanner_three_regime_auto_shift_and_cooldowns(self):
+        import config
         import scanner
 
         def _make_btc_df(closes_list):
@@ -1362,11 +1363,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             res_ckb_arm = position_tracker.evaluate_single_tracked_1m("CKBUSDT", ckb_item, t0 + 7300, tp_params, market_regime=neutral_regime)
         m_ckb_1m.assert_not_called()
         self.assertTrue(ckb_item.get("ratchet100_alerted"))
-        self.assertAlmostEqual(
-            ckb_item.get("stop_price"),
-            round(2.28 * (1.0 - float(neutral_regime["policy"]["long_tp3_trail_drop"]) / 100.0), 6),
-            places=6,
-        )
+        self.assertAlmostEqual(ckb_item.get("stop_price"), round(2.28 * 0.88, 6), places=6)
         self.assertTrue(any("고수익 래칫(+100%+)" in m for m in res_ckb_arm["messages"]))
 
         df_ckb_exit = pd.DataFrame({
