@@ -2687,7 +2687,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             for wf_name, must_tokens in (
                 ("test_v2_media.yml", ("workflow_dispatch", "video_signal_v2.py", "default: 'en'", "rm -rf snapshots audio_recipes", "STRATEGY_PARAMS_JSON")),
-                ("weekly_video_report.yml", ("0 0 * * 1", "workflow_dispatch", "lightweight-charts.standalone.production.js", "--lang", "default: 'en'", "rm -rf weekly_outputs", "STRATEGY_PARAMS_JSON")),
+                ("weekly_video_report.yml", ("07 0 * * 1", "workflow_dispatch", "lightweight-charts.standalone.production.js", "--lang", "default: 'en'", "rm -rf weekly_outputs", "STRATEGY_PARAMS_JSON")),
                 ("mla_dub_pack.yml", ("workflow_dispatch", "mla_audio_builder.py", "rm -rf mla_outputs", "ja,de,zh_tw,es,ar,fr,ru,pt_br")),
             ):
                 wf_path = os.path.join(repo_root, ".github", "workflows", wf_name)
@@ -2709,13 +2709,13 @@ class TestOfflineIntegrity(unittest.TestCase):
         import postmortem
         import api
 
-        # 1) scan.yml 3시간 간격 비중첩 스케줄 & 170분(<180분) 예산 검증
+        # 1) scan.yml 4시간 6교대 비정시 분산 스케줄 & 230분(13800초) 예산 검증
         scan_yml_txt = (REPO_ROOT / ".github" / "workflows" / "scan.yml").read_text(encoding="utf-8")
-        self.assertIn("cron: '17 0,3,6,9,12,15,18,21 * * *'", scan_yml_txt)
-        self.assertIn("timeout-minutes: 210", scan_yml_txt)
+        self.assertIn("cron: '11 0,4,8,12,16,20 * * *'", scan_yml_txt)
+        self.assertIn("timeout-minutes: 255", scan_yml_txt)
         sig = inspect.signature(scanner.run_loop_mode)
-        self.assertLessEqual(sig.parameters["max_budget_sec"].default, 10200)
-        self.assertGreaterEqual(sig.parameters["max_budget_sec"].default, 9600)
+        self.assertLessEqual(sig.parameters["max_budget_sec"].default, 14100)
+        self.assertGreaterEqual(sig.parameters["max_budget_sec"].default, 13200)
 
         # 2) 실제 커밋된 state JSON + DNA + 포스트모템 기반으로 scanner.main() + _git_sync_state() 실전 왕복 검증
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -2838,12 +2838,12 @@ class TestOfflineIntegrity(unittest.TestCase):
         gate = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gate)
 
-        # 1) 4개 스케줄 워크플로우에 최소 백업 크론 + actions: read + gate 잡 + job concurrency 분리 적용 확인
+        # 1) 4개 스케줄 워크플로우에 비정시 분산 백업 크론 + permissions: {} 최소권한 + gate 잡 + job concurrency 분리 적용 확인
         for wf_name, must_tokens in (
-            ("scan.yml", ("actions: read", "cron: '47 1,4,7,10,13,16,19,22 * * *'", "actions_gate.py --mode scan", "needs: gate", "bybit-scanner-media-test", "bybit-scanner-main")),
-            ("binance_daily.yml", ("actions: read", "cron: '15 1 * * *'", "cron: '45 3 * * *'", "actions_gate.py --mode daily", "needs: gate")),
-            ("weekly_report.yml", ("actions: read", "cron: '30 16 * * 0'", "cron: '20 22 * * 0'", "actions_gate.py --mode weekly", "needs: gate")),
-            ("weekly_video_report.yml", ("actions: read", "cron: '20 1 * * 1'", "cron: '40 3 * * 1'", "actions_gate.py --mode weekly", "needs: gate")),
+            ("scan.yml", ("permissions: {}", "actions: read", "cron: '11 0,4,8,12,16,20 * * *'", "cron: '47 0,4,8,12,16,20 * * *'", "cron: '23 1,5,9,13,17,21 * * *'", "cron: '07 2,6,10,14,18,22 * * *'", "cron: '41 2,6,10,14,18,22 * * *'", "actions_gate.py --mode scan --workflow scan.yml --min-start-gap-min 215", "needs: gate", "bybit-scanner-media-test", "bybit-scanner-main", "fetch-depth: 20")),
+            ("binance_daily.yml", ("permissions: {}", "actions: read", "cron: '53 23 * * *'", "cron: '23 1 * * *'", "cron: '07 4 * * *'", "cron: '41 7 * * *'", "actions_gate.py --mode daily", "needs: gate", "fetch-depth: 20")),
+            ("weekly_report.yml", ("permissions: {}", "actions: read", "cron: '53 14 * * 0'", "cron: '23 16 * * 0'", "cron: '07 19 * * 0'", "cron: '41 22 * * 0'", "actions_gate.py --mode weekly", "needs: gate")),
+            ("weekly_video_report.yml", ("permissions: {}", "actions: read", "cron: '07 0 * * 1'", "cron: '37 1 * * 1'", "cron: '11 4 * * 1'", "cron: '47 7 * * 1'", "actions_gate.py --mode weekly", "needs: gate")),
         ):
             txt = (REPO_ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             for tok in must_tokens:
@@ -2917,7 +2917,10 @@ class TestOfflineIntegrity(unittest.TestCase):
                 now_utc=datetime(2026, 12, 9, 1, 20, tzinfo=timezone.utc),
             )[0]
         )
-        self.assertTrue(gate.evaluate_gate("scan", "workflow_dispatch", "500", sib, now_utc=now_u)[0])
+        self.assertTrue(gate.evaluate_gate("scan", "workflow_dispatch", "500", sib, now_utc=now_u, trigger_source="manual")[0])
+        # 외부 크론(external_cron)은 이미 실행 중인 스캔이 있으면 중복 스킵, 없으면 통과
+        self.assertFalse(gate.evaluate_gate("scan", "workflow_dispatch", "500", [{"id": 150, "event": "schedule", "status": "in_progress", "run_started_at": "2026-12-09T00:11:00Z"}], now_utc=now_u, trigger_source="external_cron")[0])
+        self.assertTrue(gate.evaluate_gate("scan", "workflow_dispatch", "500", [], now_utc=now_u, trigger_source="external_cron")[0])
 
     def test_v2_live_scanner_connection_fallback_git_sync_and_optimizations(self):
         import json

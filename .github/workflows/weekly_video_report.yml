@@ -2,10 +2,11 @@ name: Weekly 16:9 Video Report (Monday & TOP 3)
 
 on:
   schedule:
-    # 매주 월요일 09:00 KST(00:00 UTC) 기본 + 백업 2슬롯(10:20, 12:40 KST) — 주간 1회 성공 시 gate가 스킵
-    - cron: '0 0 * * 1'
-    - cron: '20 1 * * 1'
-    - cron: '40 3 * * 1'
+    # 매주 월요일 09:07 KST 주력 + 비정시 분산 백업 3슬롯(10:37, 13:11, 16:47 KST) — 주간 1회 성공 시 gate가 스킵
+    - cron: '07 0 * * 1'
+    - cron: '37 1 * * 1'
+    - cron: '11 4 * * 1'
+    - cron: '47 7 * * 1'
   workflow_dispatch:
     inputs:
       mode:
@@ -30,15 +31,24 @@ on:
           - en
           - both
           - ko_jp
+      trigger_source:
+        description: '트리거 출처 (manual: 즉시 실행 / external_cron: 주간 중복 차단 적용)'
+        required: false
+        default: 'manual'
+        type: choice
+        options:
+          - manual
+          - external_cron
 
-permissions:
-  contents: read
-  actions: read
+permissions: {}
 
 jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       should_run: ${{ steps.decide.outputs.should_run }}
     steps:
@@ -53,6 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source }}
           RUN_ID: ${{ github.run_id }}
           REPO: ${{ github.repository }}
         run: python3 .github/scripts/actions_gate.py --mode weekly --workflow weekly_video_report.yml --weekly-cooldown-hours 18
@@ -62,6 +73,8 @@ jobs:
     if: ${{ needs.gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     concurrency:
       group: bcs-weekly-video-report
       cancel-in-progress: false

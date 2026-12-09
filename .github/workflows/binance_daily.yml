@@ -2,20 +2,31 @@ name: Bybit Top 5 Daily DNA Learner
 
 on:
   schedule:
-    # 매일 08:45 KST 기본 + 지연·누락 복구 백업 2슬롯(10:15, 12:45 KST) — 금일(KST) 완료 시 gate가 스킵
-    - cron: '45 23 * * *'
-    - cron: '15 1 * * *'
-    - cron: '45 3 * * *'
+    # 매일 08:53 KST 주력 + 비정시 분산 백업 3슬롯(10:23, 13:07, 16:41 KST) — 금일(KST) 완료 시 gate가 3초 스킵
+    - cron: '53 23 * * *'
+    - cron: '23 1 * * *'
+    - cron: '07 4 * * *'
+    - cron: '41 7 * * *'
   workflow_dispatch:
+    inputs:
+      trigger_source:
+        description: '트리거 출처 (manual: 즉시 실행 / external_cron: 금일 중복 차단 적용)'
+        required: false
+        default: 'manual'
+        type: choice
+        options:
+          - manual
+          - external_cron
 
-permissions:
-  contents: write
-  actions: read
+permissions: {}
 
 jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       should_run: ${{ steps.decide.outputs.should_run }}
     steps:
@@ -30,6 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source }}
           RUN_ID: ${{ github.run_id }}
           REPO: ${{ github.repository }}
         run: python3 .github/scripts/actions_gate.py --mode daily --workflow binance_daily.yml
@@ -39,6 +51,8 @@ jobs:
     if: ${{ needs.gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     concurrency:
       group: bybit-daily-analyzer
       cancel-in-progress: false
@@ -46,7 +60,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 20
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -68,26 +82,24 @@ jobs:
 
       - name: Commit & Push Learned DNA Profile, Market Cap Cache & History
         run: |
-          git config --local user.email "actions@github.com"
-          git config --local user.name "GitHub Actions"
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add analyzer_history.json top5_dna_profile.json market_cap_cache.json || true
           if ! git diff --staged --quiet; then
             git commit -m "chore: update top5 dna profile, market cap cache & history [skip ci]"
             PUSHED=0
             for i in 1 2 3 4; do
-              if git push origin HEAD:main; then
+              if git pull --rebase -X ours origin main && git push origin HEAD:main; then
                 PUSHED=1
                 break
               fi
-              echo "Push attempt $i failed, syncing with origin/main..."
+              echo "Push attempt $i failed, resetting rebase and retrying..."
+              git rebase --abort || true
               git fetch origin main
-              if ! git rebase -X ours origin/main; then
-                git rebase --abort || true
-              fi
-              sleep 2
+              sleep 3
             done
             if [ "$PUSHED" -ne 1 ]; then
-              echo "⚠️ Failed to push after 4 attempts"
+              echo "::error::Failed to push daily DNA update after 4 attempts"
               exit 1
             fi
           fi

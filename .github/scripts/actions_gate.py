@@ -56,11 +56,13 @@ def evaluate_gate(
     runs,
     now_utc=None,
     jobs_fetcher=None,
-    min_start_gap_min=150.0,
+    min_start_gap_min=215.0,
     weekly_cooldown_hours=18.0,
+    trigger_source="manual",
 ):
     """Return (should_run: bool, reason: str) cleanly with minimal duplicate execution."""
-    if str(event_name) == "workflow_dispatch":
+    src = str(trigger_source or "manual").strip().lower()
+    if str(event_name) == "workflow_dispatch" and src != "external_cron":
         return True, f"manual workflow_dispatch allowed ({mode})"
 
     now_u = now_utc or datetime.now(timezone.utc)
@@ -126,16 +128,17 @@ def main():
     parser = argparse.ArgumentParser(description="Shared GitHub Actions backup-cron gate")
     parser.add_argument("--mode", required=True, choices=["scan", "daily", "weekly"])
     parser.add_argument("--workflow", required=True, help="Workflow filename e.g. scan.yml")
-    parser.add_argument("--min-start-gap-min", type=float, default=150.0)
+    parser.add_argument("--min-start-gap-min", type=float, default=215.0)
     parser.add_argument("--weekly-cooldown-hours", type=float, default=18.0)
     args = parser.parse_args()
 
     event_name = os.environ.get("EVENT_NAME", "")
+    trigger_source = (os.environ.get("TRIGGER_SOURCE", "") or "manual").strip().lower()
     run_id = os.environ.get("RUN_ID", "")
     repo = os.environ.get("REPO", "")
     token = os.environ.get("GH_TOKEN", "")
 
-    if event_name == "workflow_dispatch":
+    if event_name == "workflow_dispatch" and trigger_source != "external_cron":
         _emit_output(True, f"manual workflow_dispatch ({args.mode})")
         return
 
@@ -161,6 +164,7 @@ def main():
         jobs_fetcher=jobs_fetcher,
         min_start_gap_min=args.min_start_gap_min,
         weekly_cooldown_hours=args.weekly_cooldown_hours,
+        trigger_source=trigger_source,
     )
     _emit_output(ok, reason)
 

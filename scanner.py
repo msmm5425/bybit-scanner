@@ -1508,8 +1508,8 @@ def main(scan_long_term=True):
     )
 
 
-def run_loop_mode(max_iterations=45, sleep_sec=285, max_budget_sec=10200):
-    """2시간 50분(170분) 무겹침 릴레이 루프 (3시간 cron과 비중첩)"""
+def run_loop_mode(max_iterations=55, sleep_sec=285, max_budget_sec=13800):
+    """3시간 50분(230분) 6교대 무겹침 릴레이 루프 (4시간 분산 크론과 비중첩 · 종료 직전 최종 강제 동기화)"""
     loop_start = time.time()
     budget_min = max_budget_sec / 60.0
     consec_main_err = 0
@@ -1536,9 +1536,8 @@ def run_loop_mode(max_iterations=45, sleep_sec=285, max_budget_sec=10200):
             consec_main_err = 0
         except Exception as e:
             consec_main_err += 1
-            last_err_str = str(e)
-            print(f"[스캔 루프 예외 #{consec_main_err}] {e}")
-            traceback.print_exc()
+            last_err_str = cfg.sanitize_public_log(str(e))
+            print(f"[스캔 루프 예외 #{consec_main_err}] {last_err_str}")
 
         if _git_sync_state():
             consec_sync_err = 0
@@ -1564,6 +1563,9 @@ def run_loop_mode(max_iterations=45, sleep_sec=285, max_budget_sec=10200):
                 print(f"[릴레이 정상 마무리] 잔여 시간 {rem_budget:.0f}초 — 대기 중인 다음 슬롯으로 바통 터치합니다.")
                 break
             time.sleep(min(sleep_sec, max_wait_allowed))
+
+    # 60분 하트비트 절감 구간 종료 시점의 최종 상태 손실 방지용 강제 동기화
+    _git_sync_state(force_short_sync=True)
 
 
 if __name__ == "__main__":

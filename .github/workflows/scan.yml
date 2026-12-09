@@ -2,11 +2,12 @@ name: Bybit Multi-Timeframe Scanner
 
 on:
   schedule:
-    # 24시간 3시간 간격 8슬롯 + 각 슬롯 중간(+90분) 자동복구 백업 크론 (gate 잡으로 중복/사용량 최소화)
-    # 기본 KST: 00:17, 03:17, 06:17, 09:17, 12:17, 15:17, 18:17, 21:17
-    - cron: '17 0,3,6,9,12,15,18,21 * * *'
-    # 복구 백업(크론 누락 시 최대 90분 내 자동 복구, 정상 동작 중엔 gate가 2초 만에 스킵): KST 01:47, 04:47, ...
-    - cron: '47 1,4,7,10,13,16,19,22 * * *'
+    # 24시간 6교대(3시간 50분 릴레이) + 5개 비정시 분산 백업 크론 (정각 :00/:30 혼잡 회피, 36~44분 간격 자동 복구 · 중복 시 gate가 3초 만에 스킵)
+    - cron: '11 0,4,8,12,16,20 * * *'
+    - cron: '47 0,4,8,12,16,20 * * *'
+    - cron: '23 1,5,9,13,17,21 * * *'
+    - cron: '07 2,6,10,14,18,22 * * *'
+    - cron: '41 2,6,10,14,18,22 * * *'
   workflow_dispatch:
     inputs:
       test_video:
@@ -19,16 +20,24 @@ on:
         required: false
         default: false
         type: boolean
+      trigger_source:
+        description: '트리거 출처 (manual: 즉시 실행 / external_cron: 외부 크론 중복 차단 게이트 적용)'
+        required: false
+        default: 'manual'
+        type: choice
+        options:
+          - manual
+          - external_cron
 
-permissions:
-  contents: write
-  actions: read
+permissions: {}
 
 jobs:
   media_test:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.test_video == true || inputs.test_chart == true || github.event.inputs.test_video == 'true' || github.event.inputs.test_chart == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
     concurrency:
       group: bybit-scanner-media-test
       cancel-in-progress: false
@@ -120,6 +129,9 @@ jobs:
     if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.test_video == true || inputs.test_chart == true || github.event.inputs.test_video == 'true' || github.event.inputs.test_chart == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       should_run: ${{ steps.decide.outputs.should_run }}
     steps:
@@ -134,15 +146,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source }}
           RUN_ID: ${{ github.run_id }}
           REPO: ${{ github.repository }}
-        run: python3 .github/scripts/actions_gate.py --mode scan --workflow scan.yml --min-start-gap-min 150
+        run: python3 .github/scripts/actions_gate.py --mode scan --workflow scan.yml --min-start-gap-min 215
 
   scan:
     needs: gate
     if: ${{ needs.gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 210
+    timeout-minutes: 255
+    permissions:
+      contents: write
     concurrency:
       group: bybit-scanner-main
       cancel-in-progress: false
@@ -150,7 +165,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 20
 
       - name: Set up Python
         uses: actions/setup-python@v5
