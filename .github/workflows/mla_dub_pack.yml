@@ -80,11 +80,6 @@ jobs:
           TARGET_LANGS: ${{ inputs.langs }}
         run: python mla_audio_builder.py --symbol "$TARGET_SYMBOL" --langs "$TARGET_LANGS"
 
-      - name: Upload MLA output pack
+      - name: Cleanup temporary MLA files (zero artifact policy)
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mla-dub-pack-${{ inputs.symbol }}-${{ github.run_id }}
-          path: mla_outputs/
-          retention-days: 14
-          if-no-files-found: warn
+        run: rm -rf mla_outputs

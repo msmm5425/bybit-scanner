@@ -93,15 +93,9 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+          STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
         run: python video_signal_v2.py --test --lang "${{ inputs.lang }}" --symbol "${{ inputs.symbol }}"
 
-      - name: Upload test snapshots & audio recipes
+      - name: Cleanup temporary test media (zero artifact policy)
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: v2-signal-test-${{ github.run_id }}
-          path: |
-            snapshots/
-            audio_recipes/
-          retention-days: 7
-          if-no-files-found: ignore
+        run: rm -rf snapshots audio_recipes

@@ -2599,6 +2599,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             tg_videos = []
             tg_photos = []
             tg_texts = []
+            tg_docs = []
 
             def _rec_voice(txt, out_mp3, lang="en", max_slot_sec=None, fixed_atempo=None):
                 voice_calls.append((lang, fixed_atempo))
@@ -2628,6 +2629,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_video_with_caption", side_effect=lambda *a, **kw: tg_videos.append(kw) or True),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_photo_with_caption", side_effect=lambda *a, **kw: tg_photos.append(kw) or True),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_single", side_effect=lambda *a, **kw: tg_texts.append(a) or True),
+                mock.patch.object(weekly_report_builder.notifier, "send_telegram_document", side_effect=lambda b, **kw: tg_docs.append((b, kw)) or True),
             ):
                 unified_rep = weekly_report_builder.generate_weekly_report(
                     mode="monday",
@@ -2662,13 +2664,19 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("<code>", tg_texts[1][0])
             self.assertIn("<pre>", tg_texts[1][0])
             self.assertFalse(any("=== X (" in t[0] for t in tg_texts))
+            self.assertEqual(len(tg_docs), 1)
+            self.assertEqual(tg_docs[0][1].get("filename"), "monday_youtube_mla_dub_srt_pack.zip")
+            self.assertEqual(
+                set(unified_rep["mla"]["srt_files"].keys()),
+                {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+            )
 
-            # 3) 워크플로우 YAML 존재 및 핵심 지시어 확인
+            # 3) 워크플로우 YAML 보안·정지방지(upload-artifact 0건, pull_request 0건, 임시파일 정리, STRATEGY_PARAMS_JSON) 검증
             repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             for wf_name, must_tokens in (
-                ("test_v2_media.yml", ("workflow_dispatch", "video_signal_v2.py", "default: 'en'")),
-                ("weekly_video_report.yml", ("0 0 * * 1", "workflow_dispatch", "upload-artifact@v4", "weekly_outputs/", "lightweight-charts.standalone.production.js", "--lang", "default: 'en'")),
-                ("mla_dub_pack.yml", ("workflow_dispatch", "mla_audio_builder.py", "upload-artifact@v4", "mla_outputs/", "ja,de,zh_tw,es,ar,fr,ru,pt_br")),
+                ("test_v2_media.yml", ("workflow_dispatch", "video_signal_v2.py", "default: 'en'", "rm -rf snapshots audio_recipes", "STRATEGY_PARAMS_JSON")),
+                ("weekly_video_report.yml", ("0 0 * * 1", "workflow_dispatch", "lightweight-charts.standalone.production.js", "--lang", "default: 'en'", "rm -rf weekly_outputs", "STRATEGY_PARAMS_JSON")),
+                ("mla_dub_pack.yml", ("workflow_dispatch", "mla_audio_builder.py", "rm -rf mla_outputs", "ja,de,zh_tw,es,ar,fr,ru,pt_br")),
             ):
                 wf_path = os.path.join(repo_root, ".github", "workflows", wf_name)
                 self.assertTrue(os.path.exists(wf_path), f"missing workflow {wf_path}")
@@ -2676,6 +2684,8 @@ class TestOfflineIntegrity(unittest.TestCase):
                     wf_txt = wf.read()
                 for tok in must_tokens:
                     self.assertIn(tok, wf_txt)
+                self.assertNotIn("upload-artifact", wf_txt)
+                self.assertNotIn("pull_request:", wf_txt)
 
     def test_live_state_scanner_main_and_git_sync_roundtrip(self):
         import shutil
@@ -2793,7 +2803,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                     mock.patch.object(position_tracker, "fetch_verified_1m_klines", side_effect=lambda s, **kw: _fake_kline(s, interval="1", limit=30)),
                 ):
                     scanner.main(scan_long_term=True)
-                    synced = state_manager._git_sync_state()
+                    synced = state_manager._git_sync_state(force_short_sync=True)
                     self.assertTrue(synced)
 
                     after_short = json.loads(Path(work_dir, "bot_state_short.json").read_text(encoding="utf-8"))
@@ -3009,7 +3019,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(meta_fb["mode"], "v1")
         self.assertEqual(fb_videos, ["test_bcs_signal_x_krjp.mp4", "test_bcs_signal_rumble_en.mp4"])
 
-        # 4) _git_sync_state() 실전 V2 snapshots/audio_recipes 동기화 + 테스트 파일 제외 + 16일 초과 자동 정리
+        # 4) GitHub 정지 방지 검증: 미디어 파일 Git 커밋 0% + 단기 60분 하트비트 커밋 절감
         with tempfile.TemporaryDirectory() as tmpdir:
             bare_dir = os.path.join(tmpdir, "origin.git")
             work_dir = os.path.join(tmpdir, "work")
@@ -3021,22 +3031,41 @@ class TestOfflineIntegrity(unittest.TestCase):
             subprocess.run(["git", "config", "user.name", "Test User"], cwd=work_dir, check=True, capture_output=True)
             subprocess.run(["git", "checkout", "-B", "main"], cwd=work_dir, check=True, capture_output=True)
 
-            old_ts = now_ts - 20 * 86400
-            Path(work_dir, "bot_state_short.json").write_text('{"tracked":{},"alert_history":{},"sl_history":{},"signal_episodes":{}}', encoding="utf-8")
+            base_short = {
+                "tracked": {
+                    "BTCUSDT": {
+                        "created_at": now_ts - 600,
+                        "last_checked_ts": now_ts - 300,
+                        "entry_price": 100.0,
+                        "max_high_price": 101.0,
+                        "max_favorable_pct": 1.0,
+                    }
+                },
+                "alert_history": {},
+                "sl_history": {},
+                "signal_episodes": {},
+            }
+            Path(work_dir, "bot_state_short.json").write_text(json.dumps(base_short), encoding="utf-8")
             Path(work_dir, "bot_state_long.json").write_text('{"tracked":{},"alert_history":{},"sl_history":{},"signal_episodes":{}}', encoding="utf-8")
-            os.makedirs(os.path.join(work_dir, "snapshots"), exist_ok=True)
-            os.makedirs(os.path.join(work_dir, "audio_recipes"), exist_ok=True)
-            Path(work_dir, "snapshots", f"OLDUSDT_{old_ts}.png").write_bytes(b"OLD_PNG")
-            Path(work_dir, "audio_recipes", f"OLDUSDT_{old_ts}_signal.json").write_text("{}", encoding="utf-8")
             subprocess.run(["git", "add", "."], cwd=work_dir, check=True, capture_output=True)
             subprocess.run(["git", "commit", "-m", "init"], cwd=work_dir, check=True, capture_output=True)
             subprocess.run(["git", "push", "-u", "origin", "main"], cwd=work_dir, check=True, capture_output=True)
 
-            # 신규 실전 V2 산출물 + 비대상 테스트/프리뷰 파일 생성
-            Path(work_dir, "snapshots", f"NEWUSDT_{now_ts}.png").write_bytes(b"NEW_PNG")
+            # 단순 5분 폴링 시각(last_checked_ts)만 변경된 경우 60분 하트비트 내 커밋 생략 검증
+            tick_short = json.loads(json.dumps(base_short))
+            tick_short["tracked"]["BTCUSDT"]["last_checked_ts"] = now_ts
+            self.assertFalse(state_manager._should_sync_short_state(tick_short, base_short, now_ts, heartbeat_sec=3600))
+            # 최고가 +0.5% 이상 변동 또는 60분 경과 시 즉시 커밋 허용 검증
+            self.assertTrue(state_manager._should_sync_short_state(tick_short, base_short, now_ts + 3700, heartbeat_sec=3600))
+            gain_short = json.loads(json.dumps(tick_short))
+            gain_short["tracked"]["BTCUSDT"]["max_favorable_pct"] = 2.0
+            self.assertTrue(state_manager._should_sync_short_state(gain_short, base_short, now_ts, heartbeat_sec=3600))
+
+            # 로컬에 임시 snapshots/audio_recipes 파일이 존재해도 Git에는 절대 커밋되지 않음
+            os.makedirs(os.path.join(work_dir, "snapshots"), exist_ok=True)
+            os.makedirs(os.path.join(work_dir, "audio_recipes"), exist_ok=True)
+            Path(work_dir, "snapshots", f"NEWUSDT_{now_ts}.png").write_bytes(b"NO_GIT_MEDIA")
             Path(work_dir, "audio_recipes", f"NEWUSDT_{now_ts}_signal.json").write_text('{"symbol":"NEWUSDT"}', encoding="utf-8")
-            Path(work_dir, "snapshots", "newusdt_thumb_en.png").write_bytes(b"THUMB_SKIP")
-            Path(work_dir, "snapshots", f"NEWUSDT_{now_ts}_flame_preview.png").write_bytes(b"FLAME_SKIP")
 
             old_cwd = os.getcwd()
             os.chdir(work_dir)
@@ -3049,16 +3078,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                     mock.patch.object(state_manager, "GIT_PM_STAGE_TMP", os.path.join(stage_dir, "pm.json")),
                     mock.patch.object(state_manager, "READ_STATE_FILES", ["bot_state_short.json", "bot_state_long.json", os.path.join(stage_dir, "runtime.json")]),
                 ):
-                    self.assertTrue(state_manager._git_sync_state())
-
-                # weekly_report_builder BEFORE 스냅샷 자동 경로 탐색 확인
-                picked = weekly_report_builder._normalize_peak_pick({
-                    "symbol": "NEWUSDT",
-                    "entry_price": 1.0,
-                    "created_at": now_ts,
-                    "max_favorable_pct": 25.0,
-                })
-                self.assertEqual(picked["snapshot_path"], f"snapshots/NEWUSDT_{now_ts}.png")
+                    self.assertTrue(state_manager._git_sync_state(force_short_sync=True))
             finally:
                 os.chdir(old_cwd)
 
@@ -3066,23 +3086,117 @@ class TestOfflineIntegrity(unittest.TestCase):
                 ["git", "ls-tree", "-r", "--name-only", "main"],
                 cwd=bare_dir, capture_output=True, text=True, check=True,
             ).stdout.splitlines()
-            self.assertIn(f"snapshots/NEWUSDT_{now_ts}.png", tracked_remote)
-            self.assertIn(f"audio_recipes/NEWUSDT_{now_ts}_signal.json", tracked_remote)
-            self.assertNotIn("snapshots/newusdt_thumb_en.png", tracked_remote)
-            self.assertNotIn(f"snapshots/NEWUSDT_{now_ts}_flame_preview.png", tracked_remote)
-            self.assertNotIn(f"snapshots/OLDUSDT_{old_ts}.png", tracked_remote)
-            self.assertNotIn(f"audio_recipes/OLDUSDT_{old_ts}_signal.json", tracked_remote)
+            self.assertFalse(any(p.startswith("snapshots/") or p.startswith("audio_recipes/") for p in tracked_remote))
 
-        # 5) 전체 코드 최적화(병렬 수집/TTS · JS 프레임 캐시 · HTTP Keep-Alive 풀 세션) 무결성 검증
+        # 5) 3종 익절 누적 자동발송(find_pending_top3_win_batch + _maybe_auto_send_top3_video) + 중복방지 + SL 배제 검증
+        win_state = {
+            "tracked": {},
+            "alert_history": {},
+            "sl_history": {},
+            "weekly_meta": {},
+            "signal_episodes": {
+                f"AAAUSDT_{now_ts - 5000}": {"symbol": "AAAUSDT", "entry_price": 1.0, "created_at": now_ts - 5000, "closed_at": now_ts - 2000, "max_favorable_pct": 31.0, "tp3_completed": True, "realized_weighted_pct": 22.0, "score": 92},
+                f"BBBUSDT_{now_ts - 4000}": {"symbol": "BBBUSDT", "entry_price": 2.0, "created_at": now_ts - 4000, "closed_at": now_ts - 1500, "max_favorable_pct": 24.0, "trailing_closed": True, "realized_weighted_pct": 16.5, "score": 90},
+                f"CCCUSDT_{now_ts - 3000}": {"symbol": "CCCUSDT", "entry_price": 3.0, "created_at": now_ts - 3000, "closed_at": now_ts - 1000, "max_favorable_pct": 18.0, "tp2_hit": True, "realized_weighted_pct": 12.0, "score": 89},
+                f"SLXUSDT_{now_ts - 2500}": {"symbol": "SLXUSDT", "entry_price": 4.0, "created_at": now_ts - 2500, "closed_at": now_ts - 500, "max_favorable_pct": 40.0, "sl_alerted": True, "score": 95},
+            },
+        }
+        picks_3, keys_3 = weekly_report_builder.find_pending_top3_win_batch(win_state, now_ts=now_ts, min_count=3)
+        self.assertEqual([p["symbol"] for p in picks_3], ["AAAUSDT", "BBBUSDT", "CCCUSDT"])
+        self.assertNotIn("SLXUSDT", [p["symbol"] for p in picks_3])
+        self.assertEqual(len(keys_3), 3)
+
+        top3_calls = []
+        with (
+            mock.patch.object(scanner.cfg, "AUTO_SEND_TOP3_ON_3_WINS", True),
+            mock.patch.object(scanner, "save_state", return_value=None),
+            mock.patch.object(scanner, "_ensure_synced_before_alert", return_value=True),
+            mock.patch.object(
+                scanner,
+                "generate_weekly_report",
+                side_effect=lambda **kw: top3_calls.append(kw) or {"video_path": "ok.mp4", "videos": {"en": "ok.mp4"}},
+            ),
+        ):
+            self.assertTrue(scanner._maybe_auto_send_top3_video(win_state, now_ts))
+            # 직후 동일 상태로 재호출 시 중복 발송 0건 검증
+            self.assertFalse(scanner._maybe_auto_send_top3_video(win_state, now_ts + 60))
+        self.assertEqual(len(top3_calls), 1)
+        self.assertEqual(top3_calls[0]["mode"], "top3")
+        self.assertEqual(top3_calls[0]["manual_picks"], ["AAAUSDT", "BBBUSDT", "CCCUSDT"])
+        self.assertTrue(top3_calls[0]["render_mla"])
+        self.assertTrue(top3_calls[0]["send_telegram"])
+
+        # 6) 9개국어 SRT 자막 + 8개국어 더빙 ZIP 생성 & 공개 보안(STRATEGY_PARAMS_JSON·로그 마스킹·경량 인코딩) 검증
+        import io
+        import zipfile
+        import inspect
+        import mla_audio_builder
+        import voice_bull_v2
+
+        sample_segs = [
+            {"key": "hook", "t0": 1.0, "t1": 6.5, "sub_en": "BTC breakout alert", "tts_ja": "BTC検出", "tts_de": "BTC Signal", "tts_zh_tw": "即時偵測到 BTC 突破", "tts_es": "Alerta BTC", "tts_ar": "تنبيه BTC", "tts_fr": "Alerte BTC", "tts_ru": "Сигнал BTC", "tts_pt_br": "Alerta BTC"}
+        ]
+        with tempfile.TemporaryDirectory() as srt_tmp:
+            srts = mla_audio_builder.write_multilang_srt_files(sample_segs, srt_tmp)
+            self.assertEqual(set(srts.keys()), {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"})
+            en_srt = Path(srts["en"]).read_text(encoding="utf-8")
+            self.assertIn("00:00:01,000 --> 00:00:06,500", en_srt)
+            self.assertIn("BTC breakout alert", en_srt)
+            zbytes, zname, zcnt = mla_audio_builder.build_mla_pack_zip_bytes(
+                {"base_coin": "BTC", "audio_files": {}, "srt_files": srts, "meta_txt_path": ""}
+            )
+            self.assertTrue(len(zbytes) > 0 and zname.endswith(".zip"))
+            self.assertEqual(zcnt["srt"], 9)
+            with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
+                self.assertIn("subtitles/sub_en.srt", zf.namelist())
+                self.assertIn("subtitles/sub_zh_tw.srt", zf.namelist())
+
+        # STRATEGY_PARAMS_JSON 오버라이드 & 복구 + 공개 로그 마스킹 검증
+        orig_params = config.export_current_strategy_params_dict()
+        try:
+            ok_ov = config.apply_strategy_params_override(json.dumps({
+                "SCORE_THRESHOLD": 91,
+                "REGIME_POLICY": {"BTC_BULL_MACRO": {"short_cut": 87, "allowed_d_subs": ["D1", "D2"]}},
+                "EXTRA_PARAMS": {"TEST_MULT": 1.75},
+            }))
+            self.assertTrue(ok_ov)
+            self.assertEqual(config.SCORE_THRESHOLD, 91)
+            self.assertEqual(config.REGIME_POLICY["BTC_BULL_MACRO"]["short_cut"], 87)
+            self.assertEqual(config.REGIME_POLICY["BTC_BULL_MACRO"]["allowed_d_subs"], ("D1", "D2"))
+            self.assertEqual(config.get_strategy_param("TEST_MULT"), 1.75)
+        finally:
+            config.STRATEGY_EXTRA_PARAMS.clear()
+            config.apply_strategy_params_override(orig_params)
+
+        redacted = config.sanitize_public_log("err bot123456:ABCDEF1234567890 STRATEGY_PARAMS_JSON={secret}")
+        self.assertNotIn("ABCDEF1234567890", redacted)
+        self.assertNotIn("{secret}", redacted)
+
+        # 전 워크플로우 pull_request·upload-artifact 완전 부재 + 경량 인코딩 기본값 검증
+        for wf_file in (REPO_ROOT / ".github" / "workflows").glob("*.yml"):
+            wf_body = wf_file.read_text(encoding="utf-8")
+            self.assertNotIn("pull_request:", wf_body, f"{wf_file.name} must not trigger on pull_request")
+            self.assertNotIn("upload-artifact", wf_body, f"{wf_file.name} must not upload media artifacts")
+
+        enc_sig = inspect.signature(voice_bull_v2.encode_16x9_mp4_with_audio)
+        self.assertEqual(enc_sig.parameters["crf"].default, 20)
+        self.assertEqual(enc_sig.parameters["tune"].default, "animation")
+        self.assertEqual(enc_sig.parameters["gop_sec"].default, 4)
+        self.assertEqual(enc_sig.parameters["audio_bitrate"].default, "128k")
+        self.assertTrue(enc_sig.parameters["skip_scale_if_exact"].default)
+
+        # 7) 전체 코드 최적화(병렬 수집/TTS · JS 프레임 캐시 · HTTP Keep-Alive 풀 세션) 무결성 검증
         v2_src = (REPO_ROOT / "video_signal_v2.py").read_text(encoding="utf-8")
         rep_src = (REPO_ROOT / "weekly_report_builder.py").read_text(encoding="utf-8")
         mla_src = (REPO_ROOT / "mla_audio_builder.py").read_text(encoding="utf-8")
+        scn_src = (REPO_ROOT / "scanner.py").read_text(encoding="utf-8")
         for tok in ("lastChartDataKey", "lastMarkerKey", "lastZoneKey", "ThreadPoolExecutor(max_workers=5)", "ThreadPoolExecutor(max_workers=4)"):
             self.assertIn(tok, v2_src)
         for tok in ("lastReplayDataKey", "lastReplayMarkerKey", "lastReplayZoneKey", "ThreadPoolExecutor(max_workers=4)"):
             self.assertIn(tok, rep_src)
         for tok in ("ThreadPoolExecutor(max_workers=4)", "ThreadPoolExecutor(max_workers=2)"):
             self.assertIn(tok, mla_src)
+        self.assertNotIn("컷{min_score_short}", scn_src)
         self.assertIs(api._get_http_session(), api._get_http_session())
         with mock.patch.object(api.requests, "get", return_value="PATCHED_OK") as m_get:
             self.assertEqual(api._http_get("https://example.com"), "PATCHED_OK")

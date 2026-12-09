@@ -129,6 +129,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+          STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
           INPUT_MODE: ${{ github.event.inputs.mode }}
           INPUT_LANG: ${{ github.event.inputs.lang }}
           MANUAL_CMD: ${{ github.event.inputs.manual_cmd }}
@@ -141,11 +142,6 @@ jobs:
             python weekly_report_builder.py --mode "$MODE" --lang "$LANG_VAL"
           fi
 
-      - name: Upload weekly video & MLA artifacts
+      - name: Cleanup temporary rendered media (zero artifact policy)
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: weekly-video-report-${{ github.run_id }}
-          path: weekly_outputs/
-          retention-days: 14
-          if-no-files-found: warn
+        run: rm -rf weekly_outputs snapshots audio_recipes

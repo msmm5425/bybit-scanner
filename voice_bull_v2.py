@@ -415,56 +415,82 @@ def encode_16x9_mp4_with_audio(
     out_fps=DEFAULT_OUT_FPS,
     width=VIDEO_W_16X9,
     height=VIDEO_H_16X9,
-    crf=17,
-    maxrate="6500k",
-    bufsize="13000k",
-    audio_bitrate="192k",
+    crf=20,
+    maxrate="2800k",
+    bufsize="5600k",
+    audio_bitrate="128k",
+    tune="animation",
+    gop_sec=4,
+    skip_scale_if_exact=True,
+    max_bytes=46 * 1024 * 1024,
 ):
-    """저프레임(6~8fps) 1920x1080 이미지 시퀀스 + 완성 오디오 -> 고속 30fps 풀HD MP4."""
+    """저프레임(6~8fps) 1920x1080 이미지 시퀀스 + 완성 오디오 -> 화질 유지 경량 30fps 풀HD MP4 (48MB 자동 보정)."""
     if not shutil.which("ffmpeg"):
         return None, "ffmpeg not installed"
     safe_sec = max(1.0, float(to_float(total_sec, 102.0)))
-    v_filter = f"scale={int(width)}:{int(height)}:flags=lanczos+accurate_rnd+full_chroma_int"
-    v_flags = [
-        "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1",
-        "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", str(int(crf)),
-        "-maxrate", str(maxrate), "-bufsize", str(bufsize),
-        "-r", str(int(out_fps)), "-g", str(int(out_fps) * 2), "-sc_threshold", "0",
-        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-        "-movflags", "+faststart",
-    ]
+    use_scale = not (skip_scale_if_exact and int(width) == VIDEO_W_16X9 and int(height) == VIDEO_H_16X9)
+    v_filter_args = (
+        ["-vf", f"scale={int(width)}:{int(height)}:flags=lanczos+accurate_rnd+full_chroma_int"]
+        if use_scale
+        else []
+    )
+
     out_dir = os.path.dirname(os.path.abspath(out_mp4))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
 
-    if audio_path and os.path.exists(audio_path):
-        cmd = [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-framerate", str(int(in_fps)), "-i", img_pattern,
-            "-i", audio_path,
-            "-vf", v_filter, *v_flags,
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-c:a", "aac", "-b:a", str(audio_bitrate), "-ar", "48000",
-            "-t", f"{safe_sec:.3f}",
-            out_mp4,
+    def _run_encode(crf_v, mr_v, bs_v, ab_v):
+        gop_frames = max(int(out_fps) * 2, int(out_fps) * int(gop_sec or 4))
+        v_flags = [
+            "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1",
+            "-pix_fmt", "yuv420p", "-preset", "veryfast",
         ]
-    else:
-        cmd = [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-f", "lavfi", "-i", f"aevalsrc=0:s=48000:c=stereo:d={safe_sec:.3f}",
-            "-framerate", str(int(in_fps)), "-i", img_pattern,
-            "-vf", v_filter, *v_flags,
-            "-map", "1:v:0", "-map", "0:a:0",
-            "-c:a", "aac", "-b:a", str(audio_bitrate), "-ar", "48000",
-            "-t", f"{safe_sec:.3f}",
-            out_mp4,
-        ]
-
-    try:
+        if tune:
+            v_flags.extend(["-tune", str(tune)])
+        v_flags.extend([
+            "-crf", str(int(crf_v)),
+            "-maxrate", str(mr_v), "-bufsize", str(bs_v),
+            "-r", str(int(out_fps)), "-g", str(gop_frames), "-bf", "3", "-sc_threshold", "0",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-movflags", "+faststart",
+        ])
+        if audio_path and os.path.exists(audio_path):
+            cmd = [
+                "ffmpeg", "-y", "-loglevel", "error",
+                "-framerate", str(int(in_fps)), "-i", img_pattern,
+                "-i", audio_path,
+                *v_filter_args, *v_flags,
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:a", "aac", "-b:a", str(ab_v), "-ar", "48000",
+                "-t", f"{safe_sec:.3f}",
+                out_mp4,
+            ]
+        else:
+            cmd = [
+                "ffmpeg", "-y", "-loglevel", "error",
+                "-f", "lavfi", "-i", f"aevalsrc=0:s=48000:c=stereo:d={safe_sec:.3f}",
+                "-framerate", str(int(in_fps)), "-i", img_pattern,
+                *v_filter_args, *v_flags,
+                "-map", "1:v:0", "-map", "0:a:0",
+                "-c:a", "aac", "-b:a", str(ab_v), "-ar", "48000",
+                "-t", f"{safe_sec:.3f}",
+                out_mp4,
+            ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=360)
         if res.returncode != 0 or not os.path.exists(out_mp4):
             return None, (res.stderr or "ffmpeg encode error")[:240]
         with open(out_mp4, "rb") as vf:
             return vf.read(), ""
+
+    try:
+        v_bytes, enc_err = _run_encode(crf, maxrate, bufsize, audio_bitrate)
+        if not v_bytes:
+            return None, enc_err
+        if max_bytes and len(v_bytes) >= int(max_bytes):
+            cap_kbps = max(560, int((43 * 1024 * 1024 * 8 / max(10.0, safe_sec) / 1000.0) - 104))
+            v_bytes2, enc_err2 = _run_encode(max(int(crf) + 3, 23), f"{cap_kbps}k", f"{cap_kbps * 2}k", "96k")
+            if v_bytes2:
+                return v_bytes2, enc_err2
+        return v_bytes, ""
     except Exception as exc:
         return None, str(exc)[:180]

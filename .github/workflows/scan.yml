@@ -102,6 +102,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+          STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
         run: python scanner.py --test-chart
 
       - name: Run Replay Video Test (if selected)
@@ -112,6 +113,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+          STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
         run: python scanner.py --test-video
 
   gate:
@@ -215,4 +217,5 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+          STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
         run: python scanner.py --loop

@@ -1,4 +1,6 @@
 import os
+import re
+import json
 import math
 from datetime import timedelta, timezone
 
@@ -93,8 +95,131 @@ AUTO_SEND_SINGLE_PROFIT_VIDEO = False
 # V2 통합 포착영상(16:9 공용 영문차트 · 하트 황소 썸네일 · X버튼/럼블·유튜브 1탭 복사) 실전 스캐너 연결 스위치
 # 기본 활성화(True), 필요 시 환경변수 USE_SIGNAL_VIDEO_V2=false 로 즉시 V1 복귀 가능
 USE_SIGNAL_VIDEO_V2 = (os.getenv("USE_SIGNAL_VIDEO_V2", "true") or "true").strip().lower() not in ("0", "false", "no", "off")
+AUTO_SEND_TOP3_ON_3_WINS = (os.getenv("AUTO_SEND_TOP3_ON_3_WINS", "true") or "true").strip().lower() not in ("0", "false", "no", "off")
+AUTO_SEND_SIGNAL_MLA_ZIP = (os.getenv("AUTO_SEND_SIGNAL_MLA_ZIP", "true") or "true").strip().lower() not in ("0", "false", "no", "off")
 V2_ARTIFACT_RETENTION_SEC = 16 * 86400
 V2_MAX_TRACKED_ARTIFACTS = 60
+
+# 공개 저장소 보안: 핵심 전략 임계값·가중치·배수 오버라이드용 GitHub Secret(STRATEGY_PARAMS_JSON) 저장소
+STRATEGY_EXTRA_PARAMS = {}
+
+_STRATEGY_SCALAR_CASTERS = {
+    "SCORE_THRESHOLD": int,
+    "REENTRY_SCORE_THRESHOLD": int,
+    "FIXED_SL_PCT": int,
+    "LONGTERM_SL_PCT": int,
+    "LONGTERM_AFTER_SL_COOLDOWN_SEC": int,
+    "LONGTERM_AFTER_TP_COOLDOWN_SEC": int,
+    "LONGTERM_SAME_SYMBOL_COOLDOWN_SEC": int,
+    "MIN_SHORT_OI_RATIO_PCT": float,
+    "MAX_SPREAD_PCT": float,
+    "ALT_BLEED_BREADTH_PCT": float,
+    "ALT_BULL_BREADTH_PCT": float,
+    "SHORT_TP1_BUFFER_SL_PCT": float,
+    "SHORT_TP1_BE_PCT": float,
+    "SHORT_TP1_BE_MFE_TRIGGER": float,
+    "SHORT_TP3_PARTIAL_WEIGHT": float,
+    "SHORT_TP3_MEGA_MFE_PCT": float,
+    "SHORT_TP3_MEGA_TRAIL_DROP_PCT": float,
+    "LONG_HARD_SL_PCT": float,
+    "LONG_STAGE1A_MFE": float,
+    "LONG_STAGE1A_SL_PCT": float,
+    "LONG_STAGE1B_MFE": float,
+    "LONG_STAGE1B_BE_PCT": float,
+    "LONG_STAGE2_MFE": float,
+    "LONG_STAGE2_LOCK_PCT": float,
+    "LONG_TP3_PARTIAL_WEIGHT": float,
+    "BTC_DUMP_DROP_15M_PCT": float,
+    "BTC_DUMP_DROP_1H_PCT": float,
+    "BTC_CRASH_15M_PCT": float,
+    "BTC_CRASH_1H_PCT": float,
+}
+
+
+def apply_strategy_params_override(raw_json_or_dict):
+    """GitHub Secret(STRATEGY_PARAMS_JSON)에서 전략 핵심 수치·레짐 정책·추가 가중치를 안전 주입."""
+    global MAX_ACTIVE_LONGTERM, BEAR_SHORT_SCORE_THRESHOLD
+    if not raw_json_or_dict:
+        return False
+    try:
+        data = json.loads(raw_json_or_dict) if isinstance(raw_json_or_dict, str) else dict(raw_json_or_dict)
+    except Exception:
+        return False
+    if not isinstance(data, dict) or not data:
+        return False
+
+    applied = False
+    g = globals()
+    for k, caster in _STRATEGY_SCALAR_CASTERS.items():
+        if k in data and data[k] is not None:
+            try:
+                g[k] = caster(data[k])
+                applied = True
+            except Exception:
+                pass
+
+    reg_in = data.get("REGIME_POLICY")
+    if isinstance(reg_in, dict):
+        for reg_name, reg_patch in reg_in.items():
+            if reg_name in REGIME_POLICY and isinstance(reg_patch, dict):
+                dst = REGIME_POLICY[reg_name]
+                for rk, rv in reg_patch.items():
+                    if rk == "allowed_d_subs" and isinstance(rv, (list, tuple)):
+                        dst[rk] = tuple(str(x) for x in rv)
+                    else:
+                        dst[rk] = rv
+                applied = True
+
+    extra_in = data.get("EXTRA_PARAMS") or data.get("ANALYZER_WEIGHTS")
+    if isinstance(extra_in, dict):
+        STRATEGY_EXTRA_PARAMS.update(extra_in)
+        applied = True
+
+    MAX_ACTIVE_LONGTERM = int(REGIME_POLICY["BTC_NEUTRAL_MACRO"]["max_active_long"])
+    BEAR_SHORT_SCORE_THRESHOLD = int(REGIME_POLICY["BTC_BEAR_MACRO"]["short_cut"])
+    return applied
+
+
+def get_strategy_param(name, default=None):
+    """전략 핵심 수치·가중치 조회 (STRATEGY_PARAMS_JSON 우선 → config 모듈 상수 → default)."""
+    if name in STRATEGY_EXTRA_PARAMS:
+        return STRATEGY_EXTRA_PARAMS[name]
+    return globals().get(name, default)
+
+
+def export_current_strategy_params_dict():
+    """현재 활성 전략 핵심 수치를 GitHub Secret(STRATEGY_PARAMS_JSON) 등록용 딕셔너리로 직렬화."""
+    g = globals()
+    out = {k: g[k] for k in _STRATEGY_SCALAR_CASTERS if k in g}
+    out["REGIME_POLICY"] = {
+        rk: {
+            sk: (list(sv) if isinstance(sv, tuple) else sv)
+            for sk, sv in rv.items()
+        }
+        for rk, rv in REGIME_POLICY.items()
+    }
+    if STRATEGY_EXTRA_PARAMS:
+        out["EXTRA_PARAMS"] = dict(STRATEGY_EXTRA_PARAMS)
+    return out
+
+
+_LOG_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]{10,}")
+_LOG_SECRET_KV_RE = re.compile(r"(STRATEGY_PARAMS_JSON|TELEGRAM_BOT_TOKEN|TELEGRAM_TOKEN|BYBIT_PROXY_URL|GH_TOKEN)\s*[=:]\s*\S+", re.IGNORECASE)
+
+
+def sanitize_public_log(text):
+    """공개 Actions 로그·에러 메시지에 토큰·프록시·전략 환경변수가 찍히지 않도록 마스킹."""
+    s = str(text or "")
+    s = _LOG_TOKEN_RE.sub("bot***REDACTED***", s)
+    s = _LOG_SECRET_KV_RE.sub(r"\1=***REDACTED***", s)
+    for env_k in ("TELEGRAM_TOKEN", "TELEGRAM_BOT_TOKEN", "BYBIT_PROXY_URL", "STRATEGY_PARAMS_JSON"):
+        v = (os.getenv(env_k) or "").strip()
+        if len(v) >= 8 and v in s:
+            s = s.replace(v, "***REDACTED***")
+    return s
+
+
+apply_strategy_params_override(os.getenv("STRATEGY_PARAMS_JSON", ""))
 
 # 실전 원장 정산용 왕복 테이커 수수료 + 슬리피지 보정치 (%)
 ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.15

@@ -35,6 +35,7 @@ LONGTERM_EPISODE_RETENTION_SEC = 365 * 86400
 SHORT_TRACK_MAX_AGE_SEC = 30 * 86400
 LONGTERM_TRACK_MAX_AGE_SEC = 365 * 86400
 CLOSED_UI_TRIM_AGE_SEC = 7 * 86400
+SHORT_HEARTBEAT_SYNC_SEC = 3600
 LONG_HEARTBEAT_SYNC_SEC = 6 * 3600
 
 ELITE_SCORE_THRESHOLD = int(SCORE_THRESHOLD)
@@ -564,6 +565,58 @@ def _without_heartbeat(rec):
     return {k: v for k, v in rec.items() if k not in ("last_checked_ts", "hold_minutes")}
 
 
+def _without_short_noise(rec):
+    """단기 5분 폴링 시 무의미한 미세 변동(last_checked_ts·hold_minutes·소수점 최고가) 제외 비교용"""
+    return {
+        k: v for k, v in rec.items()
+        if k not in ("last_checked_ts", "hold_minutes", "max_high_price", "max_favorable_pct", "peak_ts_ms")
+    }
+
+
+def _should_sync_short_state(new_short_clean, remote_short_raw, now_ts, heartbeat_sec=SHORT_HEARTBEAT_SYNC_SEC):
+    """
+    [GitHub 남용 탐지 회피용 단기 커밋 최적화]
+    - 실제 신규 포착·TP/SL/방어선 변화·weekly_meta 갱신·최고가 +0.5% 이상 갱신 시 즉시 커밋
+    - 단순 5분 폴링 시각(last_checked_ts/hold_minutes)만 바뀐 경우에는 60분 하트비트 주기로만 커밋 (일일 커밋 ~85% 감축)
+    """
+    if not isinstance(remote_short_raw, dict) or not remote_short_raw:
+        return True
+    for sec in ("alert_history", "sl_history", "weekly_meta"):
+        if (new_short_clean.get(sec) or {}) != (remote_short_raw.get(sec) or {}):
+            return True
+
+    new_eps = new_short_clean.get("signal_episodes") or {}
+    rem_eps = remote_short_raw.get("signal_episodes") or {}
+    if set(new_eps.keys()) != set(rem_eps.keys()):
+        return True
+    for ek, nv in new_eps.items():
+        rv = rem_eps.get(ek)
+        if not isinstance(nv, dict) or not isinstance(rv, dict):
+            return True
+        if _without_short_noise(nv) != _without_short_noise(rv):
+            return True
+        if abs(to_float(nv.get("max_favorable_pct"), 0.0) - to_float(rv.get("max_favorable_pct"), 0.0)) >= 0.5:
+            return True
+
+    new_tr = new_short_clean.get("tracked") or {}
+    rem_tr = remote_short_raw.get("tracked") or {}
+    if set(new_tr.keys()) != set(rem_tr.keys()):
+        return True
+    for sym, nv in new_tr.items():
+        rv = rem_tr.get(sym)
+        if not isinstance(nv, dict) or not isinstance(rv, dict):
+            return True
+        if _without_short_noise(nv) != _without_short_noise(rv):
+            return True
+        if abs(to_float(nv.get("max_favorable_pct"), 0.0) - to_float(rv.get("max_favorable_pct"), 0.0)) >= 0.5:
+            return True
+        nv_last = int(to_float(nv.get("last_checked_ts"), 0))
+        rv_last = int(to_float(rv.get("last_checked_ts"), 0))
+        if rv_last <= 0 or nv_last <= 0 or (now_ts - rv_last) >= int(heartbeat_sec):
+            return True
+    return False
+
+
 def _should_sync_long_state(new_long_clean, remote_long_raw, now_ts):
     """
     장기 추적(TRACK_D) 포지션이 단지 5분 폴링 시각(last_checked_ts/hold_minutes)만 바뀐 경우
@@ -696,119 +749,9 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
     }
 
 
-_LIVE_V2_SNAPSHOT_RE = re.compile(r"^([A-Z0-9]+USDT)_(\d{10,12})\.png$")
-_LIVE_V2_RECIPE_RE = re.compile(r"^([A-Z0-9]+USDT)_(\d{10,12})_signal\.json$")
-V2_SNAPSHOTS_DIR = "snapshots"
-V2_RECIPES_DIR = "audio_recipes"
-
-
-def _parse_v2_artifact_ts(rel_dir, fname):
-    pat = _LIVE_V2_SNAPSHOT_RE if rel_dir == V2_SNAPSHOTS_DIR else _LIVE_V2_RECIPE_RE
-    m = pat.match(str(fname or ""))
-    if not m:
-        return None
-    try:
-        return int(m.group(2))
-    except Exception:
-        return None
-
-
-def _collect_new_v2_artifacts(work_root=".", remote_paths=None, now_ts=None, retention_sec=None):
-    """git reset --hard 전 로컬에 새로 생성된 실전 V2 스냅샷·레시피 바이트를 메모리 스테이징"""
-    rem = set(remote_paths or ())
-    now_v = int(now_ts if now_ts is not None else time.time())
-    ret_sec = int(retention_sec if retention_sec is not None else getattr(cfg, "V2_ARTIFACT_RETENTION_SEC", EPISODE_RETENTION_SEC))
-    staged = {}
-    for rel_dir in (V2_SNAPSHOTS_DIR, V2_RECIPES_DIR):
-        abs_dir = os.path.join(work_root, rel_dir)
-        if not os.path.isdir(abs_dir):
-            continue
-        try:
-            names = sorted(os.listdir(abs_dir))
-        except Exception:
-            continue
-        for fn in names:
-            ts_val = _parse_v2_artifact_ts(rel_dir, fn)
-            if ts_val is None:
-                continue
-            if ret_sec > 0 and (now_v - ts_val) > ret_sec:
-                continue
-            rel_posix = f"{rel_dir}/{fn}"
-            if rel_posix in rem:
-                continue
-            abs_p = os.path.join(abs_dir, fn)
-            if not os.path.isfile(abs_p):
-                continue
-            try:
-                with open(abs_p, "rb") as rf:
-                    staged[rel_posix] = rf.read()
-            except Exception:
-                pass
-    return staged
-
-
-def _stage_and_prune_v2_artifacts(staged_new, now_ts=None, work_root=".", remote_paths=None, retention_sec=None, max_per_dir=None):
-    """git reset --hard 후 신규 V2 산출물 복원·git add + 보존기간(16일)/개수(60건) 초과분 자동 정리"""
-    now_v = int(now_ts if now_ts is not None else time.time())
-    rem = set(remote_paths or ())
-    ret_sec = int(retention_sec if retention_sec is not None else getattr(cfg, "V2_ARTIFACT_RETENTION_SEC", EPISODE_RETENTION_SEC))
-    max_n = int(max_per_dir if max_per_dir is not None else getattr(cfg, "V2_MAX_TRACKED_ARTIFACTS", 60))
-
-    added_paths = []
-    for rel_posix, raw_bytes in (staged_new or {}).items():
-        abs_p = os.path.join(work_root, *rel_posix.split("/"))
-        os.makedirs(os.path.dirname(abs_p), exist_ok=True)
-        tmp_p = f"{abs_p}.tmp.{os.getpid()}"
-        try:
-            with open(tmp_p, "wb") as wf:
-                wf.write(raw_bytes)
-                wf.flush()
-            os.replace(tmp_p, abs_p)
-            added_paths.append(rel_posix)
-        except Exception:
-            try:
-                if os.path.exists(tmp_p):
-                    os.remove(tmp_p)
-            except Exception:
-                pass
-    if added_paths:
-        subprocess.run(["git", "add", "--"] + added_paths, check=False, timeout=20)
-
-    pruned_git = []
-    for rel_dir in (V2_SNAPSHOTS_DIR, V2_RECIPES_DIR):
-        abs_dir = os.path.join(work_root, rel_dir)
-        if not os.path.isdir(abs_dir):
-            continue
-        entries = []
-        try:
-            for fn in os.listdir(abs_dir):
-                ts_val = _parse_v2_artifact_ts(rel_dir, fn)
-                if ts_val is None:
-                    continue
-                entries.append((ts_val, fn, f"{rel_dir}/{fn}", os.path.join(abs_dir, fn)))
-        except Exception:
-            continue
-        entries.sort(key=lambda x: (x[0], x[1]), reverse=True)
-        for idx, (ts_val, _fn, rel_posix, abs_p) in enumerate(entries):
-            is_expired = ret_sec > 0 and (now_v - ts_val) > ret_sec
-            is_overflow = max_n > 0 and idx >= max_n
-            if is_expired or is_overflow:
-                if rel_posix in rem or rel_posix in added_paths:
-                    pruned_git.append(rel_posix)
-                else:
-                    try:
-                        if os.path.exists(abs_p):
-                            os.remove(abs_p)
-                    except Exception:
-                        pass
-    if pruned_git:
-        subprocess.run(["git", "rm", "-f", "--ignore-unmatch", "--"] + pruned_git, check=False, timeout=20)
-    return added_paths, pruned_git
-
-
-def _git_sync_state(state_ref=None):
+def _git_sync_state(state_ref=None, force_short_sync=False):
     """
-    [단기/장기 분리 Git 동기화 + 레거시 bot_state.json 자동 흡수·정리 + V2 스냅샷·레시피 동기화 + 메모리 state 제자리 재동기화]
+    [단기/장기 분리 Git 동기화 + 하트비트 커밋 절감 + 미디어 Git 커밋 0% 원칙 + 메모리 state 제자리 재동기화]
     """
     is_ci = os.getenv("GITHUB_ACTIONS", "").lower() == "true"
     if not is_ci:
@@ -820,19 +763,13 @@ def _git_sync_state(state_ref=None):
         for attempt in range(4):
             fetch_r = subprocess.run(["git", "fetch", "origin", "main"], capture_output=True, text=True, check=False, timeout=45)
             if fetch_r.returncode != 0:
-                print(f"[Git 동기화 경고 attempt={attempt + 1}] git fetch 실패 (rc={fetch_r.returncode}): {(fetch_r.stderr or fetch_r.stdout or '').strip()[:240]}")
+                print(f"[Git 동기화 경고 attempt={attempt + 1}] git fetch 실패 (rc={fetch_r.returncode})")
                 time.sleep(2.0)
                 continue
 
             now_sync = int(time.time())
-            ls_v2 = subprocess.run(
-                ["git", "ls-tree", "-r", "--name-only", "origin/main", V2_SNAPSHOTS_DIR, V2_RECIPES_DIR],
-                capture_output=True, text=True, check=False, timeout=20,
-            )
-            remote_v2_paths = {ln.strip() for ln in (ls_v2.stdout or "").splitlines() if ln.strip()} if ls_v2.returncode == 0 else set()
-            staged_v2_new = _collect_new_v2_artifacts(".", remote_paths=remote_v2_paths, now_ts=now_sync)
-
             loc_dict = load_state()
+            remote_short_parsed = None
             remote_long_parsed = None
             for rf in (SHORT_STATE_FILE, LONGTERM_STATE_FILE, STATE_FILE, LEGACY_DUPLICATE_STATE_FILE):
                 show_res = subprocess.run(["git", "show", f"origin/main:{rf}"], capture_output=True, text=True, check=False, timeout=20)
@@ -840,7 +777,9 @@ def _git_sync_state(state_ref=None):
                     try:
                         parsed_rf = json.loads(show_res.stdout)
                         if isinstance(parsed_rf, dict):
-                            if rf == LONGTERM_STATE_FILE:
+                            if rf == SHORT_STATE_FILE:
+                                remote_short_parsed = parsed_rf
+                            elif rf == LONGTERM_STATE_FILE:
                                 remote_long_parsed = parsed_rf
                             loc_dict = _merge_state_dicts(loc_dict, parsed_rf)
                     except Exception:
@@ -850,9 +789,10 @@ def _git_sync_state(state_ref=None):
             _write_json_atomic(LOCAL_RUNTIME_CACHE, loc_dict)
 
             short_clean, long_clean = split_and_compact_state(loc_dict, now_ts=now_sync)
+            sync_short = bool(force_short_sync) or _should_sync_short_state(short_clean, remote_short_parsed, now_sync)
             sync_long = _should_sync_long_state(long_clean, remote_long_parsed, now_sync)
 
-            if not _write_json_atomic(GIT_SHORT_STAGE_TMP, short_clean, compact_lines=True):
+            if sync_short and not _write_json_atomic(GIT_SHORT_STAGE_TMP, short_clean, compact_lines=True):
                 time.sleep(1.5)
                 continue
             if sync_long and not _write_json_atomic(GIT_LONG_STAGE_TMP, long_clean, compact_lines=True):
@@ -882,19 +822,20 @@ def _git_sync_state(state_ref=None):
 
             reset_r = subprocess.run(["git", "reset", "--hard", "origin/main"], capture_output=True, text=True, check=False, timeout=30)
             if reset_r.returncode != 0:
-                print(f"[Git 동기화 경고 attempt={attempt + 1}] git reset 실패 (rc={reset_r.returncode}): {(reset_r.stderr or reset_r.stdout or '').strip()[:240]}")
+                print(f"[Git 동기화 경고 attempt={attempt + 1}] git reset 실패 (rc={reset_r.returncode})")
                 time.sleep(2.0)
                 continue
 
-            if not os.path.exists(GIT_SHORT_STAGE_TMP):
-                time.sleep(1.5)
-                continue
-            with open(GIT_SHORT_STAGE_TMP, "r", encoding="utf-8") as s_short:
-                short_txt = s_short.read()
-            if not _write_text_atomic(SHORT_STATE_FILE, short_txt):
-                time.sleep(1.5)
-                continue
-            subprocess.run(["git", "add", SHORT_STATE_FILE], check=False, timeout=20)
+            if sync_short:
+                if not os.path.exists(GIT_SHORT_STAGE_TMP):
+                    time.sleep(1.5)
+                    continue
+                with open(GIT_SHORT_STAGE_TMP, "r", encoding="utf-8") as s_short:
+                    short_txt = s_short.read()
+                if not _write_text_atomic(SHORT_STATE_FILE, short_txt):
+                    time.sleep(1.5)
+                    continue
+                subprocess.run(["git", "add", SHORT_STATE_FILE], check=False, timeout=20)
 
             if sync_long and os.path.exists(GIT_LONG_STAGE_TMP):
                 with open(GIT_LONG_STAGE_TMP, "r", encoding="utf-8") as s_long:
@@ -917,35 +858,32 @@ def _git_sync_state(state_ref=None):
                 if postmortem is not None and hasattr(postmortem, "invalidate_cache"):
                     postmortem.invalidate_cache()
 
-            _stage_and_prune_v2_artifacts(staged_v2_new, now_ts=now_sync, work_root=".", remote_paths=remote_v2_paths)
-
             if subprocess.run(["git", "diff", "--staged", "--quiet"], check=False, timeout=20).returncode != 0:
                 commit_r = subprocess.run(
                     ["git", "commit", "-m", "chore: update scanner state [skip ci]"],
                     capture_output=True, text=True, check=False, timeout=30,
                 )
                 if commit_r.returncode != 0:
-                    print(f"[Git 동기화 경고 attempt={attempt + 1}] git commit 실패 (rc={commit_r.returncode}): {(commit_r.stderr or commit_r.stdout or '').strip()[:240]}")
+                    print(f"[Git 동기화 경고 attempt={attempt + 1}] git commit 실패 (rc={commit_r.returncode})")
                     time.sleep(2.0 + attempt)
                     continue
                 push_r = subprocess.run(["git", "push", "origin", "HEAD:main"], capture_output=True, text=True, check=False, timeout=45)
                 if push_r.returncode == 0:
                     _sync_memory_state_in_place(state_ref, loc_dict)
                     return True
-                print(f"[Git 동기화 경고 attempt={attempt + 1}] git push 실패 (rc={push_r.returncode}): {(push_r.stderr or push_r.stdout or '').strip()[:240]}")
+                print(f"[Git 동기화 경고 attempt={attempt + 1}] git push 실패 (rc={push_r.returncode})")
             else:
                 _sync_memory_state_in_place(state_ref, loc_dict)
                 return True
             time.sleep(2.0 + attempt)
     except Exception as e:
-        print(f"[Git 동기화 예외] {e}")
-        traceback.print_exc()
+        print(f"[Git 동기화 예외] {cfg.sanitize_public_log(e)}")
     return False
 
 
 def _ensure_synced_before_alert(state_ref=None):
-    if _git_sync_state(state_ref=state_ref):
+    if _git_sync_state(state_ref=state_ref, force_short_sync=True):
         return True
     time.sleep(2.0)
-    return _git_sync_state(state_ref=state_ref)
+    return _git_sync_state(state_ref=state_ref, force_short_sync=True)
 # === END OF FILE ===

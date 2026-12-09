@@ -13,12 +13,14 @@ MLA(Multi-Language Audio) 유튜브 다국어 오디오 · 메타데이터 · �
 - V2 실전 스캐너(USE_SIGNAL_VIDEO_V2=True)가 생성한 audio_recipes/*_signal.json 과 완벽 연동
 """
 
+import io
 import os
 import re
 import glob
 import json
 import html
 import shutil
+import zipfile
 import argparse
 import tempfile
 from pathlib import Path
@@ -393,6 +395,114 @@ def write_youtube_meta_files(meta_dict, out_dir):
     return txt_path, json_path
 
 
+def _fmt_srt_ts(sec_val):
+    ms_total = max(0, int(round(to_float(sec_val, 0.0) * 1000.0)))
+    hh = ms_total // 3600000
+    mm = (ms_total % 3600000) // 60000
+    ss = (ms_total % 60000) // 1000
+    ms = ms_total % 1000
+    return f"{hh:02d}:{mm:02d}:{ss:02d},{ms:03d}"
+
+
+def build_srt_text_from_segments(segments, lang="en"):
+    """세그먼트(t0~t1) 타임스탬프 기반 YouTube 표준 SubRip(.srt) 자막 생성 (팁 0% · zh-TW 번체 검증)"""
+    canon = canonical_lang(lang)
+    sub_keys = ("sub_en", "tts_en") if canon == "en" else (f"sub_{canon}", f"tts_{canon}", "sub_en", "tts_en")
+    cues = []
+    idx_out = 1
+    for sg in segments or []:
+        if not isinstance(sg, dict):
+            continue
+        t0 = max(0.0, to_float(sg.get("t0"), 0.0))
+        t1 = max(t0 + 0.6, to_float(sg.get("t1"), t0 + 3.0))
+        raw_txt = ""
+        for k in sub_keys:
+            v = str(sg.get(k) or "").strip()
+            if v:
+                raw_txt = v
+                break
+        if not raw_txt:
+            continue
+        assert_zero_tip_text(raw_txt)
+        if canon == "zh_tw" and contains_simplified_cn(raw_txt):
+            raise ValueError(f"Simplified CN detected in zh_tw SRT cue: {raw_txt[:80]}")
+        cues.append(f"{idx_out}\n{_fmt_srt_ts(t0)} --> {_fmt_srt_ts(t1)}\n{raw_txt}\n")
+        idx_out += 1
+    return "\n".join(cues)
+
+
+def write_multilang_srt_files(segments, out_dir, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS):
+    """활성 9개국어(한국어 제외) YouTube 업로드용 .srt 자막 파일 일괄 생성"""
+    os.makedirs(out_dir, exist_ok=True)
+    srt_files = {}
+    seen = set()
+    for raw_l in langs or SIGNAL_YOUTUBE_ACTIVE_LANGS:
+        canon = canonical_lang(raw_l)
+        if canon in seen:
+            continue
+        seen.add(canon)
+        srt_txt = build_srt_text_from_segments(segments, lang=canon)
+        if srt_txt:
+            out_p = os.path.join(out_dir, f"sub_{canon}.srt")
+            with open(out_p, "w", encoding="utf-8") as sf:
+                sf.write(srt_txt)
+            srt_files[canon] = out_p
+    return srt_files
+
+
+def build_mla_pack_zip_bytes(pack_res, zip_name=""):
+    """다국어 8종 더빙 MP3 + 9종 SRT 자막 + 9종 메타 TXT를 인메모리 경량 ZIP으로 패키징 (Artifact 미사용)"""
+    if not isinstance(pack_res, dict):
+        return b"", "", {}
+    audio_files = dict(pack_res.get("audio_files") or {})
+    srt_files = dict(pack_res.get("srt_files") or {})
+    meta_txt = str(pack_res.get("meta_txt_path") or "")
+
+    buf = io.BytesIO()
+    audio_cnt, srt_cnt, has_meta = 0, 0, False
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for lg, p in sorted(audio_files.items()):
+            if p and os.path.exists(p):
+                zf.write(p, arcname=f"dub_audio/audio_{lg}.mp3", compress_type=zipfile.ZIP_STORED)
+                audio_cnt += 1
+        for lg, p in sorted(srt_files.items()):
+            if p and os.path.exists(p):
+                zf.write(p, arcname=f"subtitles/sub_{lg}.srt", compress_type=zipfile.ZIP_DEFLATED)
+                srt_cnt += 1
+        if meta_txt and os.path.exists(meta_txt):
+            zf.write(meta_txt, arcname="youtube_meta_i18n.txt", compress_type=zipfile.ZIP_DEFLATED)
+            has_meta = True
+
+    if audio_cnt == 0 and srt_cnt == 0 and not has_meta:
+        return b"", "", {"audio": 0, "srt": 0, "meta": False}
+
+    if not zip_name:
+        sym = _base_coin_str(pack_res.get("base_coin") or pack_res.get("symbol") or pack_res.get("mode") or "bcs").lower()
+        zip_name = f"{sym}_youtube_mla_dub_srt_pack.zip"
+    return buf.getvalue(), zip_name, {"audio": audio_cnt, "srt": srt_cnt, "meta": has_meta}
+
+
+def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_mod=None, is_test=False):
+    """8개국 더빙(.mp3) + 9개국 자막(.srt) + 9개국 메타(.txt) 통합 ZIP을 텔레그램 sendDocument로 즉시 전송"""
+    ntf = notif_mod or notifier
+    zip_bytes, zname, counts = build_mla_pack_zip_bytes(pack_res, zip_name=zip_name)
+    if not zip_bytes:
+        return False
+    send_doc = getattr(ntf, "send_telegram_document", None) or getattr(notifier, "send_telegram_document", None)
+    if not callable(send_doc):
+        return False
+    mb = len(zip_bytes) / (1024 * 1024)
+    test_tag = "🧪 [테스트] " if is_test else ""
+    audio_langs = ", ".join(sorted((pack_res.get("audio_files") or {}).keys())) or "없음"
+    cap = (
+        f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
+        f"• 🎙️ 더빙 오디오({counts['audio']}개국·한국어 제외): {audio_langs}\n"
+        f"• 💬 자막 파일({counts['srt']}개국 .srt) + 다국어 제목/설명(youtube_meta_i18n.txt)\n"
+        f"• 전송 후 서버 임시파일 즉시 삭제 (Git/Artifact 미저장)"
+    )
+    return bool(send_doc(zip_bytes, filename=zname, caption_text=cap, mime_type="application/zip"))
+
+
 def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path, lang):
     """공용 SFX/BGM 베드(bed_wav_path) 위에 특정 언어 TTS 세그먼트만 병렬 합성·믹싱"""
     canon = canonical_lang(lang)
@@ -427,7 +537,7 @@ def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path
             total_sec=to_float(total_sec, 102.0),
             out_audio_path=out_mp3_path,
             codec="mp3",
-            bitrate="192k",
+            bitrate="128k",
         )
         return ok_m, err_m
 
@@ -501,6 +611,7 @@ def build_signal_mla_pack(
     meta_langs = tuple(["en"] + [c for c in norm_dub_langs if c != "en"])
     meta_dict = build_signal_youtube_meta_i18n(recipe, langs=meta_langs)
     meta_txt_path, meta_json_path = write_youtube_meta_files(meta_dict, out_dir)
+    srt_files = write_multilang_srt_files(segments, out_dir, langs=meta_langs)
 
     icon_b64 = None
     if render_thumbs and coin_meta.get("icon_url"):
@@ -521,6 +632,7 @@ def build_signal_mla_pack(
         "out_dir": out_dir,
         "bed_wav_path": bed_wav_path if os.path.exists(bed_wav_path) else "",
         "audio_files": audio_files,
+        "srt_files": srt_files,
         "thumb_files": thumb_files,
         "meta_txt_path": meta_txt_path,
         "meta_json_path": meta_json_path,
@@ -573,6 +685,7 @@ def build_report_mla_pack(
     meta_langs = tuple(["en"] + [c for c in norm_dub_langs if c != "en"])
     meta_dict = build_report_youtube_meta_i18n(report_bundle=report_script_bundle, mode=m, langs=meta_langs)
     meta_txt_path, meta_json_path = write_youtube_meta_files(meta_dict, out_dir)
+    srt_files = write_multilang_srt_files(segments, out_dir, langs=meta_langs)
 
     thumb_html = render_report_thumbnail_html(report_script_bundle, mode=m, lang="en")
     if render_thumbs:
@@ -587,6 +700,7 @@ def build_report_mla_pack(
         "out_dir": out_dir,
         "bed_wav_path": bed_wav_path,
         "audio_files": audio_files,
+        "srt_files": srt_files,
         "thumb_files": thumb_files,
         "meta_txt_path": meta_txt_path,
         "meta_json_path": meta_json_path,
@@ -619,18 +733,7 @@ def find_latest_signal_recipe(symbol_arg, recipes_dir=RECIPES_DIR):
 
 def _dispatch_mla_telegram_summary(pack_res):
     sym = pack_res.get("base_coin") or pack_res.get("symbol") or "ALT"
-    audio_keys = list((pack_res.get("audio_files") or {}).keys())
-    langs_ok = ", ".join(
-        f"{k}({LOCALE_SPEC_BY_KEY.get(k, {}).get('yt_code', k)})" for k in audio_keys
-    ) or "없음"
-    meta_cnt = len(pack_res.get("meta_i18n") or {})
-    summary_msg = (
-        f"🌍 [유튜브 다국어 오디오 · 메타 팩 생성 완료] ${sym}\n"
-        f"• 출력 폴더: {pack_res.get('out_dir', '')}\n"
-        f"• 더빙 오디오 ({len(audio_keys)}종): {langs_ok}\n"
-        f"• 메타데이터: youtube_meta_i18n.txt / .json ({meta_cnt}개 로케일 · 번체 zh-TW 전용 · 팁/후원 0%)"
-    )
-    notifier.send_telegram_single(summary_msg)
+    send_mla_pack_zip_to_telegram(pack_res, label_prefix=f"${sym} 포착영상", notif_mod=notifier)
     en_meta = dict((pack_res.get("meta_i18n") or {}).get("en") or {})
     if en_meta.get("title") and en_meta.get("description"):
         yt_copy_html = (

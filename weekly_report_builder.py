@@ -48,6 +48,7 @@ from mla_audio_builder import (
     render_report_thumbnail_html,
     render_thumbnail_png_from_html,
     build_report_mla_pack,
+    send_mla_pack_zip_to_telegram,
 )
 from video_assets_3d import BRAND_NAME, BRAND_FULL, WATERMARK_HANDLE, get_bull_3d_js
 from video_signal import _ensure_playwright, _fetch_replay_klines_window, _get_lw_charts_script_tags
@@ -405,6 +406,67 @@ def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14
     pool = recent if len(recent) >= 3 else list(best_by_sym.values())
     pool.sort(key=lambda x: (x["peak_pct"], x["score"]), reverse=True)
     return pool[:3]
+
+
+def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14):
+    """
+    [3종 익절 누적 자동 발송 선별기]
+    - 직전 top3 발송(weekly_meta.top3_last_sent_at / top3_published_keys) 이후 새롭게 누적된
+      비손절 익절 완료(또는 TP2+) 종목이 min_count(3)개 이상 모이면 상위 3종목과 에피소드 키를 반환.
+    - 이미 발송된 종목이나 손절(SL) 오염 종목은 절대 포함하지 않음.
+    """
+    if not isinstance(state, dict):
+        return [], []
+    now_sec = float(now_ts if now_ts is not None else time.time())
+    cutoff_sec = now_sec - (window_days * 86400.0)
+    wm = state.get("weekly_meta") or {}
+    published_keys = {str(k) for k in (wm.get("top3_published_keys") or []) if str(k)}
+    last_sent_at = float(to_float(wm.get("top3_last_sent_at"), 0.0))
+
+    best_by_sym = {}
+    for rec in _collect_state_records(state):
+        if not _is_profitable_non_sl_record(rec):
+            continue
+        sym = _norm_sym(rec.get("symbol"))
+        if not sym:
+            continue
+        is_confirmed_win = bool(
+            rec.get("tp3_completed")
+            or rec.get("trailing_closed")
+            or rec.get("tp2_hit")
+            or rec.get("tp3_hit")
+            or (rec.get("closed_alerted") and to_float(rec.get("realized_weighted_pct"), 0.0) > 0.0)
+        )
+        if not is_confirmed_win:
+            continue
+
+        norm = _normalize_peak_pick(rec)
+        created_i = int(round(norm["created_at"]))
+        ep_key = f"{sym}_{created_i}"
+        if ep_key in published_keys:
+            continue
+        win_ts = max(
+            _to_ts_sec(rec.get("tp3_at"), 0.0),
+            _to_ts_sec(rec.get("closed_at"), 0.0),
+            _to_ts_sec(rec.get("tp2_armed_ts_ms"), 0.0),
+            norm["created_at"],
+        )
+        if win_ts < cutoff_sec:
+            continue
+        if last_sent_at > 0 and win_ts <= last_sent_at:
+            continue
+
+        norm["episode_key"] = ep_key
+        norm["win_ts"] = win_ts
+        prev = best_by_sym.get(sym)
+        if prev is None or norm["peak_pct"] > prev["peak_pct"]:
+            best_by_sym[sym] = norm
+
+    if len(best_by_sym) < int(min_count):
+        return [], []
+    ranked = sorted(best_by_sym.values(), key=lambda x: (x["peak_pct"], x["score"]), reverse=True)
+    chosen = ranked[: int(min_count)]
+    return chosen, [c["episode_key"] for c in chosen]
 
 
 def _compute_regret_score(rec, pm_rec=None):
@@ -2216,7 +2278,7 @@ def _dispatch_report_to_telegram(res):
                 )
         else:
             notifier.send_telegram_single(
-                f"📦 [{mode_kor}] MP4 크기 {sz_en / (1024*1024):.1f} MB (>= 48 MB). GitHub Actions Artifact({WEEKLY_OUTPUTS_DIR}/)에서 내려받아 주세요."
+                f"📦 [{mode_kor}] MP4 크기 {sz_en / (1024*1024):.1f} MB (>= 48 MB)로 영상 본편 전송을 건너뛰었습니다."
             )
             if markup:
                 notifier.send_telegram_single(f"📲 [{mode_kor}] X 포스팅 바로가기", reply_markup=markup)
@@ -2225,6 +2287,13 @@ def _dispatch_report_to_telegram(res):
         notifier.send_telegram_single(rumble_copy["telegram_html"][:3800], parse_mode="HTML")
     if youtube_copy.get("telegram_html"):
         notifier.send_telegram_single(youtube_copy["telegram_html"][:3800], parse_mode="HTML")
+    if isinstance(res.get("mla"), dict):
+        send_mla_pack_zip_to_telegram(
+            res["mla"],
+            label_prefix=f"B.C.S {mode_kor}",
+            zip_name=f"{mode}_youtube_mla_dub_srt_pack.zip",
+            notif_mod=notifier,
+        )
 
 
 def generate_weekly_report(
@@ -2396,7 +2465,7 @@ def generate_weekly_report(
                             tts_tracks.append((seg_mp3, t0_v, 1.0))
 
                 master_mp3 = os.path.join(tmpdir, f"master_{rlang}.mp3")
-                mix_bed_with_tts_track(bed_wav_path, tts_tracks, total_sec, master_mp3, codec="mp3", bitrate="192k")
+                mix_bed_with_tts_track(bed_wav_path, tts_tracks, total_sec, master_mp3, codec="mp3", bitrate="128k")
 
                 html_doc = render_weekly_report_html(bundle, chart_payloads, lang=rlang)
                 html_path = os.path.join(tmpdir, f"report_{m}_{rlang}.html")
@@ -2481,6 +2550,7 @@ def main():
     parser.add_argument("--cmd", default="", help='Optional slash command e.g. "/top3 SOON BEAM LINK"')
     parser.add_argument("--out-root", default=".", help="Workspace output root")
     parser.add_argument("--no-telegram", action="store_true", help="Skip Telegram dispatch")
+    parser.add_argument("--keep-files", action="store_true", help="Keep rendered media files after Telegram send")
     args = parser.parse_args()
 
     res = generate_weekly_report(
@@ -2493,7 +2563,7 @@ def main():
         out_root=args.out_root,
         send_telegram=not args.no_telegram,
     )
-    print(json.dumps({
+    summary_out = {
         "mode": res["mode"],
         "lang": res["lang"],
         "out_dir": res["out_dir"],
@@ -2502,7 +2572,14 @@ def main():
         "video_ko_jp_exists": os.path.exists(res["video_ko_jp_path"]),
         "teaser_exists": os.path.exists(res["teaser_path"]),
         "thumb_exists": os.path.exists(res["thumb_path"]),
-    }, ensure_ascii=False))
+        "mla_audio_cnt": len((res.get("mla") or {}).get("audio_files") or {}),
+        "mla_srt_cnt": len((res.get("mla") or {}).get("srt_files") or {}),
+    }
+    print(json.dumps(summary_out, ensure_ascii=False))
+    if (not args.keep_files) and (not args.no_telegram) and os.getenv("GITHUB_ACTIONS", "").lower() == "true":
+        out_d = res.get("out_dir") or ""
+        if out_d and os.path.isdir(out_d):
+            shutil.rmtree(out_d, ignore_errors=True)
 
 
 if __name__ == "__main__":

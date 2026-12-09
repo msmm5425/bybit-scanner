@@ -383,4 +383,42 @@ def send_telegram_video_with_caption(
     _set_video_error(err_txt)
     print(f"[sendVideo 실패] {err_txt}")
     return False
+
+
+def send_telegram_document(
+    file_bytes,
+    filename="bcs_mla_pack.zip",
+    caption_text="",
+    mime_type="application/zip",
+    reply_markup=None,
+):
+    """50MB 이하 ZIP/SRT/MP3/TXT 등 일반 파일 텔레그램 sendDocument 신뢰 전송 (429 재시도 포함)"""
+    token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
+    if not file_bytes or not token or not chat_id:
+        return False
+    if len(file_bytes) >= 49 * 1024 * 1024:
+        print(f"[sendDocument 용량초과 스킵] {filename}: {len(file_bytes) / (1024*1024):.1f}MB")
+        return False
+    url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendDocument")
+    for attempt in range(3):
+        try:
+            files = {"document": (filename, file_bytes, mime_type)}
+            data = {"chat_id": chat_id}
+            if caption_text:
+                data["caption"] = str(caption_text)[:1000]
+            if reply_markup:
+                data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False) if isinstance(reply_markup, dict) else str(reply_markup)
+            resp = requests.post(url, data=data, files=files, timeout=90)
+            if resp.status_code == 200:
+                time.sleep(0.8)
+                return True
+            if resp.status_code == 429:
+                time.sleep(_safe_retry_after(resp, 3) + 0.5)
+                continue
+            print(f"[sendDocument 오류 {attempt + 1}/3] HTTP {resp.status_code}: {resp.text[:160]}")
+        except Exception as e:
+            print(f"[sendDocument 예외 {attempt + 1}/3] {e}")
+        time.sleep(1.5)
+    return False
 # === END OF FILE ===

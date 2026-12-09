@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
+import config as cfg
 from config import FIXED_SL_PCT, LONGTERM_SL_PCT, KST, to_float
 from video_assets_3d import (
     BRAND_NAME,
@@ -35,6 +36,7 @@ from video_signal import (
 from post_templates import fmt_price, _safe_tp_triplet, VIDEO_FOOTER_NFA_KR, VIDEO_FOOTER_NFA_EN, build_x_intent_reply_markup
 from copy_master import (
     ALL_KNOWN_LOCALE_KEYS,
+    SIGNAL_MLA_DUB_LANGS,
     SIGNAL_YOUTUBE_ACTIVE_LANGS,
     build_signal_v2_segment_items,
     build_signal_v2_tp_copy_bundle,
@@ -1216,7 +1218,12 @@ def _load_v2_15m_chart_df(symbol, is_long, allow_synthetic_candles=False, ts_tag
 
 
 def generate_signal_chart_video_bytes_v2(
-    res, lang="en", out_root=".", allow_synthetic_candles=False, save_flame_preview=False
+    res,
+    lang="en",
+    out_root=".",
+    allow_synthetic_candles=False,
+    save_flame_preview=False,
+    include_mla_zip=None,
 ):
     """
     1920x1080 16:9 (15분봉 · 1.1배속 무중첩 · 감지 3초전 AI 블러 · 순차 TP 해금 · 영화식 거래량 상단 자막).
@@ -1527,7 +1534,60 @@ def generate_signal_chart_video_bytes_v2(
         bed_wav = os.path.join(tmpdir, "sfx_bgm_bed.wav")
         render_bgm_sfx_bed(bed_wav, total_sec, sfx_tracks, bgm_wav=sfx["bgm"], bgm_vol=0.14)
         master_audio = os.path.join(tmpdir, f"master_{canon}.mp3")
-        mix_bed_with_tts_track(bed_wav, tts_tracks, total_sec, master_audio, codec="mp3", bitrate="192k")
+        mix_bed_with_tts_track(bed_wav, tts_tracks, total_sec, master_audio, codec="mp3", bitrate="128k")
+
+        mla_zip_bytes = b""
+        mla_zip_filename = ""
+        mla_counts = {}
+        mla_audio_langs = []
+        want_mla_zip = (
+            bool(getattr(cfg, "AUTO_SEND_SIGNAL_MLA_ZIP", True))
+            if include_mla_zip is None
+            else bool(include_mla_zip)
+        )
+        if want_mla_zip and is_en and os.path.exists(recipe_path):
+            try:
+                from mla_audio_builder import (
+                    _synthesize_lang_mixed_audio,
+                    build_signal_youtube_meta_i18n,
+                    write_youtube_meta_files,
+                    write_multilang_srt_files,
+                    build_mla_pack_zip_bytes,
+                )
+                with open(recipe_path, "r", encoding="utf-8") as rjf:
+                    rec_for_mla = json.load(rjf)
+                mla_tmp = os.path.join(tmpdir, "mla_pack")
+                os.makedirs(mla_tmp, exist_ok=True)
+                mla_audio_files = {}
+                if os.path.exists(bed_wav):
+                    def _dub_v2_lang(canon_l):
+                        out_mp3_l = os.path.join(mla_tmp, f"audio_{canon_l}.mp3")
+                        ok_m, _ = _synthesize_lang_mixed_audio(
+                            narration_spec["segments"], bed_wav, total_sec, out_mp3_l, canon_l
+                        )
+                        return canon_l, out_mp3_l, ok_m
+
+                    with ThreadPoolExecutor(max_workers=2) as mla_ex:
+                        for c_l, p_l, ok_m in mla_ex.map(_dub_v2_lang, SIGNAL_MLA_DUB_LANGS):
+                            if ok_m and os.path.exists(p_l):
+                                mla_audio_files[c_l] = p_l
+                meta_langs = tuple(["en"] + [c for c in SIGNAL_MLA_DUB_LANGS if c != "en"])
+                meta_dict = build_signal_youtube_meta_i18n(rec_for_mla, langs=meta_langs)
+                meta_txt_p, _ = write_youtube_meta_files(meta_dict, mla_tmp)
+                srt_files = write_multilang_srt_files(narration_spec["segments"], mla_tmp, langs=meta_langs)
+                pack_obj = {
+                    "symbol": symbol,
+                    "base_coin": base,
+                    "audio_files": mla_audio_files,
+                    "srt_files": srt_files,
+                    "meta_txt_path": meta_txt_p,
+                }
+                mla_zip_bytes, mla_zip_filename, mla_counts = build_mla_pack_zip_bytes(
+                    pack_obj, zip_name=f"{base.lower()}_signal_mla_dub_srt_pack.zip"
+                )
+                mla_audio_langs = sorted(mla_audio_files.keys())
+            except Exception as mla_ex:
+                print(f"[V2 다국어 자막·더빙 ZIP 경고] {symbol}: {mla_ex}")
 
         html_path = os.path.join(tmpdir, f"v2_{canon}.html")
         with open(html_path, "w", encoding="utf-8") as hf:
@@ -1590,6 +1650,10 @@ def generate_signal_chart_video_bytes_v2(
         "res_effective": res_eff,
         "coin_meta": meta_slim,
         "icon_b64": icon_b64,
+        "mla_zip_bytes": mla_zip_bytes,
+        "mla_zip_filename": mla_zip_filename,
+        "mla_counts": mla_counts,
+        "mla_audio_langs": mla_audio_langs,
     }
 
 
@@ -1686,6 +1750,21 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
     # X는 영상 하단 인라인 버튼으로만 제공 (별도 X 텍스트 복사본 미발송), Rumble + YouTube는 1탭 제목/본문 복사 발송
     ntf.send_telegram_single(tg_bundle["rumble_guide_ko_html"], parse_mode="HTML")
     ntf.send_telegram_single(tg_bundle["youtube_guide_ko_html"], parse_mode="HTML")
+    mla_zip = out.get("mla_zip_bytes")
+    if mla_zip:
+        send_doc = getattr(ntf, "send_telegram_document", None) or getattr(_notif_default, "send_telegram_document", None)
+        if callable(send_doc):
+            counts = out.get("mla_counts") or {}
+            langs_txt = ", ".join(out.get("mla_audio_langs") or []) or "없음"
+            mb = len(mla_zip) / (1024 * 1024)
+            zname = out.get("mla_zip_filename") or f"{str(base_lbl).lower()}_signal_mla_dub_srt_pack.zip"
+            zcap = (
+                f"{test_tag}🌍 [${base_lbl} 포착영상 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
+                f"• 🎙️ 더빙 오디오({counts.get('audio', 0)}개국·한국어 제외): {langs_txt}\n"
+                f"• 💬 자막 파일({counts.get('srt', 0)}개국 .srt) + 다국어 제목/설명(youtube_meta_i18n.txt)\n"
+                f"• 전송 후 서버 임시파일 즉시 삭제 (Git/Artifact 미저장)"
+            )
+            send_doc(mla_zip, filename=zname, caption_text=zcap, mime_type="application/zip")
     tg_bundle["_video_sent"] = vid_ok
     return tg_bundle
 

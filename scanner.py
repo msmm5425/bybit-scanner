@@ -132,16 +132,31 @@ except Exception:
     build_rumble_profit_post_message = None
 
 try:
+    from notifier import send_telegram_document
+except Exception:
+    send_telegram_document = None
+
+try:
     from video_signal_v2 import (
         generate_signal_chart_video_bytes_v2,
         render_v2_signal_thumbnail_png,
         _dispatch_v2_signal_to_telegram,
     )
 except Exception as _v2_imp_e:
-    print(f"[경고] video_signal_v2 import 실패(V1 폴백 대기): {_v2_imp_e}")
+    print(f"[경고] video_signal_v2 import 실패(V1 폴백 대기): {cfg.sanitize_public_log(_v2_imp_e)}")
     generate_signal_chart_video_bytes_v2 = None
     render_v2_signal_thumbnail_png = None
     _dispatch_v2_signal_to_telegram = None
+
+try:
+    from weekly_report_builder import (
+        find_pending_top3_win_batch,
+        generate_weekly_report,
+    )
+except Exception as _top3_imp_e:
+    print(f"[경고] weekly_report_builder import 실패(3종 익절 자동발송 대기): {cfg.sanitize_public_log(_top3_imp_e)}")
+    find_pending_top3_win_batch = None
+    generate_weekly_report = None
 
 try:
     import postmortem
@@ -596,6 +611,18 @@ class _ScannerV2NotifAdapter:
     def send_telegram_single(text, reply_markup=None, parse_mode=None):
         return send_telegram_reliable(text, reply_markup=reply_markup, parse_mode=parse_mode)
 
+    @staticmethod
+    def send_telegram_document(file_bytes, filename="bcs_mla_pack.zip", caption_text="", mime_type="application/zip", reply_markup=None):
+        if callable(send_telegram_document):
+            return send_telegram_document(
+                file_bytes,
+                filename=filename,
+                caption_text=caption_text,
+                mime_type=mime_type,
+                reply_markup=reply_markup,
+            )
+        return False
+
 
 def _normalize_repo_rel_path(path_str):
     if not path_str:
@@ -629,11 +656,11 @@ def _send_signal_media_and_forms(res, is_test=False):
     ):
         try:
             with tempfile.TemporaryDirectory() as tmp_v2_dir:
-                out_root = tmp_v2_dir if is_test else "."
+                # 미디어 파일 Git 커밋 0% 원칙: 실전/테스트 모두 임시 폴더에서 렌더링·전송 후 즉시 삭제
                 v2_out = generate_signal_chart_video_bytes_v2(
                     dict(res),
                     lang="en",
-                    out_root=out_root,
+                    out_root=tmp_v2_dir,
                     allow_synthetic_candles=bool(is_test),
                 )
                 if isinstance(v2_out, dict) and v2_out.get("video"):
@@ -666,8 +693,6 @@ def _send_signal_media_and_forms(res, is_test=False):
                         is_test=bool(is_test),
                     )
                     if bool((tg_bundle or {}).get("_video_sent", True)):
-                        snap_rel = "" if is_test else _normalize_repo_rel_path(v2_out.get("snapshot_path") or "")
-                        rec_rel = "" if is_test else _normalize_repo_rel_path(rec_path_raw)
                         disp_tps = [
                             {k: v for k, v in lv.items() if k != "yScaled"}
                             for lv in (v2_out.get("display_tps") or [])
@@ -675,15 +700,15 @@ def _send_signal_media_and_forms(res, is_test=False):
                         ]
                         return {
                             "mode": "v2",
-                            "snapshot_path": snap_rel,
-                            "recipe_path": rec_rel,
+                            "snapshot_path": "",
+                            "recipe_path": "",
                             "display_tps": disp_tps,
                         }
                     print(f"[V2 포착 영상 전송 실패 → V1 안전 폴백] {sym}")
                 else:
                     print(f"[V2 포착 영상 미생성 → V1 안전 폴백] {sym}")
         except Exception as v2_ex:
-            print(f"[V2 포착 영상 예외 → V1 안전 폴백] {sym}: {v2_ex}")
+            print(f"[V2 포착 영상 예외 → V1 안전 폴백] {sym}: {cfg.sanitize_public_log(v2_ex)}")
 
     x_msg = build_x_post_message(res)
     markup = build_x_intent_reply_markup(x_msg)
@@ -752,6 +777,74 @@ def _send_signal_media_and_forms(res, is_test=False):
 def _send_signal_notifications(res, now_str):
     send_telegram_reliable(build_briefing_message(res, now_str))
     return _send_signal_media_and_forms(res, is_test=False)
+
+
+def _maybe_auto_send_top3_video(state, now_ts):
+    """
+    [3종 익절 누적 시 자동 발송]
+    - 비손절 익절 완료(또는 TP2+) 종목이 이전 발송 이후 3개 이상 누적되면
+      16:9 210초 TOP 3 공용 영문 영상 + 8개국 더빙/9개국 SRT 자막·메타 ZIP을
+      임시 폴더에서 렌더링해 텔레그램 전송 후 즉시 삭제 (중복 발송 방지).
+    """
+    if not bool(getattr(cfg, "AUTO_SEND_TOP3_ON_3_WINS", True)):
+        return False
+    if not (callable(find_pending_top3_win_batch) and callable(generate_weekly_report)):
+        return False
+    try:
+        batch_picks, batch_keys = find_pending_top3_win_batch(state, now_ts=now_ts, min_count=3)
+    except Exception as ex:
+        print(f"[3종 익절 선별 예외] {cfg.sanitize_public_log(ex)}")
+        return False
+    if len(batch_picks) < 3 or len(batch_keys) < 3:
+        return False
+
+    wm = state.setdefault("weekly_meta", {})
+    prev_keys = list(wm.get("top3_published_keys") or [])
+    prev_last_at = wm.get("top3_last_sent_at")
+    merged_keys = list(dict.fromkeys(prev_keys + list(batch_keys)))[-120:]
+    wm["top3_published_keys"] = merged_keys
+    wm["top3_last_sent_at"] = int(now_ts)
+    save_state(state)
+
+    if not _ensure_synced_before_alert(state_ref=state):
+        wm["top3_published_keys"] = prev_keys
+        if prev_last_at is None:
+            wm.pop("top3_last_sent_at", None)
+        else:
+            wm["top3_last_sent_at"] = prev_last_at
+        save_state(state)
+        print("[3종 익절 자동발송 보류] Git 동기화 실패로 다음 회차 재시도")
+        return False
+
+    syms_str = ", ".join(p["symbol"] for p in batch_picks)
+    print(f"[3종 익절 누적 자동발송 시작] 대상: {syms_str}")
+    try:
+        with tempfile.TemporaryDirectory() as tmp_top3_dir:
+            res_top3 = generate_weekly_report(
+                mode="top3",
+                state=state,
+                manual_picks=[p["symbol"] for p in batch_picks],
+                out_root=tmp_top3_dir,
+                render_video=True,
+                render_mla=True,
+                send_telegram=True,
+                now_ts=now_ts,
+                lang="en",
+            )
+            ok_v = bool(isinstance(res_top3, dict) and (res_top3.get("video_path") or res_top3.get("videos")))
+            if ok_v:
+                print(f"[3종 익절 누적 자동발송 완료] {syms_str}")
+                return True
+    except Exception as top3_ex:
+        print(f"[3종 익절 자동발송 예외] {cfg.sanitize_public_log(top3_ex)}")
+
+    wm["top3_published_keys"] = prev_keys
+    if prev_last_at is None:
+        wm.pop("top3_last_sent_at", None)
+    else:
+        wm["top3_last_sent_at"] = prev_last_at
+    save_state(state)
+    return False
 
 
 def _render_replay_lang(vp_payload, lang_code):
@@ -1151,6 +1244,10 @@ def main(scan_long_term=True):
                 save_state(state)
                 print(f"[중복방지 보류·롤백완료] Git 동기화 실패로 추적 알림 {len(pending_msgs)}건 원복 (다음 회차 자동 재시도)")
 
+    # [3종 익절 누적 자동발송] 신규 비손절 익절 3종목 누적 시 210초 TOP 3 영상 + 다국어 자막·더빙 ZIP 자동 발송
+    if _maybe_auto_send_top3_video(state, now_ts):
+        sent_count += 1
+
     # [오답노트 v3] 손절 후 2시간+ 경과 종목 자동 사후 부검 (72시간 백로그 소급 포함)
     if postmortem is not None and hasattr(postmortem, "run_post_sl_autopsy"):
         try:
@@ -1167,16 +1264,16 @@ def main(scan_long_term=True):
 
     oi_ref_map = _get_oi_ref_and_update_snapshot(oi_snapshot, candidates, now_ts)
 
-    # [2단계] BTC 3단계 레짐 게이트(신규 진입 제어)
+    # [2단계] BTC 3단계 레짐 게이트(신규 진입 제어 — 공개 Actions 로그에 내부 임계치 비노출)
     is_bear_macro = (macro_regime == "BTC_BEAR_MACRO")
     if market_regime["gate_mode"] == "FULL_LOCK":
         save_state(state)
-        print(f"[{now_str}] 🛑 [BTC 폭락 전면 차단] {market_regime['reason']} (기존 감시 {sent_count}건 완료)")
+        print(f"[{now_str}] 🛑 [신규 진입 전면 보류] 마켓 변동성 보호 모드 (기존 감시 {sent_count}건 완료)")
         return
     if market_regime["gate_mode"] == "COUNTER_TREND_ONLY":
-        print(f"[{now_str}] ⚠️ {market_regime['reason']}")
+        print(f"[{now_str}] ⚠️ [마켓 방어 모드] 선별 트랙 스캔 진행")
     else:
-        print(f"[{now_str}] 🧭 {market_regime['reason']}")
+        print(f"[{now_str}] 🧭 [마켓 정상 모드] 스캔 진행")
 
     active_short_cnt = 0
     active_long_cnt = 0
@@ -1402,13 +1499,12 @@ def main(scan_long_term=True):
 
     save_state(state)
     lt_lbl = "장기ON" if scan_long_term else "단기전용"
-    top_info = f"최고 ${results[0].get('base_coin', results[0]['symbol'])} {results[0]['score']}점({results[0]['track_type']})" if results else "통과없음"
     err_info = f" · 예외{analyze_err_cnt}" if analyze_err_cnt > 0 else ""
+    # 공개 Actions 로그 보안: 내부 점수컷·가중치·레짐 세부 수치 출력 차단
     print(
-        f"[{now_str}] 스캔 완료 ({time.time() - start_t:.1f}초 | {lt_lbl} | 게이트:{market_regime['gate_mode']} | 매크로:{macro_regime} · 알트폭:{market_regime.get('alt_breadth_pct', 0.0):.0f}% | "
-        f"퍼널: 후보{len(candidates)}→분석{len(to_analyze)}→통과{len(results)}({top_info}{err_info}) | "
-        f"보유 단기{active_short_cnt}·장기{active_long_cnt}/{max_active_long_now} · 컷{min_score_short}(FG{min_score_fg})/L{min_score_long}/재{REENTRY_CUT_SCORE} | "
-        f"BTC 15m {market_regime['btc_15m_pct']:+.2f}% / 1H {market_regime['btc_1h_pct']:+.2f}% / 4H {market_regime['btc_4h_pct']:+.2f}%) - 전송 {sent_count}건"
+        f"[{now_str}] 스캔 완료 ({time.time() - start_t:.1f}초 | {lt_lbl} | "
+        f"퍼널: 후보{len(candidates)}→분석{len(to_analyze)}→통과{len(results)}{err_info} | "
+        f"보유 단기{active_short_cnt}·장기{active_long_cnt} | 전송 {sent_count}건)"
     )
 
 
