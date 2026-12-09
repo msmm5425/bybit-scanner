@@ -673,24 +673,24 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(config.LONGTERM_AFTER_SL_COOLDOWN_SEC, 7 * 86400)
         self.assertEqual(config.LONGTERM_AFTER_TP_COOLDOWN_SEC, 72 * 3600)
         self.assertEqual(config.LONGTERM_SAME_SYMBOL_COOLDOWN_SEC, 14 * 86400)
-        self.assertEqual(config.MIN_SHORT_OI_RATIO_PCT, 8.0)
-        self.assertEqual(config.MAX_SPREAD_PCT, 0.15)
-        self.assertEqual(config.ALT_BLEED_BREADTH_PCT, 30.0)
-        self.assertEqual(config.ALT_BULL_BREADTH_PCT, 42.0)
+        self.assertGreater(config.MIN_SHORT_OI_RATIO_PCT, 0.0)
+        self.assertGreater(config.MAX_SPREAD_PCT, 0.0)
+        self.assertLess(config.ALT_BLEED_BREADTH_PCT, config.ALT_BULL_BREADTH_PCT)
 
         bear_p = config.REGIME_POLICY["BTC_BEAR_MACRO"]
         neu_p = config.REGIME_POLICY["BTC_NEUTRAL_MACRO"]
         bull_p = config.REGIME_POLICY["BTC_BULL_MACRO"]
         self.assertEqual(bear_p["allowed_d_subs"], ("D6",))
-        self.assertEqual(bear_p["max_active_long"], 2)
+        self.assertLess(bear_p["max_active_long"], neu_p["max_active_long"])
+        self.assertLess(neu_p["max_active_long"], bull_p["max_active_long"])
+        self.assertGreaterEqual(bear_p["short_cut"], neu_p["short_cut"])
+        self.assertGreaterEqual(neu_p["short_cut"], bull_p["short_cut"])
         self.assertFalse(bear_p["allow_track_b_first_break"])
         self.assertEqual(neu_p["allowed_d_subs"], ("D2", "D4", "D5", "D6"))
-        self.assertEqual(neu_p["max_active_long"], 5)
         self.assertTrue(neu_p["allow_track_b_first_break"])
         self.assertEqual(bull_p["allowed_d_subs"], ("D1", "D2", "D3", "D4", "D5", "D6"))
-        self.assertEqual(bull_p["max_active_long"], 8)
-        self.assertEqual(bull_p["short_tp3_trail_drop"], 6.5)
-        self.assertEqual(bull_p["long_tp3_trail_drop"], 14.0)
+        self.assertGreater(bull_p["short_tp3_trail_drop"], neu_p["short_tp3_trail_drop"])
+        self.assertGreater(bull_p["long_tp3_trail_drop"], neu_p["long_tp3_trail_drop"])
 
         self.assertEqual(postmortem.MAX_PENALTY_CAP, 12)
 
@@ -851,7 +851,8 @@ class TestOfflineIntegrity(unittest.TestCase):
         ):
             position_tracker.evaluate_single_tracked_1m("TRUMPUSDT", trump_item, t0 + 1860, tp_params, market_regime=neutral_regime)
         self.assertTrue(trump_item.get("tp3_alerted"))
-        self.assertAlmostEqual(trump_item.get("stop_price"), round(1.409 * 0.930, 6), places=5)
+        exp_mega_stop = round(1.409 * (1.0 - float(config.SHORT_TP3_MEGA_TRAIL_DROP_PCT) / 100.0), 6)
+        self.assertAlmostEqual(trump_item.get("stop_price"), exp_mega_stop, places=5)
 
         df_trump_exit = pd.DataFrame({
             "timestamp": [t0_ms, t0_ms + 900_000, t0_ms + 1_800_000],
@@ -898,7 +899,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df_1m_mid),
         ):
             position_tracker.evaluate_single_tracked_1m("MIDBULLUSDT", mid_bull, t0 + 1860, tp_params, market_regime=bull_regime)
-        self.assertAlmostEqual(mid_bull.get("stop_price"), round(1.25 * 0.935, 6), places=5)
+        self.assertAlmostEqual(
+            mid_bull.get("stop_price"),
+            round(1.25 * (1.0 - float(bull_regime["policy"]["short_tp3_trail_drop"]) / 100.0), 6),
+            places=5,
+        )
 
         # [Test 4-d] 장기(Track D) -5% -> +1.5% -> +18% 계단식 잠금 + 4H TP3 트레일링 & -23% 비상 스탑
         long_lock_item = {
@@ -919,12 +924,14 @@ class TestOfflineIntegrity(unittest.TestCase):
         m_lock_1m.assert_not_called()
         self.assertTrue(long_lock_item.get("long_be_armed"))
         self.assertTrue(long_lock_item.get("long_lock15_armed"))
-        self.assertAlmostEqual(long_lock_item.get("stop_price"), 1.180, places=6)
+        exp_lock2_stop = round(1.0 + float(config.LONG_STAGE2_LOCK_PCT) / 100.0, 6)
+        self.assertAlmostEqual(long_lock_item.get("stop_price"), exp_lock2_stop, places=6)
 
+        breach_lock2_c = round(exp_lock2_stop - 0.01, 4)
         df_1h_l2 = pd.DataFrame({
             "timestamp": [t0_ms, t0_ms + 3_600_000, t0_ms + 7_200_000],
             "open": [1.00, 1.20, 1.40], "high": [1.26, 1.41, 1.40],
-            "low": [0.99, 1.18, 1.15], "close": [1.24, 1.40, 1.17], "volume": [200.0, 250.0, 300.0],
+            "low": [0.99, exp_lock2_stop, breach_lock2_c - 0.02], "close": [1.24, 1.40, breach_lock2_c], "volume": [200.0, 250.0, 300.0],
         })
         with (
             mock.patch.object(position_tracker, "fetch_klines", return_value=df_1h_l2),
@@ -955,7 +962,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         ):
             position_tracker.evaluate_single_tracked_1m("LONG1BUSDT", long_1b_item, t0 + 7300, tp_params, market_regime=neutral_regime)
         self.assertTrue(long_1b_item.get("long_be_armed"))
-        self.assertAlmostEqual(long_1b_item.get("stop_price"), 1.015, places=6)
+        self.assertAlmostEqual(long_1b_item.get("stop_price"), round(1.0 + float(config.LONG_STAGE1B_BE_PCT) / 100.0, 6), places=6)
 
         # 장기 Stage 3 (상승장 -14.0% / 4H 종가 이탈)
         long_tp3_item = {
@@ -976,7 +983,11 @@ class TestOfflineIntegrity(unittest.TestCase):
         ):
             position_tracker.evaluate_single_tracked_1m("LONGTP3USDT", long_tp3_item, t0 + 7300, tp_params, market_regime=bull_regime)
         self.assertTrue(long_tp3_item.get("tp3_alerted"))
-        self.assertAlmostEqual(long_tp3_item.get("stop_price"), round(2.00 * 0.86, 6), places=6)
+        self.assertAlmostEqual(
+            long_tp3_item.get("stop_price"),
+            round(2.00 * (1.0 - float(bull_regime["policy"]["long_tp3_trail_drop"]) / 100.0), 6),
+            places=6,
+        )
 
         # 장기 -23% 비상 하드스탑 1H 마감 전 즉시 손절
         long_em_item = {
@@ -1001,7 +1012,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         m_em_1m.assert_called_once()
         self.assertTrue(long_em_item.get("sl_alerted"))
         self.assertIsNotNone(res_em["sl_record"])
-        self.assertTrue(any("하드스탑(-23%)" in m for m in res_em["messages"]))
+        self.assertTrue(any(f"하드스탑(-{int(round(config.LONG_HARD_SL_PCT))}%)" in m for m in res_em["messages"]))
 
     def test_track_longterm_and_binance_dna_quality_gates(self):
         import binance_analyzer
@@ -1113,25 +1124,25 @@ class TestOfflineIntegrity(unittest.TestCase):
             reg_bear = scanner.check_btc_market_regime(candidates=high_breadth_cands, use_macro_cache=False)
         self.assertEqual(reg_bear["macro_regime"], "BTC_BEAR_MACRO")
         self.assertEqual(reg_bear["policy"]["allowed_d_subs"], ("D6",))
-        self.assertEqual(reg_bear["policy"]["max_active_long"], 2)
+        self.assertEqual(reg_bear["policy"]["max_active_long"], config.REGIME_POLICY["BTC_BEAR_MACRO"]["max_active_long"])
         self.assertFalse(reg_bear["policy"]["allow_track_b_first_break"])
 
-        # [Test 2-b] 횡보/전환기 (BTC_NEUTRAL_MACRO — 알트 폭 30% < 42%)
+        # [Test 2-b] 횡보/전환기 (BTC_NEUTRAL_MACRO — 알트 폭 30% < ALT_BULL_BREADTH_PCT)
         with mock.patch.object(scanner, "fetch_klines", side_effect=[df15_flat, df1h_flat, df4h_bull, df1d_bull]):
             reg_neu = scanner.check_btc_market_regime(candidates=low_breadth_cands, use_macro_cache=False)
         self.assertEqual(reg_neu["macro_regime"], "BTC_NEUTRAL_MACRO")
         self.assertEqual(reg_neu["policy"]["allowed_d_subs"], ("D2", "D4", "D5", "D6"))
-        self.assertEqual(reg_neu["policy"]["max_active_long"], 5)
+        self.assertEqual(reg_neu["policy"]["max_active_long"], config.REGIME_POLICY["BTC_NEUTRAL_MACRO"]["max_active_long"])
         self.assertTrue(reg_neu["policy"]["allow_track_b_first_break"])
 
-        # [Test 2-c] 상승장 (BTC_BULL_MACRO — 4H+1D 강세 + 알트 폭 50% >= 42%)
+        # [Test 2-c] 상승장 (BTC_BULL_MACRO — 4H+1D 강세 + 알트 폭 50% >= ALT_BULL_BREADTH_PCT)
         with mock.patch.object(scanner, "fetch_klines", side_effect=[df15_flat, df1h_flat, df4h_bull, df1d_bull]):
             reg_bull = scanner.check_btc_market_regime(candidates=high_breadth_cands, use_macro_cache=False)
         self.assertEqual(reg_bull["macro_regime"], "BTC_BULL_MACRO")
         self.assertEqual(reg_bull["policy"]["allowed_d_subs"], ("D1", "D2", "D3", "D4", "D5", "D6"))
-        self.assertEqual(reg_bull["policy"]["max_active_long"], 8)
-        self.assertEqual(reg_bull["policy"]["short_tp3_trail_drop"], 6.5)
-        self.assertEqual(reg_bull["policy"]["long_tp3_trail_drop"], 14.0)
+        self.assertEqual(reg_bull["policy"]["max_active_long"], config.REGIME_POLICY["BTC_BULL_MACRO"]["max_active_long"])
+        self.assertEqual(reg_bull["policy"]["short_tp3_trail_drop"], config.REGIME_POLICY["BTC_BULL_MACRO"]["short_tp3_trail_drop"])
+        self.assertEqual(reg_bull["policy"]["long_tp3_trail_drop"], config.REGIME_POLICY["BTC_BULL_MACRO"]["long_tp3_trail_drop"])
 
         # [Test 3] 단기 SL 4시간 뒤 / TP 6시간 뒤 Track D 재포착 차단 및 해제 검증
         now_ts = 1_800_000_000
@@ -1351,7 +1362,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             res_ckb_arm = position_tracker.evaluate_single_tracked_1m("CKBUSDT", ckb_item, t0 + 7300, tp_params, market_regime=neutral_regime)
         m_ckb_1m.assert_not_called()
         self.assertTrue(ckb_item.get("ratchet100_alerted"))
-        self.assertAlmostEqual(ckb_item.get("stop_price"), round(2.28 * 0.88, 6), places=6)
+        self.assertAlmostEqual(
+            ckb_item.get("stop_price"),
+            round(2.28 * (1.0 - float(neutral_regime["policy"]["long_tp3_trail_drop"]) / 100.0), 6),
+            places=6,
+        )
         self.assertTrue(any("고수익 래칫(+100%+)" in m for m in res_ckb_arm["messages"]))
 
         df_ckb_exit = pd.DataFrame({

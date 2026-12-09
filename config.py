@@ -18,75 +18,75 @@ MARKET_CAP_CACHE_FILE = "market_cap_cache.json"
 DNA_PROFILE_FILE = "top5_dna_profile.json"
 POSTMORTEM_DB_FILE = "postmortem_db.json"
 
-# 진입 커트라인 (신규 88점 · 손절 후 재진입 90점 고정)
-SCORE_THRESHOLD = 88
-REENTRY_SCORE_THRESHOLD = 90
+# 진입 커트라인 (공개 중립 기본값 — 실전 수치는 GitHub Secret STRATEGY_PARAMS_JSON으로 주입)
+SCORE_THRESHOLD = 80
+REENTRY_SCORE_THRESHOLD = 82
 
-# 기존 리스크/손절 정책 유지 (단기 -6% / 장기 -20%)
-FIXED_SL_PCT = 6
-LONGTERM_SL_PCT = 20
+# 리스크/손절 정책 (공개 중립 기본값 — 실전 수치는 STRATEGY_PARAMS_JSON으로 주입)
+FIXED_SL_PCT = 5
+LONGTERM_SL_PCT = 15
 
-# 교차 쿨다운 & 3단계 자동 레짐 변속 정책 (48h 일괄 시간 손절 미도입)
-LONGTERM_AFTER_SL_COOLDOWN_SEC = 7 * 86400       # 모든 트랙 SL 후 7일간 Track D 재포착 금지
-LONGTERM_AFTER_TP_COOLDOWN_SEC = 72 * 3600       # 모든 트랙 익절·본절 마감 후 72시간 Track D 재포착 금지
-LONGTERM_SAME_SYMBOL_COOLDOWN_SEC = 14 * 86400   # 기존 Track D 마감 후 14일간 동일 종목 Track D 재진입 금지
+# 교차 쿨다운 & 3단계 자동 레짐 변속 정책 (공개 중립 기본값 — 실전 수치는 STRATEGY_PARAMS_JSON으로 주입)
+LONGTERM_AFTER_SL_COOLDOWN_SEC = 7 * 86400
+LONGTERM_AFTER_TP_COOLDOWN_SEC = 72 * 3600
+LONGTERM_SAME_SYMBOL_COOLDOWN_SEC = 14 * 86400
 
 REGIME_POLICY = {
     "BTC_BEAR_MACRO": {
-        "short_cut": 91,
-        "short_fg_cut": 89,
-        "long_cut": 92,
+        "short_cut": 85,
+        "short_fg_cut": 84,
+        "long_cut": 86,
         "max_active_long": 2,
         "allowed_d_subs": ("D6",),
         "allow_track_b_first_break": False,
-        "short_tp3_trail_drop": 5.5,
-        "long_tp3_trail_drop": 12.0,
+        "short_tp3_trail_drop": 5.0,
+        "long_tp3_trail_drop": 10.0,
     },
     "BTC_NEUTRAL_MACRO": {
-        "short_cut": 89,
-        "short_fg_cut": 88,
-        "long_cut": 90,
-        "max_active_long": 5,
+        "short_cut": 82,
+        "short_fg_cut": 80,
+        "long_cut": 82,
+        "max_active_long": 4,
         "allowed_d_subs": ("D2", "D4", "D5", "D6"),
         "allow_track_b_first_break": True,
-        "short_tp3_trail_drop": 5.5,
-        "long_tp3_trail_drop": 12.0,
+        "short_tp3_trail_drop": 5.0,
+        "long_tp3_trail_drop": 10.0,
     },
     "BTC_BULL_MACRO": {
-        "short_cut": 88,
-        "short_fg_cut": 88,
-        "long_cut": 88,
-        "max_active_long": 8,
+        "short_cut": 80,
+        "short_fg_cut": 80,
+        "long_cut": 80,
+        "max_active_long": 6,
         "allowed_d_subs": ("D1", "D2", "D3", "D4", "D5", "D6"),
         "allow_track_b_first_break": True,
-        "short_tp3_trail_drop": 6.5,
-        "long_tp3_trail_drop": 14.0,
+        "short_tp3_trail_drop": 6.0,
+        "long_tp3_trail_drop": 12.0,
     },
 }
 
-# 하위 호환 별칭 + 공통 리스크·마이크로스트럭처·시장폭 상수
+# 하위 호환 별칭 + 공통 리스크·마이크로스트럭처·시장폭 상수 (공개 중립 기본값)
 MAX_ACTIVE_LONGTERM = REGIME_POLICY["BTC_NEUTRAL_MACRO"]["max_active_long"]
 BEAR_SHORT_SCORE_THRESHOLD = REGIME_POLICY["BTC_BEAR_MACRO"]["short_cut"]
-MIN_SHORT_OI_RATIO_PCT = 8.0                     # 단기 전 트랙 공통 최소 OI 비중 (%)
-MAX_SPREAD_PCT = 0.15                            # 호가 스프레드 과다 저유동성 종목 차단 (%)
-ALT_BLEED_BREADTH_PCT = 30.0                     # 24H 상승 알트 비율 30% 미만 시 알트 출혈장 경보 (%)
-ALT_BULL_BREADTH_PCT = 42.0                      # 상승장 승격 최소 알트 시장 폭 (%)
+MIN_SHORT_OI_RATIO_PCT = 5.0
+MAX_SPREAD_PCT = 0.25
+ALT_BLEED_BREADTH_PCT = 25.0
+ALT_BULL_BREADTH_PCT = 45.0
 
-# 3파동 2단계 방어선 & 계단식 트레일링 상수
+# 3파동 2단계 방어선 & 계단식 트레일링 상수 (공개 중립 기본값 — 실전 수치는 STRATEGY_PARAMS_JSON으로 주입)
 SHORT_TP1_BUFFER_SL_PCT = -2.0
 SHORT_TP1_BE_PCT = 0.5
-SHORT_TP1_BE_MFE_TRIGGER = 10.5
+SHORT_TP1_BE_MFE_TRIGGER = 10.0
 SHORT_TP3_PARTIAL_WEIGHT = 0.35
-SHORT_TP3_MEGA_MFE_PCT = 35.0
-SHORT_TP3_MEGA_TRAIL_DROP_PCT = 7.0
+SHORT_TP3_MEGA_MFE_PCT = 30.0
+SHORT_TP3_MEGA_TRAIL_DROP_PCT = 6.0
 
-LONG_HARD_SL_PCT = 23.0
-LONG_STAGE1A_MFE = 18.0
+LONG_HARD_SL_PCT = 20.0
+LONG_STAGE1A_MFE = 15.0
 LONG_STAGE1A_SL_PCT = -5.0
-LONG_STAGE1B_MFE = 25.0
-LONG_STAGE1B_BE_PCT = 1.5
-LONG_STAGE2_MFE = 40.0
-LONG_STAGE2_LOCK_PCT = 18.0
+LONG_STAGE1B_MFE = 22.0
+LONG_STAGE1B_BE_PCT = 1.0
+LONG_STAGE2_MFE = 35.0
+LONG_STAGE2_LOCK_PCT = 15.0
 LONG_TP3_PARTIAL_WEIGHT = 0.35
 
 # STEP 1 / STEP 4 전환 스위치: 개별 익절 리플레이 영상 자동 발송 기본 비활성화 (Top3·주간 합본 전환 준비)
@@ -224,13 +224,11 @@ apply_strategy_params_override(os.getenv("STRATEGY_PARAMS_JSON", ""))
 # 실전 원장 정산용 왕복 테이커 수수료 + 슬리피지 보정치 (%)
 ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.15
 
-# [1안 · 균형 완화] BTC 3단계 마켓 레짐 게이트 임계치 (%)
-# - 2단계(역추세 E·F + 장기 D 허용): 15m <= -1.20% OR 1H <= -2.20%
-# - 3단계(신규 전면 차단): 15m <= -2.20% OR 1H <= -3.50%
-BTC_DUMP_DROP_15M_PCT = -1.20
-BTC_DUMP_DROP_1H_PCT = -2.20
-BTC_CRASH_15M_PCT = -2.20
-BTC_CRASH_1H_PCT = -3.50
+# BTC 3단계 마켓 레짐 게이트 임계치 (%) — 공개 중립 기본값 (실전 수치는 STRATEGY_PARAMS_JSON으로 주입)
+BTC_DUMP_DROP_15M_PCT = -1.50
+BTC_DUMP_DROP_1H_PCT = -2.50
+BTC_CRASH_15M_PCT = -2.50
+BTC_CRASH_1H_PCT = -4.00
 
 TELEGRAM_BOT_TOKEN = (
     os.getenv("TELEGRAM_TOKEN")
