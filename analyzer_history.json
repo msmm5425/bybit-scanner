@@ -75,20 +75,150 @@
   ],
   "dynamic_tp_tuning": {
     "source": "own_episodes_mfe_unbiased",
-    "sample_count": 110,
+    "sample_count": 109,
     "tp1_min_pct": 6.8,
     "tp2_min_pct": 12.0,
-    "tp3_min_pct": 20.0,
-    "updated_at": 1796718997
+    "tp3_min_pct": 20.1,
+    "updated_at": 1796803056
   },
   "updated_at": "2026-11-16 14:23 KST",
   "records": [
     {
+      "symbol": "FIGHTUSDT",
+      "price": 0.028376,
+      "change_24h": 21.62,
+      "max_high_48h": 0.028376,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796803056,
+      "btc_regime": "BEAR",
+      "dna_snapshot": {
+        "dna_version": "v4_clean_launchpad",
+        "btc_regime": "BEAR",
+        "symbol": "FIGHTUSDT",
+        "timestamp": 1796803073,
+        "change_24h": 21.62,
+        "post_sustain_pct": 20.71,
+        "caught_by_scanner": false,
+        "caught_track": "MISSED",
+        "pre_bb_width": 10.51,
+        "pre_vol_dry_ratio": 0.41,
+        "launch_vol_mult": 0.5,
+        "pre_rsi6": 43.0,
+        "pre_1h_ma20_dist": -1.07,
+        "pattern_tag": "거래량 건조 후 발사"
+      },
+      "dna_promoted": false
+    },
+    {
+      "symbol": "FFUSDT",
+      "price": 0.062,
+      "change_24h": 23.09,
+      "max_high_48h": 0.062,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796803056,
+      "btc_regime": "BEAR",
+      "dna_snapshot": {
+        "dna_version": "v4_clean_launchpad",
+        "btc_regime": "BEAR",
+        "symbol": "FFUSDT",
+        "timestamp": 1796803073,
+        "change_24h": 23.09,
+        "post_sustain_pct": 31.05,
+        "caught_by_scanner": false,
+        "caught_track": "MISSED",
+        "pre_bb_width": 10.69,
+        "pre_vol_dry_ratio": 0.22,
+        "launch_vol_mult": 4.01,
+        "pre_rsi6": 29.0,
+        "pre_1h_ma20_dist": -4.41,
+        "pattern_tag": "과매도 바닥 급반전"
+      },
+      "dna_promoted": false
+    },
+    {
+      "symbol": "KATUSDT",
+      "price": 0.002884,
+      "change_24h": 29.79,
+      "max_high_48h": 0.002884,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796803056,
+      "btc_regime": "BEAR",
+      "dna_snapshot": {
+        "dna_version": "v4_clean_launchpad",
+        "btc_regime": "BEAR",
+        "symbol": "KATUSDT",
+        "timestamp": 1796803073,
+        "change_24h": 29.79,
+        "post_sustain_pct": 17.09,
+        "caught_by_scanner": false,
+        "caught_track": "MISSED",
+        "pre_bb_width": 11.98,
+        "pre_vol_dry_ratio": 1.77,
+        "launch_vol_mult": 4.08,
+        "pre_rsi6": 59.5,
+        "pre_1h_ma20_dist": 7.44,
+        "pattern_tag": "1H 지지 추세가속"
+      },
+      "dna_promoted": false
+    },
+    {
+      "symbol": "BANUSDT",
+      "price": 0.05083,
+      "change_24h": 34.86,
+      "max_high_48h": 0.05083,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796803056,
+      "btc_regime": "BEAR",
+      "dna_snapshot": {
+        "dna_version": "v4_clean_launchpad",
+        "btc_regime": "BEAR",
+        "symbol": "BANUSDT",
+        "timestamp": 1796803073,
+        "change_24h": 34.86,
+        "post_sustain_pct": 30.67,
+        "caught_by_scanner": false,
+        "caught_track": "MISSED",
+        "pre_bb_width": 2.66,
+        "pre_vol_dry_ratio": 0.87,
+        "launch_vol_mult": 25.0,
+        "pre_rsi6": 58.9,
+        "pre_1h_ma20_dist": 2.66,
+        "pattern_tag": "초응축 돌파 폭발"
+      },
+      "dna_promoted": false
+    },
+    {
+      "symbol": "TRUSTUSDT",
+      "price": 0.0845,
+      "change_24h": 76.88,
+      "max_high_48h": 0.0845,
+      "max_gain_pct": 0.0,
+      "timestamp": 1796803056,
+      "btc_regime": "BEAR",
+      "dna_snapshot": {
+        "dna_version": "v4_clean_launchpad",
+        "btc_regime": "BEAR",
+        "symbol": "TRUSTUSDT",
+        "timestamp": 1796803073,
+        "change_24h": 76.88,
+        "post_sustain_pct": 28.51,
+        "caught_by_scanner": false,
+        "caught_track": "MISSED",
+        "pre_bb_width": 10.25,
+        "pre_vol_dry_ratio": 0.68,
+        "launch_vol_mult": 3.75,
+        "pre_rsi6": 18.8,
+        "pre_1h_ma20_dist": 10.39,
+        "pattern_tag": "과매도 바닥 급반전"
+      },
+      "dna_promoted": false
+    },
+    {
       "symbol": "BLESSUSDT",
       "price": 0.016551,
       "change_24h": 18.34,
-      "max_high_48h": 0.016551,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 0.01778,
+      "max_gain_pct": 7.4,
       "timestamp": 1796718997,
       "btc_regime": "BEAR",
       "dna_snapshot": {
@@ -113,8 +243,8 @@
       "symbol": "FIGHTUSDT",
       "price": 0.023491,
       "change_24h": 19.81,
-      "max_high_48h": 0.023491,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 0.028781,
+      "max_gain_pct": 22.5,
       "timestamp": 1796718997,
       "btc_regime": "BEAR",
       "dna_snapshot": {
@@ -139,8 +269,8 @@
       "symbol": "MUSDT",
       "price": 0.633,
       "change_24h": 27.52,
-      "max_high_48h": 0.633,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 0.6435,
+      "max_gain_pct": 1.7,
       "timestamp": 1796718997,
       "btc_regime": "BEAR",
       "dna_snapshot": {
@@ -191,8 +321,8 @@
       "symbol": "ZETAUSDT",
       "price": 0.08973,
       "change_24h": 142.65,
-      "max_high_48h": 0.08973,
-      "max_gain_pct": 0.0,
+      "max_high_48h": 0.096,
+      "max_gain_pct": 7.0,
       "timestamp": 1796718997,
       "btc_regime": "BEAR",
       "dna_snapshot": {
@@ -217,8 +347,8 @@
       "symbol": "JCTUSDT",
       "price": 0.00084,
       "change_24h": 25.19,
-      "max_high_48h": 0.000904,
-      "max_gain_pct": 7.6,
+      "max_high_48h": 0.000942,
+      "max_gain_pct": 12.1,
       "timestamp": 1796618339,
       "btc_regime": "BEAR",
       "dna_snapshot": {
@@ -295,8 +425,8 @@
       "symbol": "ICNTUSDT",
       "price": 0.2674,
       "change_24h": 34.03,
-      "max_high_48h": 0.2878,
-      "max_gain_pct": 7.6,
+      "max_high_48h": 0.2927,
+      "max_gain_pct": 9.5,
       "timestamp": 1796618339,
       "btc_regime": "BEAR",
       "dna_snapshot": {
@@ -472,54 +602,14 @@
         "pattern_tag": "초응축 돌파 폭발"
       },
       "dna_promoted": false
-    },
-    {
-      "symbol": "ALGOUSDT",
-      "price": 0.09982,
-      "change_24h": 6.37,
-      "max_high_48h": 0.13593,
-      "max_gain_pct": 36.2,
-      "timestamp": 1796431334
-    },
-    {
-      "symbol": "CKBUSDT",
-      "price": 0.000931,
-      "change_24h": 9.52,
-      "max_high_48h": 0.002043,
-      "max_gain_pct": 119.4,
-      "timestamp": 1796431334
-    },
-    {
-      "symbol": "BIGTIMEUSDT",
-      "price": 0.004605,
-      "change_24h": 15.47,
-      "max_high_48h": 0.004818,
-      "max_gain_pct": 4.6,
-      "timestamp": 1796431334
-    },
-    {
-      "symbol": "OUSDT",
-      "price": 0.7389,
-      "change_24h": 23.25,
-      "max_high_48h": 1.0241,
-      "max_gain_pct": 38.6,
-      "timestamp": 1796431334
-    },
-    {
-      "symbol": "BTWUSDT",
-      "price": 2.95355,
-      "change_24h": 27.12,
-      "max_high_48h": 3.50121,
-      "max_gain_pct": 18.5,
-      "timestamp": 1796431334
     }
   ],
   "learned_tp_params": {
     "source": "own_episodes_mfe_unbiased",
-    "sample_count": 110,
+    "sample_count": 109,
     "tp1_min_pct": 6.8,
     "tp2_min_pct": 12.0,
-    "tp3_min_pct": 20.0,
-    "updated_at": 1796718997
+    "tp3_min_pct": 20.1,
+    "updated_at": 1796803056
   }
 }
