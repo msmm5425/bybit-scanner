@@ -1,4 +1,4 @@
-import os, sys, re, time, copy, traceback, requests
+import os, sys, re, time, copy, tempfile, traceback, requests
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -130,6 +130,18 @@ try:
 except Exception:
     build_rumble_signal_post_message = None
     build_rumble_profit_post_message = None
+
+try:
+    from video_signal_v2 import (
+        generate_signal_chart_video_bytes_v2,
+        render_v2_signal_thumbnail_png,
+        _dispatch_v2_signal_to_telegram,
+    )
+except Exception as _v2_imp_e:
+    print(f"[경고] video_signal_v2 import 실패(V1 폴백 대기): {_v2_imp_e}")
+    generate_signal_chart_video_bytes_v2 = None
+    render_v2_signal_thumbnail_png = None
+    _dispatch_v2_signal_to_telegram = None
 
 try:
     import postmortem
@@ -561,17 +573,120 @@ def _render_signal_lang(res_payload, lang_code):
         return None, str(ex)
 
 
+class _ScannerV2NotifAdapter:
+    """video_signal_v2 텔레그램 디스패처를 scanner 신뢰 전송 함수에 안전하게 연결"""
+
+    @staticmethod
+    def send_telegram_photo_with_caption(img_bytes, caption_text="", reply_markup=None):
+        return send_telegram_photo_with_caption(img_bytes, caption_text=caption_text, reply_markup=reply_markup)
+
+    @staticmethod
+    def send_telegram_video_with_caption(video_bytes, caption_text="", reply_markup=None, filename="signal_v2_en.mp4", width=1920, height=1080, duration=102):
+        return _send_video_compat(
+            video_bytes,
+            caption_text=caption_text,
+            reply_markup=reply_markup,
+            filename=filename,
+            width=width,
+            height=height,
+            duration=duration,
+        )
+
+    @staticmethod
+    def send_telegram_single(text, reply_markup=None, parse_mode=None):
+        return send_telegram_reliable(text, reply_markup=reply_markup, parse_mode=parse_mode)
+
+
+def _normalize_repo_rel_path(path_str):
+    if not path_str:
+        return ""
+    try:
+        rel = os.path.relpath(path_str, ".").replace("\\", "/")
+        if rel.startswith("./"):
+            rel = rel[2:]
+        return "" if rel.startswith("..") else rel
+    except Exception:
+        return str(path_str).replace("\\", "/")
+
+
 def _send_signal_media_and_forms(res, is_test=False):
     """
-    B.C.S 포착 영상 & 양식 통합 발송 (실전 포착 / --test-chart 공용, 한/일·영문 2종 병렬 렌더링):
-    1) X용 포착 영상 (한/일 자막 · 일본어 음성) + X 자동 입력 버튼
-    2) 럼블 전용 포착 영상 (100% 영문 자막 · 영어 음성)
-    3) 럼블 업로드 1탭 복사 양식 알림 (Title · Description[해시태그 포함])
+    B.C.S 포착 영상 & 양식 통합 발송 (실전 포착 / --test-chart 공용):
+    - USE_SIGNAL_VIDEO_V2=True (기본): V2 16:9 공용 영문차트 마스터 + 공용 영문 하트황소 썸네일 +
+      X(인라인 원문입력 버튼 전용) + Rumble 1탭 복사 + YouTube 1탭 복사 발송.
+      (실전 포착 시 snapshots/·audio_recipes/ 자동 보존, V2 예외 시 V1 안전 폴백)
+    - USE_SIGNAL_VIDEO_V2=False 또는 V2 폴백 시: 기존 V1 한/일·영문 2종 병렬 렌더링 → PNG 폴백.
     """
-    x_msg = build_x_post_message(res)
-    markup = build_x_intent_reply_markup(x_msg)
     base = res.get("base_coin") or res.get("base") or ""
     sym = res.get("symbol", "")
+
+    use_v2 = bool(getattr(cfg, "USE_SIGNAL_VIDEO_V2", False))
+    if (
+        use_v2
+        and callable(generate_signal_chart_video_bytes_v2)
+        and callable(_dispatch_v2_signal_to_telegram)
+        and callable(send_telegram_video_with_caption)
+    ):
+        try:
+            with tempfile.TemporaryDirectory() as tmp_v2_dir:
+                out_root = tmp_v2_dir if is_test else "."
+                v2_out = generate_signal_chart_video_bytes_v2(
+                    dict(res),
+                    lang="en",
+                    out_root=out_root,
+                    allow_synthetic_candles=bool(is_test),
+                )
+                if isinstance(v2_out, dict) and v2_out.get("video"):
+                    eff_res = v2_out.get("res_effective") or res
+                    base_lbl = str(eff_res.get("base_coin") or base or sym.replace("USDT", "")).upper()
+                    rec_meta = {}
+                    rec_path_raw = v2_out.get("recipe_path") or ""
+                    if rec_path_raw and os.path.exists(rec_path_raw):
+                        try:
+                            import json as _json_v2
+                            with open(rec_path_raw, "r", encoding="utf-8") as rf:
+                                rec_meta = _json_v2.load(rf)
+                        except Exception:
+                            rec_meta = {}
+
+                    thumb_png = ""
+                    if callable(render_v2_signal_thumbnail_png):
+                        cand_thumb = os.path.join(tmp_v2_dir, f"{base_lbl.lower()}_thumb_en.png")
+                        if render_v2_signal_thumbnail_png(eff_res, v2_out, cand_thumb, rec_meta=rec_meta):
+                            thumb_png = cand_thumb
+
+                    tg_bundle = _dispatch_v2_signal_to_telegram(
+                        v2_out,
+                        eff_res,
+                        base_lbl,
+                        lg="en",
+                        thumb_png=thumb_png,
+                        rec_meta=rec_meta,
+                        notif_mod=_ScannerV2NotifAdapter(),
+                        is_test=bool(is_test),
+                    )
+                    if bool((tg_bundle or {}).get("_video_sent", True)):
+                        snap_rel = "" if is_test else _normalize_repo_rel_path(v2_out.get("snapshot_path") or "")
+                        rec_rel = "" if is_test else _normalize_repo_rel_path(rec_path_raw)
+                        disp_tps = [
+                            {k: v for k, v in lv.items() if k != "yScaled"}
+                            for lv in (v2_out.get("display_tps") or [])
+                            if isinstance(lv, dict)
+                        ]
+                        return {
+                            "mode": "v2",
+                            "snapshot_path": snap_rel,
+                            "recipe_path": rec_rel,
+                            "display_tps": disp_tps,
+                        }
+                    print(f"[V2 포착 영상 전송 실패 → V1 안전 폴백] {sym}")
+                else:
+                    print(f"[V2 포착 영상 미생성 → V1 안전 폴백] {sym}")
+        except Exception as v2_ex:
+            print(f"[V2 포착 영상 예외 → V1 안전 폴백] {sym}: {v2_ex}")
+
+    x_msg = build_x_post_message(res)
+    markup = build_x_intent_reply_markup(x_msg)
 
     vid_res, krjp_err = None, ""
     en_res, en_err = None, ""
@@ -631,11 +746,12 @@ def _send_signal_media_and_forms(res, is_test=False):
         )
         if callable(build_rumble_signal_post_message):
             send_telegram_reliable(build_rumble_signal_post_message(res), parse_mode="HTML")
+    return {"mode": "v1", "snapshot_path": "", "recipe_path": "", "display_tps": []}
 
 
 def _send_signal_notifications(res, now_str):
     send_telegram_reliable(build_briefing_message(res, now_str))
-    _send_signal_media_and_forms(res, is_test=False)
+    return _send_signal_media_and_forms(res, is_test=False)
 
 
 def _render_replay_lang(vp_payload, lang_code):
@@ -910,6 +1026,7 @@ def run_latest_signal_chart_test():
         "tps": tps,
         "tp_pcts": tp_pcts,
         "reasons": target.get("reasons") or [],
+        "created_at": int(to_float(target.get("created_at"), time.time())),
     }
     print(f"[B.C.S 포착 차트 영상 수동 테스트 시작] 대상: {sym} (점수 {res_mock['score']} · {'장기' if is_long else '단기'})")
     _send_signal_media_and_forms(res_mock, is_test=True)
@@ -1245,8 +1362,22 @@ def main(scan_long_term=True):
         sync_episode_ledger(signal_episodes, sym, tracked[sym], sl_history)
         save_state(state)
 
+        res["created_at"] = now_ts
         if _ensure_synced_before_alert(state_ref=state):
-            _send_signal_notifications(res, now_str)
+            media_meta = _send_signal_notifications(res, now_str)
+            if isinstance(media_meta, dict):
+                snap_p = str(media_meta.get("snapshot_path") or "").strip()
+                rec_p = str(media_meta.get("recipe_path") or "").strip()
+                disp_tps = media_meta.get("display_tps") or []
+                if snap_p or rec_p or disp_tps:
+                    if snap_p:
+                        tracked[sym]["snapshot_path"] = snap_p
+                    if rec_p:
+                        tracked[sym]["recipe_path"] = rec_p
+                    if disp_tps:
+                        tracked[sym]["display_tps"] = disp_tps
+                    sync_episode_ledger(signal_episodes, sym, tracked[sym], sl_history)
+                    save_state(state)
             new_sent += 1
             sent_count += 1
             if is_res_long:

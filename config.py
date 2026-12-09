@@ -90,6 +90,12 @@ LONG_TP3_PARTIAL_WEIGHT = 0.35
 # STEP 1 / STEP 4 전환 스위치: 개별 익절 리플레이 영상 자동 발송 기본 비활성화 (Top3·주간 합본 전환 준비)
 AUTO_SEND_SINGLE_PROFIT_VIDEO = False
 
+# V2 통합 포착영상(16:9 공용 영문차트 · 하트 황소 썸네일 · X버튼/럼블·유튜브 1탭 복사) 실전 스캐너 연결 스위치
+# 기본 활성화(True), 필요 시 환경변수 USE_SIGNAL_VIDEO_V2=false 로 즉시 V1 복귀 가능
+USE_SIGNAL_VIDEO_V2 = (os.getenv("USE_SIGNAL_VIDEO_V2", "true") or "true").strip().lower() not in ("0", "false", "no", "off")
+V2_ARTIFACT_RETENTION_SEC = 16 * 86400
+V2_MAX_TRACKED_ARTIFACTS = 60
+
 # 실전 원장 정산용 왕복 테이커 수수료 + 슬리피지 보정치 (%)
 ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.15
 

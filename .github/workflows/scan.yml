@@ -15,7 +15,7 @@ on:
         default: false
         type: boolean
       test_chart:
-        description: '최근 포착 종목 세로형 포착 차트 영상(캔들+TP화살표+한/일자막·일본어음성) 즉시 테스트 발송'
+        description: '최근 포착 종목 V2 16:9 공용 영문 포착 영상·썸네일(X버튼/럼블·유튜브 1탭 복사) 즉시 테스트 발송'
         required: false
         default: false
         type: boolean

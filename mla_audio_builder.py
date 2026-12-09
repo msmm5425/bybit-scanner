@@ -10,7 +10,7 @@ MLA(Multi-Language Audio) 유튜브 다국어 오디오 · 메타데이터 · �
 원칙:
 - 영상/음성 재사용(단일 16:9 영어 마스터 영상 + sfx_bgm_bed.wav 기반 다국어 더빙 트랙 생성)
 - 팁/후원/Rumble Wallet/서버비/커피 문구 0%
-- 기존 스캐너(scanner.py / config.py) 미연결 유지
+- V2 실전 스캐너(USE_SIGNAL_VIDEO_V2=True)가 생성한 audio_recipes/*_signal.json 과 완벽 연동
 """
 
 import os
@@ -23,6 +23,7 @@ import argparse
 import tempfile
 from pathlib import Path
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 
 from config import KST, to_float
 from coin_meta_fetcher import normalize_base_coin, fetch_coin_meta, download_coin_icon_b64
@@ -393,25 +394,33 @@ def write_youtube_meta_files(meta_dict, out_dir):
 
 
 def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path, lang):
-    """공용 SFX/BGM 베드(bed_wav_path) 위에 특정 언어 TTS 세그먼트만 합성·믹싱"""
+    """공용 SFX/BGM 베드(bed_wav_path) 위에 특정 언어 TTS 세그먼트만 병렬 합성·믹싱"""
     canon = canonical_lang(lang)
     tts_key = "tts_ja" if canon == "ja" else f"tts_{canon}"
+    jobs = []
+    for idx, sg in enumerate(segments):
+        txt = str(sg.get(tts_key) or sg.get("tts_en") or "").strip()
+        if not txt:
+            continue
+        assert_zero_tip_text(txt)
+        t0 = to_float(sg.get("t0"), 0.0)
+        t1 = to_float(sg.get("t1"), t0 + 3.0)
+        jobs.append((idx, txt, t0, max(1.0, t1 - t0)))
+
     with tempfile.TemporaryDirectory() as tmpdir:
+        def _run_seg(job):
+            idx_i, txt_i, t0_i, slot_i = job
+            seg_mp3 = os.path.join(tmpdir, f"{canon}_{idx_i:02d}.mp3")
+            ok_v, _, err_v = synth_bull_voice_v2(txt_i, seg_mp3, lang=canon, max_slot_sec=slot_i, fixed_atempo=1.10)
+            return idx_i, ok_v, seg_mp3, t0_i, err_v
+
         tts_tracks = []
-        for idx, sg in enumerate(segments):
-            txt = str(sg.get(tts_key) or sg.get("tts_en") or "").strip()
-            if not txt:
-                continue
-            assert_zero_tip_text(txt)
-            t0 = to_float(sg.get("t0"), 0.0)
-            t1 = to_float(sg.get("t1"), t0 + 3.0)
-            slot_sec = max(1.0, t1 - t0)
-            seg_mp3 = os.path.join(tmpdir, f"{canon}_{idx:02d}.mp3")
-            ok_v, _, err_v = synth_bull_voice_v2(txt, seg_mp3, lang=canon, max_slot_sec=slot_sec, fixed_atempo=1.10)
-            if ok_v:
-                tts_tracks.append((seg_mp3, t0, 1.0))
-            elif err_v:
-                print(f"[MLA TTS 경고] {canon} seg#{idx}: {err_v}")
+        with ThreadPoolExecutor(max_workers=4) as seg_ex:
+            for idx_i, ok_v, seg_mp3, t0_i, err_v in seg_ex.map(_run_seg, jobs):
+                if ok_v:
+                    tts_tracks.append((seg_mp3, t0_i, 1.0))
+                elif err_v:
+                    print(f"[MLA TTS 경고] {canon} seg#{idx_i}: {err_v}")
         ok_m, err_m = mix_bed_with_tts_track(
             bed_wav_path,
             tts_tracks,
@@ -477,13 +486,17 @@ def build_signal_mla_pack(
             if not ok_bed:
                 errors.append(f"bed:{err_bed}")
         if os.path.exists(bed_wav_path):
-            for canon in norm_dub_langs:
-                out_mp3 = os.path.join(out_dir, f"audio_{canon}.mp3")
-                ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon)
-                if ok_m and os.path.exists(out_mp3):
-                    audio_files[canon] = out_mp3
-                else:
-                    errors.append(f"audio_{canon}:{err_m}")
+            def _dub_sig_lang(canon_l):
+                out_mp3 = os.path.join(out_dir, f"audio_{canon_l}.mp3")
+                ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon_l)
+                return canon_l, out_mp3, ok_m, err_m
+
+            with ThreadPoolExecutor(max_workers=2) as lang_ex:
+                for canon, out_mp3, ok_m, err_m in lang_ex.map(_dub_sig_lang, norm_dub_langs):
+                    if ok_m and os.path.exists(out_mp3):
+                        audio_files[canon] = out_mp3
+                    else:
+                        errors.append(f"audio_{canon}:{err_m}")
 
     meta_langs = tuple(["en"] + [c for c in norm_dub_langs if c != "en"])
     meta_dict = build_signal_youtube_meta_i18n(recipe, langs=meta_langs)
@@ -545,13 +558,17 @@ def build_report_mla_pack(
             norm_dub_langs.append(c)
 
     if synth_audio and bed_wav_path and os.path.exists(bed_wav_path):
-        for canon in norm_dub_langs:
-            out_mp3 = os.path.join(out_dir, f"audio_{canon}.mp3")
-            ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon)
-            if ok_m and os.path.exists(out_mp3):
-                audio_files[canon] = out_mp3
-            else:
-                errors.append(f"audio_{canon}:{err_m}")
+        def _dub_rep_lang(canon_l):
+            out_mp3 = os.path.join(out_dir, f"audio_{canon_l}.mp3")
+            ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon_l)
+            return canon_l, out_mp3, ok_m, err_m
+
+        with ThreadPoolExecutor(max_workers=2) as lang_ex:
+            for canon, out_mp3, ok_m, err_m in lang_ex.map(_dub_rep_lang, norm_dub_langs):
+                if ok_m and os.path.exists(out_mp3):
+                    audio_files[canon] = out_mp3
+                else:
+                    errors.append(f"audio_{canon}:{err_m}")
 
     meta_langs = tuple(["en"] + [c for c in norm_dub_langs if c != "en"])
     meta_dict = build_report_youtube_meta_i18n(report_bundle=report_script_bundle, mode=m, langs=meta_langs)

@@ -23,6 +23,7 @@ import tempfile
 import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -324,6 +325,12 @@ def _normalize_peak_pick(rec):
     if closed_at <= created_at:
         closed_at = max(created_at + max(3600.0, hold_min * 60.0), peak_at, created_at + 12 * 3600.0)
 
+    snap_path_val = str(rec.get("snapshot_path") or "").strip()
+    if not snap_path_val and sym and created_at > 0:
+        cand_snap = os.path.join("snapshots", f"{sym}_{int(created_at)}.png")
+        if os.path.exists(cand_snap):
+            snap_path_val = cand_snap.replace("\\", "/")
+
     out = {
         "symbol": sym,
         "base_coin": base,
@@ -339,7 +346,7 @@ def _normalize_peak_pick(rec):
         "created_at": created_at,
         "closed_at": closed_at,
         "peak_at": peak_at,
-        "snapshot_path": str(rec.get("snapshot_path") or ""),
+        "snapshot_path": snap_path_val,
         "tp1_hit": bool(rec.get("tp1_hit", True)),
         "tp2_hit": bool(rec.get("tp2_hit", True)),
         "tp3_hit": bool(rec.get("tp3_hit", mfe >= 15.0)),
@@ -1562,11 +1569,15 @@ function syncPriceLine(key, shouldShow, opts){{
 }}
 
 let loadedCoinKey = '', lastBoundKey = '', lastFsScene = '';
+let lastReplayDataKey = '', lastReplayMarkerKey = '', lastReplayZoneKey = '';
 function loadCoinIfNeeded(it){{
   if(!it || loadedCoinKey === it.key) return;
   loadedCoinKey = it.key;
   activeCoinObj = it;
   lastBoundKey = '';
+  lastReplayDataKey = '';
+  lastReplayMarkerKey = '';
+  lastReplayZoneKey = '';
   clearPriceLines();
   curDecimals = it.decimals || 4;
   if(cSeries){{
@@ -1617,6 +1628,9 @@ function syncYBounds(it, showCount, includeTpLevel){{
 
 function updateZones(it, topPrice){{
   const zOv = document.getElementById('zone-overlay');
+  const zKey = it.key + '|' + Number(topPrice || 0).toFixed(6) + '|' + lastBoundKey;
+  if(zKey === lastReplayZoneKey) return;
+  lastReplayZoneKey = zKey;
   zOv.innerHTML = '';
   if(!cSeries || it.candles.length === 0) return;
   const y0 = cSeries.priceToCoordinate(it.price);
@@ -1851,44 +1865,54 @@ function renderChartReplayFrame(it, showBarCount, isMissed, winnerProg, showWinn
   const nCand = it.candles.length;
   if(cSeries && nCand > 0){{
     const safeCnt = Math.max(1, Math.min(nCand, showBarCount));
-    const dispC = [];
-    for(let i=0; i<safeCnt; i++) dispC.push(it.candles[i]);
-    for(let i=safeCnt; i<nCand; i++) dispC.push({{ time: it.candles[i].time }});
-    for(let i=0; i<it.wsTail.length; i++) dispC.push(it.wsTail[i]);
-    cSeries.setData(dispC);
-    vSeries.setData(it.vol.slice(0, safeCnt));
-    ma5S.setData(it.ma5.slice(0, safeCnt));
-    ma9S.setData(it.ma9.slice(0, safeCnt));
-    ma20S.setData(it.ma20.slice(0, safeCnt));
+    const dataKey = it.key + '|' + safeCnt;
+    if(dataKey !== lastReplayDataKey){{
+      lastReplayDataKey = dataKey;
+      const dispC = [];
+      for(let i=0; i<safeCnt; i++) dispC.push(it.candles[i]);
+      for(let i=safeCnt; i<nCand; i++) dispC.push({{ time: it.candles[i].time }});
+      for(let i=0; i<it.wsTail.length; i++) dispC.push(it.wsTail[i]);
+      cSeries.setData(dispC);
+      vSeries.setData(it.vol.slice(0, safeCnt));
+      ma5S.setData(it.ma5.slice(0, safeCnt));
+      ma9S.setData(it.ma9.slice(0, safeCnt));
+      ma20S.setData(it.ma20.slice(0, safeCnt));
 
-    const lastIdx = Math.max(0, safeCnt - 1);
-    const lb = it.candles[lastIdx];
-    const rb = (it.cRaw && it.cRaw[lastIdx]) ? it.cRaw[lastIdx] : lb;
-    const cls = lb.close >= lb.open ? 'tv-val-up' : 'tv-val-dn';
-    const oEl = document.getElementById('oh-o'), hEl = document.getElementById('oh-h'), lEl = document.getElementById('oh-l'), cEl = document.getElementById('oh-c');
-    oEl.textContent = fmtPx(rb.o !== undefined ? rb.o : invScaleRep(lb.open), it.decimals); oEl.className = cls;
-    hEl.textContent = fmtPx(rb.h !== undefined ? rb.h : invScaleRep(lb.high), it.decimals); hEl.className = cls;
-    lEl.textContent = fmtPx(rb.l !== undefined ? rb.l : invScaleRep(lb.low), it.decimals); lEl.className = cls;
-    cEl.textContent = fmtPx(rb.c !== undefined ? rb.c : invScaleRep(lb.close), it.decimals); cEl.className = cls;
-    document.getElementById('bar-time-lbl').textContent = it.tAll[lastIdx] || '-';
-    document.getElementById('lg-m5').textContent = rb.m5 !== undefined ? fmtPx(rb.m5, it.decimals) : (it.ma5[lastIdx] ? fmtRealRep(it.ma5[lastIdx].value) : '-');
-    document.getElementById('lg-m9').textContent = rb.m9 !== undefined ? fmtPx(rb.m9, it.decimals) : (it.ma9[lastIdx] ? fmtRealRep(it.ma9[lastIdx].value) : '-');
-    document.getElementById('lg-m20').textContent = rb.m20 !== undefined ? fmtPx(rb.m20, it.decimals) : (it.ma20[lastIdx] ? fmtRealRep(it.ma20[lastIdx].value) : '-');
-
-    const markers = [{{ time: it.candles[it.entryBarIdx].time, position:'belowBar', color:'#38bdf8', shape:'arrowUp', text:'DETECT', size:2 }}];
-    if(isMissed){{
-      if(safeCnt > it.slBarIdx){{
-        markers.push({{ time: it.candles[it.slBarIdx].time, position:'aboveBar', color:'#ff4d6d', shape:'arrowDown', text:'SL ' + it.slPct.toFixed(1)+'%', size:2 }});
-      }}
-      if(it.postHighPct > 0 && safeCnt > it.postBarIdx && it.postBarIdx > it.slBarIdx){{
-        markers.push({{ time: it.candles[it.postBarIdx].time, position:'aboveBar', color:'#00ff9d', shape:'arrowUp', text:'POST +'+it.postHighPct.toFixed(1)+'%', size:2 }});
-      }}
-      markers.sort((a,b) => a.time - b.time);
-    }} else if(safeCnt >= nCand - 2){{
-      markers.push({{ time: it.candles[it.peakBarIdx].time, position:'aboveBar', color:'#00ff9d', shape:'circle', text:'PEAK +'+it.peakPct.toFixed(1)+'%', size:2 }});
-      markers.sort((a,b) => a.time - b.time);
+      const lastIdx = Math.max(0, safeCnt - 1);
+      const lb = it.candles[lastIdx];
+      const rb = (it.cRaw && it.cRaw[lastIdx]) ? it.cRaw[lastIdx] : lb;
+      const cls = lb.close >= lb.open ? 'tv-val-up' : 'tv-val-dn';
+      const oEl = document.getElementById('oh-o'), hEl = document.getElementById('oh-h'), lEl = document.getElementById('oh-l'), cEl = document.getElementById('oh-c');
+      oEl.textContent = fmtPx(rb.o !== undefined ? rb.o : invScaleRep(lb.open), it.decimals); oEl.className = cls;
+      hEl.textContent = fmtPx(rb.h !== undefined ? rb.h : invScaleRep(lb.high), it.decimals); hEl.className = cls;
+      lEl.textContent = fmtPx(rb.l !== undefined ? rb.l : invScaleRep(lb.low), it.decimals); lEl.className = cls;
+      cEl.textContent = fmtPx(rb.c !== undefined ? rb.c : invScaleRep(lb.close), it.decimals); cEl.className = cls;
+      document.getElementById('bar-time-lbl').textContent = it.tAll[lastIdx] || '-';
+      document.getElementById('lg-m5').textContent = rb.m5 !== undefined ? fmtPx(rb.m5, it.decimals) : (it.ma5[lastIdx] ? fmtRealRep(it.ma5[lastIdx].value) : '-');
+      document.getElementById('lg-m9').textContent = rb.m9 !== undefined ? fmtPx(rb.m9, it.decimals) : (it.ma9[lastIdx] ? fmtRealRep(it.ma9[lastIdx].value) : '-');
+      document.getElementById('lg-m20').textContent = rb.m20 !== undefined ? fmtPx(rb.m20, it.decimals) : (it.ma20[lastIdx] ? fmtRealRep(it.ma20[lastIdx].value) : '-');
     }}
-    cSeries.setMarkers(markers);
+
+    const mkState = isMissed
+      ? (it.key + '|M|' + (safeCnt > it.slBarIdx ? 1 : 0) + '|' + (it.postHighPct > 0 && safeCnt > it.postBarIdx && it.postBarIdx > it.slBarIdx ? 1 : 0))
+      : (it.key + '|W|' + (safeCnt >= nCand - 2 ? 1 : 0));
+    if(mkState !== lastReplayMarkerKey){{
+      lastReplayMarkerKey = mkState;
+      const markers = [{{ time: it.candles[it.entryBarIdx].time, position:'belowBar', color:'#38bdf8', shape:'arrowUp', text:'DETECT', size:2 }}];
+      if(isMissed){{
+        if(safeCnt > it.slBarIdx){{
+          markers.push({{ time: it.candles[it.slBarIdx].time, position:'aboveBar', color:'#ff4d6d', shape:'arrowDown', text:'SL ' + it.slPct.toFixed(1)+'%', size:2 }});
+        }}
+        if(it.postHighPct > 0 && safeCnt > it.postBarIdx && it.postBarIdx > it.slBarIdx){{
+          markers.push({{ time: it.candles[it.postBarIdx].time, position:'aboveBar', color:'#00ff9d', shape:'arrowUp', text:'POST +'+it.postHighPct.toFixed(1)+'%', size:2 }});
+        }}
+        markers.sort((a,b) => a.time - b.time);
+      }} else if(safeCnt >= nCand - 2){{
+        markers.push({{ time: it.candles[it.peakBarIdx].time, position:'aboveBar', color:'#00ff9d', shape:'circle', text:'PEAK +'+it.peakPct.toFixed(1)+'%', size:2 }});
+        markers.sort((a,b) => a.time - b.time);
+      }}
+      cSeries.setMarkers(markers);
+    }}
 
     const tpLvl = isMissed ? 0 : (winnerProg >= 0.88 ? 4 : (winnerProg >= 0.74 ? 3 : (winnerProg >= 0.48 ? 2 : (winnerProg >= 0.22 ? 1 : 0))));
     syncYBounds(it, safeCnt, showWinnerArrows ? tpLvl : 0);
@@ -2352,19 +2376,24 @@ def generate_weekly_report(
                 out_mp4 = video_ko_jp_path if is_ko_jp else video_path
                 out_teaser = teaser_ko_jp_path if is_ko_jp else teaser_path
 
-                tts_tracks = []
-                for idx, sg in enumerate(bundle["segments"]):
-                    slot_sec = max(1.0, sg["t1"] - sg["t0"])
-                    seg_mp3 = os.path.join(tmpdir, f"{rlang}_{idx:02d}.mp3")
+                def _synth_rep_seg(idx_sg):
+                    idx_i, sg_i = idx_sg
+                    slot_s = max(1.0, sg_i["t1"] - sg_i["t0"])
+                    seg_p = os.path.join(tmpdir, f"{rlang}_{idx_i:02d}.mp3")
                     ok_v, _, _ = synth_bull_voice_v2(
-                        sg[tts_key],
-                        seg_mp3,
+                        sg_i[tts_key],
+                        seg_p,
                         lang=voice_lang,
-                        max_slot_sec=slot_sec,
+                        max_slot_sec=slot_s,
                         fixed_atempo=V2_VOICE_TEMPO,
                     )
-                    if ok_v:
-                        tts_tracks.append((seg_mp3, sg["t0"], 1.0))
+                    return ok_v, seg_p, sg_i["t0"]
+
+                tts_tracks = []
+                with ThreadPoolExecutor(max_workers=4) as rep_tts_ex:
+                    for ok_v, seg_mp3, t0_v in rep_tts_ex.map(_synth_rep_seg, enumerate(bundle["segments"])):
+                        if ok_v:
+                            tts_tracks.append((seg_mp3, t0_v, 1.0))
 
                 master_mp3 = os.path.join(tmpdir, f"master_{rlang}.mp3")
                 mix_bed_with_tts_track(bed_wav_path, tts_tracks, total_sec, master_mp3, codec="mp3", bitrate="192k")

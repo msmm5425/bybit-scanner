@@ -10,6 +10,7 @@ import tempfile
 import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
@@ -829,6 +830,10 @@ function syncPriceLine(key, shouldShow, opts){{
 }}
 
 let lastBoundKey = '';
+let lastChartDataKey = '';
+let lastMarkerKey = '';
+let lastZoneKey = '';
+let lastSubTxt = '';
 function syncFrameIfNeeded(targetKey, highestTpIdx){{
   if(!C.frames || !C.frames[targetKey]) return false;
   if(targetKey === activeFrameKey) return false;
@@ -836,12 +841,16 @@ function syncFrameIfNeeded(targetKey, highestTpIdx){{
   F = C.frames[targetKey];
   clearAllPriceLines();
   lastBoundKey = '';
+  lastChartDataKey = '';
+  lastMarkerKey = '';
+  lastZoneKey = '';
   if(F.candles.length > 0 && F.wsTail.length > 0){{
     cSeries.setData(F.candles.concat(F.wsTail));
     vSeries.setData(F.vol);
     ma5S.setData(F.ma5.filter(Boolean));
     ma9S.setData(F.ma9.filter(Boolean));
     ma20S.setData(F.ma20.filter(Boolean));
+    lastChartDataKey = activeFrameKey + '|' + F.candles.length;
     const maxY = (highestTpIdx >= 1 && F.tpsY[highestTpIdx - 1] !== undefined)
       ? Math.max(F.candHighBound, F.tpsY[highestTpIdx - 1] + F.topPad)
       : F.candHighBound;
@@ -884,6 +893,9 @@ function syncYBounds(showSl, highestTpIdx){{
 function updateZones(showDetect, topTpIdx){{
   const zOv = document.getElementById('zone-overlay');
   if(!zOv) return;
+  const zKey = activeFrameKey + '|' + (showDetect ? '1' : '0') + '|' + topTpIdx + '|' + lastBoundKey;
+  if(zKey === lastZoneKey) return;
+  lastZoneKey = zKey;
   zOv.innerHTML = '';
   if(!showDetect) return;
   const y0 = cSeries.priceToCoordinate(F.entryY);
@@ -1036,7 +1048,8 @@ window.__renderFrame = function(fi){{
     }} else {{
       showBarCount = nCand;
     }}
-    if(!frameSwitched && (activeFrameKey === '15m' || activeFrameKey === 'default')){{
+    const chartDataKey = activeFrameKey + '|' + showBarCount;
+    if(!frameSwitched && (activeFrameKey === '15m' || activeFrameKey === 'default') && chartDataKey !== lastChartDataKey){{
       const dispC = [];
       for(let i=0; i<showBarCount; i++) dispC.push(F.candles[i]);
       for(let i=showBarCount; i<nCand; i++) dispC.push({{ time: F.candles[i].time }});
@@ -1047,23 +1060,29 @@ window.__renderFrame = function(fi){{
       ma9S.setData(F.ma9.slice(0, showBarCount).filter(Boolean));
       ma20S.setData(F.ma20.slice(0, showBarCount).filter(Boolean));
     }}
-
-    const lastIdx = Math.max(0, showBarCount - 1);
-    const lb = F.candles[lastIdx];
-    const cls = lb.close >= lb.open ? 'tv-val-up' : 'tv-val-dn';
-    elOhO.textContent = fmtReal(lb.open); elOhO.className = cls;
-    elOhH.textContent = fmtReal(lb.high); elOhH.className = cls;
-    elOhL.textContent = fmtReal(lb.low); elOhL.className = cls;
-    elOhC.textContent = fmtReal(lb.close); elOhC.className = cls;
-    elBarTime.textContent = F.tAll[lastIdx] || '-';
-    elM5.textContent = F.ma5[lastIdx] ? fmtReal(F.ma5[lastIdx].value) : '-';
-    elM9.textContent = F.ma9[lastIdx] ? fmtReal(F.ma9[lastIdx].value) : '-';
-    elM20.textContent = F.ma20[lastIdx] ? fmtReal(F.ma20[lastIdx].value) : '-';
+    if(frameSwitched || chartDataKey !== lastChartDataKey){{
+      lastChartDataKey = chartDataKey;
+      const lastIdx = Math.max(0, showBarCount - 1);
+      const lb = F.candles[lastIdx];
+      const cls = lb.close >= lb.open ? 'tv-val-up' : 'tv-val-dn';
+      elOhO.textContent = fmtReal(lb.open); elOhO.className = cls;
+      elOhH.textContent = fmtReal(lb.high); elOhH.className = cls;
+      elOhL.textContent = fmtReal(lb.low); elOhL.className = cls;
+      elOhC.textContent = fmtReal(lb.close); elOhC.className = cls;
+      elBarTime.textContent = F.tAll[lastIdx] || '-';
+      elM5.textContent = F.ma5[lastIdx] ? fmtReal(F.ma5[lastIdx].value) : '-';
+      elM9.textContent = F.ma9[lastIdx] ? fmtReal(F.ma9[lastIdx].value) : '-';
+      elM20.textContent = F.ma20[lastIdx] ? fmtReal(F.ma20[lastIdx].value) : '-';
+    }}
   }}
 
   const isDetected = (t >= detectAt);
   if(nCand > 0){{
-    cSeries.setMarkers(isDetected ? [{{ time: F.candles[nCand-1].time, position:'belowBar', color:'#00e676', shape:'arrowUp', text:'DETECT', size:2 }}] : []);
+    const mKey = activeFrameKey + '|' + (isDetected ? '1' : '0');
+    if(mKey !== lastMarkerKey){{
+      lastMarkerKey = mKey;
+      cSeries.setMarkers(isDetected ? [{{ time: F.candles[nCand-1].time, position:'belowBar', color:'#00e676', shape:'arrowUp', text:'DETECT', size:2 }}] : []);
+    }}
   }}
 
   syncYBounds(isDetected, drawMax);
@@ -1129,7 +1148,10 @@ window.__renderFrame = function(fi){{
   for(const sg of C.segs){{
     if(t >= sg.t0 && t <= sg.t1){{ subTxt = sg.sub; break; }}
   }}
-  document.getElementById('sub-box').textContent = subTxt;
+  if(subTxt !== lastSubTxt){{
+    lastSubTxt = subTxt;
+    document.getElementById('sub-box').textContent = subTxt;
+  }}
 
   let bMode = 'scan', bTag = 'SCANNING', bCol = '#00e5ff';
   if(t >= aiStart && t < detectAt){{ bMode = isDetected ? 'spotted' : 'bullish'; bTag = isDetected ? 'LOCKED!' : 'AI TELEMETRY'; bCol = '#00ff9d'; }}
@@ -1211,12 +1233,30 @@ def generate_signal_chart_video_bytes_v2(
     is_long = bool(res.get("is_long_term") or str(res.get("track_type", "")).upper() == "TRACK_D")
     ts_tag = int(to_float(res.get("created_at"), time.time()))
 
-    coin_meta = res.get("coin_meta") if isinstance(res.get("coin_meta"), dict) else fetch_coin_meta(symbol, bybit_fallback=res)
-    icon_b64 = download_coin_icon_b64(coin_meta.get("icon_url"))
+    preset_meta = res.get("coin_meta") if isinstance(res.get("coin_meta"), dict) else None
+    # 병렬 데이터 수집: 코인 메타 + 15m/1H/4H/1D 캔들 5종 동시 조회로 초기 대기 시간 단축
+    with ThreadPoolExecutor(max_workers=5) as fetch_ex:
+        fut_meta = None if preset_meta is not None else fetch_ex.submit(fetch_coin_meta, symbol, bybit_fallback=res)
+        fut_15m = fetch_ex.submit(
+            _load_v2_15m_chart_df,
+            symbol,
+            is_long,
+            allow_synthetic_candles=allow_synthetic_candles,
+            ts_tag=ts_tag,
+            orig_price=orig_price,
+        )
+        fut_1h = fetch_ex.submit(fetch_exact_bybit_klines, symbol, "60", limit=120, min_rows=10)
+        fut_4h = fetch_ex.submit(fetch_exact_bybit_klines, symbol, "240", limit=180, min_rows=10)
+        fut_1d = fetch_ex.submit(fetch_exact_bybit_klines, symbol, "D", limit=150, min_rows=10)
 
-    df, tf_str = _load_v2_15m_chart_df(
-        symbol, is_long, allow_synthetic_candles=allow_synthetic_candles, ts_tag=ts_tag, orig_price=orig_price
-    )
+        coin_meta = preset_meta if preset_meta is not None else (fut_meta.result() or {})
+        fut_icon = fetch_ex.submit(download_coin_icon_b64, coin_meta.get("icon_url")) if coin_meta.get("icon_url") else None
+        df, tf_str = fut_15m.result()
+        df_1h = fut_1h.result()
+        df_4h = fut_4h.result()
+        df_1d = fut_1d.result()
+        icon_b64 = fut_icon.result() if fut_icon is not None else None
+
     if df is None or df.empty or len(df) < 20:
         return None
 
@@ -1229,9 +1269,6 @@ def generate_signal_chart_video_bytes_v2(
     if to_float(res_eff.get("funding_pct"), 0.0) == 0.0 and to_float(coin_meta.get("funding_pct"), 0.0) != 0.0:
         res_eff["funding_pct"] = to_float(coin_meta.get("funding_pct"))
 
-    df_1h = fetch_exact_bybit_klines(symbol, "60", limit=120, min_rows=10)
-    df_4h = fetch_exact_bybit_klines(symbol, "240", limit=180, min_rows=10)
-    df_1d = fetch_exact_bybit_klines(symbol, "D", limit=150, min_rows=10)
     display_tps = build_display_tp5_levels(res_eff, df_1h=df_1h, df_1d=df_1d)
 
     sl_pct = int(round(to_float(res_eff.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
@@ -1255,18 +1292,29 @@ def generate_signal_chart_video_bytes_v2(
     if not shutil.which("ffmpeg") or not _ensure_playwright():
         return None
 
+    meta_slim = {
+        k: coin_meta.get(k)
+        for k in ("symbol", "base_coin", "name", "market_cap", "market_cap_m", "volume_24h", "volume_24h_m", "sector", "summary_en", "summary_ko", "icon_url")
+    }
     with tempfile.TemporaryDirectory() as tmpdir:
         measured_durs = {}
         raw_seg_mp3s = {}
-        for idx, sg in enumerate(prelim_spec["segments"]):
-            txt = sg.get(tts_key) or sg["tts_en"]
-            mp3_p = os.path.join(tmpdir, f"tts_{idx:02d}.mp3")
+
+        def _synth_one_seg(idx_sg):
+            idx_i, sg_i = idx_sg
+            txt_i = sg_i.get(tts_key) or sg_i["tts_en"]
+            mp3_i = os.path.join(tmpdir, f"tts_{idx_i:02d}.mp3")
             ok_v, dur_v, _ = synth_bull_voice_v2(
-                txt, mp3_p, lang=voice_lang, max_slot_sec=None, fixed_atempo=V2_VOICE_TEMPO
+                txt_i, mp3_i, lang=voice_lang, max_slot_sec=None, fixed_atempo=V2_VOICE_TEMPO
             )
-            if ok_v and dur_v > 0:
-                measured_durs[sg["key"]] = dur_v
-                raw_seg_mp3s[sg["key"]] = mp3_p
+            return sg_i["key"], ok_v, dur_v, mp3_i
+
+        # 11개 세그먼트 TTS 병렬 합성 (4워커, 세그먼트 순서·품질 100% 동일 유지)
+        with ThreadPoolExecutor(max_workers=4) as tts_ex:
+            for seg_key, ok_v, dur_v, mp3_p in tts_ex.map(_synth_one_seg, enumerate(prelim_spec["segments"])):
+                if ok_v and dur_v > 0:
+                    measured_durs[seg_key] = dur_v
+                    raw_seg_mp3s[seg_key] = mp3_p
 
         narration_spec = _build_v2_signal_narration_spec(
             res_eff, coin_meta, display_tps, total_sec=V2_TOTAL_SEC, measured_durs=measured_durs
@@ -1448,7 +1496,6 @@ def generate_signal_chart_video_bytes_v2(
         }
 
         if is_en or not os.path.exists(recipe_path):
-            meta_slim = {k: coin_meta.get(k) for k in ("symbol", "base_coin", "name", "market_cap", "market_cap_m", "volume_24h", "volume_24h_m", "sector", "summary_en", "summary_ko", "icon_url")}
             recipe_doc = {
                 "symbol": symbol,
                 "base_coin": base,
@@ -1541,6 +1588,8 @@ def generate_signal_chart_video_bytes_v2(
         "recipe_path": recipe_path,
         "display_tps": display_tps,
         "res_effective": res_eff,
+        "coin_meta": meta_slim,
+        "icon_b64": icon_b64,
     }
 
 
@@ -1572,16 +1621,46 @@ def _pick_latest_signal_item(symbol_arg=None):
     }
 
 
-def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="", rec_meta=None, notif_mod=None):
+def render_v2_signal_thumbnail_png(eff_res, out_res, out_png_path, rec_meta=None):
+    """공용 영문 포착 썸네일(하트 황소봇) PNG 렌더링 — 이미 확보한 coin_meta·icon_b64 재사용."""
+    try:
+        from mla_audio_builder import (
+            render_signal_thumbnail_html,
+            render_thumbnail_png_from_html,
+        )
+        sym = str((eff_res or {}).get("symbol") or "").upper()
+        base_lbl = str((eff_res or {}).get("base_coin") or sym.replace("USDT", "") or "SIG").upper()
+        coin_meta = dict((out_res or {}).get("coin_meta") or (rec_meta or {}).get("coin_meta") or {})
+        icon_b64 = (out_res or {}).get("icon_b64")
+        if not icon_b64 and coin_meta.get("icon_url"):
+            icon_b64 = download_coin_icon_b64(coin_meta.get("icon_url"))
+        display_tps = (out_res or {}).get("display_tps") or (rec_meta or {}).get("display_tps") or []
+        thumb_html = render_signal_thumbnail_html(
+            sym,
+            base_lbl,
+            display_tps,
+            coin_meta,
+            icon_b64=icon_b64,
+            lang="en",
+        )
+        os.makedirs(os.path.dirname(os.path.abspath(out_png_path)), exist_ok=True)
+        return bool(render_thumbnail_png_from_html(thumb_html, out_png_path))
+    except Exception as te:
+        print(f"[V2 썸네일 경고] {te}")
+        return False
+
+
+def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="", rec_meta=None, notif_mod=None, is_test=False):
     """V2 포착영상 텔레그램 발송: X 버튼 전용(텍스트 X) + Rumble 1탭 복사 + YouTube 1탭 복사."""
     import notifier as _notif_default
 
     ntf = notif_mod or _notif_default
+    test_tag = "🧪 [테스트] " if is_test else ""
     if thumb_png and os.path.exists(thumb_png):
         with open(thumb_png, "rb") as tf:
             ntf.send_telegram_photo_with_caption(
                 tf.read(),
-                caption_text=f"🖼️ [${base_lbl} 공용 영문 포착 썸네일] X·럼블·유튜브 전 국가 공용 (하트 황소봇)",
+                caption_text=f"{test_tag}🖼️ [${base_lbl} 공용 영문 포착 썸네일] X·럼블·유튜브 전 국가 공용 (하트 황소봇)",
             )
     tg_bundle = build_v2_telegram_signal_bundle(
         eff_res,
@@ -1593,18 +1672,21 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
     )
     fn = f"{eff_res.get('symbol', 'SIG').lower()}_v2_{out.get('lang', lg)}.mp4"
     x_markup = build_x_intent_reply_markup(tg_bundle["x_post_en"], button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)")
-    ntf.send_telegram_video_with_caption(
+    vid_cap = f"{test_tag}{tg_bundle['video_caption_ko']}" if is_test else tg_bundle["video_caption_ko"]
+    vid_res = ntf.send_telegram_video_with_caption(
         out["video"],
-        caption_text=tg_bundle["video_caption_ko"],
+        caption_text=vid_cap,
         filename=fn,
         width=out["width"],
         height=out["height"],
         duration=int(round(out["duration"])),
         reply_markup=x_markup,
     )
+    vid_ok = True if vid_res is None else bool(vid_res)
     # X는 영상 하단 인라인 버튼으로만 제공 (별도 X 텍스트 복사본 미발송), Rumble + YouTube는 1탭 제목/본문 복사 발송
     ntf.send_telegram_single(tg_bundle["rumble_guide_ko_html"], parse_mode="HTML")
     ntf.send_telegram_single(tg_bundle["youtube_guide_ko_html"], parse_mode="HTML")
+    tg_bundle["_video_sent"] = vid_ok
     return tg_bundle
 
 
@@ -1632,30 +1714,10 @@ if __name__ == "__main__":
         if out.get("recipe_path") and os.path.exists(out["recipe_path"]):
             with open(out["recipe_path"], "r", encoding="utf-8") as rf:
                 rec_meta = json.load(rf)
-        thumb_png = ""
-        try:
-            from mla_audio_builder import (
-                download_coin_icon_b64,
-                render_signal_thumbnail_html,
-                render_thumbnail_png_from_html,
-            )
-            coin_meta = dict(rec_meta.get("coin_meta") or {})
-            icon_b64 = download_coin_icon_b64(coin_meta.get("icon_url")) if coin_meta.get("icon_url") else None
-            thumb_html = render_signal_thumbnail_html(
-                eff_res.get("symbol", ""),
-                base_lbl,
-                out.get("display_tps") or rec_meta.get("display_tps") or [],
-                coin_meta,
-                icon_b64=icon_b64,
-                lang="en",
-            )
-            os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
-            cand_thumb = os.path.join(SNAPSHOTS_DIR, f"{eff_res.get('symbol', 'SIG').lower()}_thumb_en.png")
-            if render_thumbnail_png_from_html(thumb_html, cand_thumb):
-                thumb_png = cand_thumb
-        except Exception as te:
-            print(f"[CLI V2 썸네일 경고] {te}")
+        os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
+        cand_thumb = os.path.join(SNAPSHOTS_DIR, f"{eff_res.get('symbol', 'SIG').lower()}_thumb_en.png")
+        thumb_png = cand_thumb if render_v2_signal_thumbnail_png(eff_res, out, cand_thumb, rec_meta=rec_meta) else ""
         tg_bundle = _dispatch_v2_signal_to_telegram(
-            out, eff_res, base_lbl, lg=lg, thumb_png=thumb_png, rec_meta=rec_meta
+            out, eff_res, base_lbl, lg=lg, thumb_png=thumb_png, rec_meta=rec_meta, is_test=bool(args.test)
         )
         print(tg_bundle["video_caption_ko"])

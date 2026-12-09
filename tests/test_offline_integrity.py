@@ -532,6 +532,7 @@ class TestOfflineIntegrity(unittest.TestCase):
 
         sample_res = {"symbol": "ABCUSDT", "base_coin": "ABC", "price": 1.0, "score": 90}
         with (
+            mock.patch.object(scanner.cfg, "USE_SIGNAL_VIDEO_V2", False),
             mock.patch.object(scanner, "generate_signal_chart_video_bytes", side_effect=fake_sig_vid),
             mock.patch.object(scanner, "send_telegram_video_with_caption", side_effect=fake_send_vid),
             mock.patch.object(scanner, "send_telegram_reliable", return_value=True),
@@ -1706,7 +1707,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             import post_templates
             import config
 
-            self.assertFalse(bool(getattr(config, "USE_SIGNAL_VIDEO_V2", False)))
+            self.assertTrue(bool(getattr(config, "USE_SIGNAL_VIDEO_V2", False)))
             self.assertEqual(
                 set(voice_bull_v2.MLA_VOICE_PROFILES.keys()),
                 {"en", "ko", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
@@ -2090,7 +2091,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         import mla_audio_builder
         import weekly_report_builder
 
-        self.assertFalse(getattr(config, "USE_SIGNAL_VIDEO_V2", False))
+        self.assertTrue(getattr(config, "USE_SIGNAL_VIDEO_V2", False))
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # 1) mla_audio_builder: _base_coin_str 튜플 언팩 + data URI 이중접두사 없음 + 5국 메타 + 0% 팁 + 번체 zh-TW
@@ -2895,6 +2896,197 @@ class TestOfflineIntegrity(unittest.TestCase):
             )[0]
         )
         self.assertTrue(gate.evaluate_gate("scan", "workflow_dispatch", "500", sib, now_utc=now_u)[0])
+
+    def test_v2_live_scanner_connection_fallback_git_sync_and_optimizations(self):
+        import json
+        import shutil
+        import subprocess
+        import tempfile
+        import time
+        import api
+        import config
+        import scanner
+        import state_manager
+        import video_signal_v2
+        import weekly_report_builder
+
+        # 1) 실전 V2 기본 스위치 및 산출물 보존 상수 확인
+        self.assertTrue(bool(getattr(config, "USE_SIGNAL_VIDEO_V2", False)))
+        self.assertEqual(int(getattr(config, "V2_ARTIFACT_RETENTION_SEC", 0)), 16 * 86400)
+        self.assertEqual(int(getattr(config, "V2_MAX_TRACKED_ARTIFACTS", 0)), 60)
+
+        # 2) V2 실전 경로: 썸네일 + 16:9 공용 영문 영상(X버튼 전용) + Rumble/YouTube 1탭 HTML 발송 + V1 미호출
+        now_ts = int(time.time())
+        sample_res = {
+            "symbol": "TESTUSDT",
+            "base_coin": "TEST",
+            "price": 1.25,
+            "stop_price": 1.175,
+            "sl_pct": 6,
+            "tps": [1.35, 1.45, 1.56],
+            "tp_pcts": [8.0, 16.0, 24.8],
+            "score": 92,
+            "created_at": now_ts,
+        }
+        disp_tps = [
+            {"tier": 1, "pct": 8.0, "price": 1.35, "price_str": "1.3500", "yScaled": 1.35},
+            {"tier": 2, "pct": 16.0, "price": 1.45, "price_str": "1.4500", "yScaled": 1.45},
+            {"tier": 3, "pct": 24.8, "price": 1.56, "price_str": "1.5600", "yScaled": 1.56},
+            {"tier": 4, "pct": 40.0, "price": 1.75, "price_str": "1.7500", "yScaled": 1.75},
+            {"tier": 5, "pct": 65.0, "price": 2.06, "price_str": "2.0600", "yScaled": 2.06},
+        ]
+
+        captured_photos, captured_videos, captured_texts, v2_roots = [], [], [], []
+        v1_called = []
+
+        def fake_v2_gen(res_in, lang="en", out_root=".", allow_synthetic_candles=False):
+            v2_roots.append((out_root, lang, allow_synthetic_candles))
+            snap_p = os.path.join(out_root, "snapshots", f"TESTUSDT_{now_ts}.png")
+            rec_p = os.path.join(out_root, "audio_recipes", f"TESTUSDT_{now_ts}_signal.json")
+            os.makedirs(os.path.dirname(snap_p), exist_ok=True)
+            os.makedirs(os.path.dirname(rec_p), exist_ok=True)
+            Path(snap_p).write_bytes(b"\x89PNG\r\n\x1a\nFAKE")
+            Path(rec_p).write_text(json.dumps({"symbol": "TESTUSDT", "coin_meta": {"sector": "AI"}}), encoding="utf-8")
+            return {
+                "video": b"FAKE_V2_MP4",
+                "lang": "en",
+                "width": 1920,
+                "height": 1080,
+                "duration": 104.2,
+                "snapshot_path": snap_p,
+                "recipe_path": rec_p,
+                "display_tps": disp_tps,
+                "res_effective": dict(res_in),
+                "coin_meta": {"sector": "AI"},
+                "icon_b64": None,
+            }
+
+        def fake_thumb(eff_res, out_res, out_png_path, rec_meta=None):
+            Path(out_png_path).write_bytes(b"\x89PNG\r\n\x1a\nTHUMB")
+            return True
+
+        with (
+            mock.patch.object(scanner.cfg, "USE_SIGNAL_VIDEO_V2", True),
+            mock.patch.object(scanner, "generate_signal_chart_video_bytes_v2", side_effect=fake_v2_gen),
+            mock.patch.object(scanner, "render_v2_signal_thumbnail_png", side_effect=fake_thumb),
+            mock.patch.object(scanner, "generate_signal_chart_video_bytes", side_effect=lambda *a, **k: v1_called.append(1)),
+            mock.patch.object(scanner, "send_telegram_photo_with_caption", side_effect=lambda b, caption_text="", **kw: captured_photos.append(caption_text) or True),
+            mock.patch.object(scanner, "send_telegram_video_with_caption", side_effect=lambda b, caption_text="", reply_markup=None, **kw: captured_videos.append((caption_text, reply_markup, kw)) or True),
+            mock.patch.object(scanner, "send_telegram_reliable", side_effect=lambda t, **kw: captured_texts.append((t, kw)) or True),
+        ):
+            meta_test = scanner._send_signal_media_and_forms(sample_res, is_test=True)
+
+        self.assertEqual(meta_test["mode"], "v2")
+        self.assertEqual(meta_test["snapshot_path"], "")
+        self.assertEqual(meta_test["recipe_path"], "")
+        self.assertEqual(len(v1_called), 0)
+        self.assertNotEqual(v2_roots[0][0], ".")
+        self.assertTrue(v2_roots[0][2])
+        self.assertEqual(len(captured_photos), 1)
+        self.assertIn("🧪 [테스트]", captured_photos[0])
+        self.assertEqual(len(captured_videos), 1)
+        self.assertIn("🧪 [테스트]", captured_videos[0][0])
+        self.assertIsNotNone(captured_videos[0][1])
+        self.assertEqual(len(captured_texts), 2)
+        self.assertIn("Rumble 영문 업로드 1탭 복사", captured_texts[0][0])
+        self.assertIn("YouTube 영문 업로드 1탭 복사", captured_texts[1][0])
+        self.assertEqual(captured_texts[0][1].get("parse_mode"), "HTML")
+        self.assertEqual(captured_texts[1][1].get("parse_mode"), "HTML")
+
+        # 3) V2 예외 발생 시 V1 안전 자동 폴백 검증 (실전 알림 무누락)
+        fb_videos = []
+        with (
+            mock.patch.object(scanner.cfg, "USE_SIGNAL_VIDEO_V2", True),
+            mock.patch.object(scanner, "generate_signal_chart_video_bytes_v2", side_effect=RuntimeError("playwright_err")),
+            mock.patch.object(scanner, "generate_signal_chart_video_bytes", return_value={"video": b"V1", "width": 1080, "height": 1440, "duration": 24}),
+            mock.patch.object(scanner, "send_telegram_video_with_caption", side_effect=lambda b, filename="", **kw: fb_videos.append(filename) or True),
+            mock.patch.object(scanner, "send_telegram_reliable", return_value=True),
+            mock.patch.object(scanner, "build_x_post_message", return_value="xmsg"),
+            mock.patch.object(scanner, "build_x_intent_reply_markup", return_value={}),
+            mock.patch.object(scanner, "build_rumble_signal_post_message", return_value="<b>rumble</b>"),
+        ):
+            meta_fb = scanner._send_signal_media_and_forms(sample_res, is_test=False)
+        self.assertEqual(meta_fb["mode"], "v1")
+        self.assertEqual(fb_videos, ["test_bcs_signal_x_krjp.mp4", "test_bcs_signal_rumble_en.mp4"])
+
+        # 4) _git_sync_state() 실전 V2 snapshots/audio_recipes 동기화 + 테스트 파일 제외 + 16일 초과 자동 정리
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bare_dir = os.path.join(tmpdir, "origin.git")
+            work_dir = os.path.join(tmpdir, "work")
+            stage_dir = os.path.join(tmpdir, "stage")
+            os.makedirs(stage_dir, exist_ok=True)
+            subprocess.run(["git", "init", "--bare", "-b", "main", bare_dir], check=True, capture_output=True)
+            subprocess.run(["git", "clone", bare_dir, work_dir], check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test User"], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "checkout", "-B", "main"], cwd=work_dir, check=True, capture_output=True)
+
+            old_ts = now_ts - 20 * 86400
+            Path(work_dir, "bot_state_short.json").write_text('{"tracked":{},"alert_history":{},"sl_history":{},"signal_episodes":{}}', encoding="utf-8")
+            Path(work_dir, "bot_state_long.json").write_text('{"tracked":{},"alert_history":{},"sl_history":{},"signal_episodes":{}}', encoding="utf-8")
+            os.makedirs(os.path.join(work_dir, "snapshots"), exist_ok=True)
+            os.makedirs(os.path.join(work_dir, "audio_recipes"), exist_ok=True)
+            Path(work_dir, "snapshots", f"OLDUSDT_{old_ts}.png").write_bytes(b"OLD_PNG")
+            Path(work_dir, "audio_recipes", f"OLDUSDT_{old_ts}_signal.json").write_text("{}", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=work_dir, check=True, capture_output=True)
+            subprocess.run(["git", "push", "-u", "origin", "main"], cwd=work_dir, check=True, capture_output=True)
+
+            # 신규 실전 V2 산출물 + 비대상 테스트/프리뷰 파일 생성
+            Path(work_dir, "snapshots", f"NEWUSDT_{now_ts}.png").write_bytes(b"NEW_PNG")
+            Path(work_dir, "audio_recipes", f"NEWUSDT_{now_ts}_signal.json").write_text('{"symbol":"NEWUSDT"}', encoding="utf-8")
+            Path(work_dir, "snapshots", "newusdt_thumb_en.png").write_bytes(b"THUMB_SKIP")
+            Path(work_dir, "snapshots", f"NEWUSDT_{now_ts}_flame_preview.png").write_bytes(b"FLAME_SKIP")
+
+            old_cwd = os.getcwd()
+            os.chdir(work_dir)
+            try:
+                with (
+                    mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}),
+                    mock.patch.object(state_manager, "LOCAL_RUNTIME_CACHE", os.path.join(stage_dir, "runtime.json")),
+                    mock.patch.object(state_manager, "GIT_SHORT_STAGE_TMP", os.path.join(stage_dir, "short.json")),
+                    mock.patch.object(state_manager, "GIT_LONG_STAGE_TMP", os.path.join(stage_dir, "long.json")),
+                    mock.patch.object(state_manager, "GIT_PM_STAGE_TMP", os.path.join(stage_dir, "pm.json")),
+                    mock.patch.object(state_manager, "READ_STATE_FILES", ["bot_state_short.json", "bot_state_long.json", os.path.join(stage_dir, "runtime.json")]),
+                ):
+                    self.assertTrue(state_manager._git_sync_state())
+
+                # weekly_report_builder BEFORE 스냅샷 자동 경로 탐색 확인
+                picked = weekly_report_builder._normalize_peak_pick({
+                    "symbol": "NEWUSDT",
+                    "entry_price": 1.0,
+                    "created_at": now_ts,
+                    "max_favorable_pct": 25.0,
+                })
+                self.assertEqual(picked["snapshot_path"], f"snapshots/NEWUSDT_{now_ts}.png")
+            finally:
+                os.chdir(old_cwd)
+
+            tracked_remote = subprocess.run(
+                ["git", "ls-tree", "-r", "--name-only", "main"],
+                cwd=bare_dir, capture_output=True, text=True, check=True,
+            ).stdout.splitlines()
+            self.assertIn(f"snapshots/NEWUSDT_{now_ts}.png", tracked_remote)
+            self.assertIn(f"audio_recipes/NEWUSDT_{now_ts}_signal.json", tracked_remote)
+            self.assertNotIn("snapshots/newusdt_thumb_en.png", tracked_remote)
+            self.assertNotIn(f"snapshots/NEWUSDT_{now_ts}_flame_preview.png", tracked_remote)
+            self.assertNotIn(f"snapshots/OLDUSDT_{old_ts}.png", tracked_remote)
+            self.assertNotIn(f"audio_recipes/OLDUSDT_{old_ts}_signal.json", tracked_remote)
+
+        # 5) 전체 코드 최적화(병렬 수집/TTS · JS 프레임 캐시 · HTTP Keep-Alive 풀 세션) 무결성 검증
+        v2_src = (REPO_ROOT / "video_signal_v2.py").read_text(encoding="utf-8")
+        rep_src = (REPO_ROOT / "weekly_report_builder.py").read_text(encoding="utf-8")
+        mla_src = (REPO_ROOT / "mla_audio_builder.py").read_text(encoding="utf-8")
+        for tok in ("lastChartDataKey", "lastMarkerKey", "lastZoneKey", "ThreadPoolExecutor(max_workers=5)", "ThreadPoolExecutor(max_workers=4)"):
+            self.assertIn(tok, v2_src)
+        for tok in ("lastReplayDataKey", "lastReplayMarkerKey", "lastReplayZoneKey", "ThreadPoolExecutor(max_workers=4)"):
+            self.assertIn(tok, rep_src)
+        for tok in ("ThreadPoolExecutor(max_workers=4)", "ThreadPoolExecutor(max_workers=2)"):
+            self.assertIn(tok, mla_src)
+        self.assertIs(api._get_http_session(), api._get_http_session())
+        with mock.patch.object(api.requests, "get", return_value="PATCHED_OK") as m_get:
+            self.assertEqual(api._http_get("https://example.com"), "PATCHED_OK")
+            self.assertEqual(m_get.call_count, 1)
 
 
 if __name__ == "__main__":

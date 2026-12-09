@@ -109,6 +109,27 @@ BTC_REF_CACHE_TTL_SEC = 300.0
 _BYBIT_DIRECT_BLOCKED = False
 _BINANCE_FAPI_DIRECT_BLOCKED = False
 _BINANCE_FAPI_BLOCK_HITS = 0
+_ORIG_REQUESTS_GET = requests.get
+_HTTP_THREAD_LOCAL = threading.local()
+
+
+def _get_http_session():
+    """스레드별 HTTP Keep-Alive 커넥션 풀 세션 반환 (TLS 재핸드셰이크 오버헤드 절감)"""
+    sess = getattr(_HTTP_THREAD_LOCAL, "session", None)
+    if sess is None:
+        sess = requests.Session()
+        adapter = requests.adapters.HTTPAdapter(pool_connections=16, pool_maxsize=16)
+        sess.mount("https://", adapter)
+        sess.mount("http://", adapter)
+        _HTTP_THREAD_LOCAL.session = sess
+    return sess
+
+
+def _http_get(url, **kwargs):
+    """프로덕션은 Keep-Alive 풀 세션 사용, 테스트에서 requests.get 몽키패치 시 투명 위임"""
+    if requests.get is not _ORIG_REQUESTS_GET:
+        return requests.get(url, **kwargs)
+    return _get_http_session().get(url, **kwargs)
 
 
 def clean_url(raw_url):
@@ -206,7 +227,7 @@ def _fetch_bitget_rwa_blocklist():
     syms, bases = set(), set()
     try:
         url = clean_url(f"{SCHEME}api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES")
-        resp = requests.get(url, headers=BROWSER_HEADERS, timeout=4.0)
+        resp = _http_get(url, headers=BROWSER_HEADERS, timeout=4.0)
         if resp.status_code == 200:
             for it in resp.json().get("data", []):
                 is_rwa = str(it.get("isRwa") or "").upper().strip() == "YES"
@@ -228,7 +249,7 @@ def _fetch_okx_tradfi_blocklist():
     syms, bases = set(), set()
     try:
         url = clean_url(f"{SCHEME}www.okx.com/api/v5/public/instruments?instType=SWAP")
-        resp = requests.get(url, headers=BROWSER_HEADERS, timeout=4.0)
+        resp = _http_get(url, headers=BROWSER_HEADERS, timeout=4.0)
         if resp.status_code == 200:
             for it in resp.json().get("data", []):
                 cat = str(it.get("instCategory") or "").strip()
@@ -367,7 +388,7 @@ def _fetch_json_via_proxy(target_url, timeout=4.5):
     ])
     for purl in proxy_urls:
         try:
-            resp = requests.get(purl, headers=BROWSER_HEADERS, timeout=timeout)
+            resp = _http_get(purl, headers=BROWSER_HEADERS, timeout=timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 if _is_proxy_error_json(data):
@@ -403,7 +424,7 @@ def _fetch_binance_fapi_json(path_and_query, timeout=3.0):
     full_url = clean_url(f"{SCHEME}fapi.binance.com{path_and_query}")
     if not _is_binance_fapi_blocked():
         try:
-            resp = requests.get(full_url, headers=BROWSER_HEADERS, timeout=timeout)
+            resp = _http_get(full_url, headers=BROWSER_HEADERS, timeout=timeout)
             if resp.status_code == 200:
                 _record_binance_fapi_result(0)
                 return resp.json()
@@ -427,7 +448,7 @@ def _fetch_on_demand_market_cap_m(base_clean):
     mc_m = 0.0
     try:
         s_url = clean_url(f"{SCHEME}api.coingecko.com/api/v3/search")
-        r_s = requests.get(s_url, params={"query": base_clean}, headers=BROWSER_HEADERS, timeout=3.0)
+        r_s = _http_get(s_url, params={"query": base_clean}, headers=BROWSER_HEADERS, timeout=3.0)
         if r_s.status_code == 200:
             coins = r_s.json().get("coins") or []
             matched = [c for c in coins if str(c.get("symbol") or "").upper().strip() == base_clean]
@@ -436,7 +457,7 @@ def _fetch_on_demand_market_cap_m(base_clean):
                 cg_id = str(matched[0].get("id") or "").strip()
                 if cg_id:
                     p_url = clean_url(f"{SCHEME}api.coingecko.com/api/v3/simple/price")
-                    r_p = requests.get(
+                    r_p = _http_get(
                         p_url,
                         params={"ids": cg_id, "vs_currencies": "usd", "include_market_cap": "true"},
                         headers=BROWSER_HEADERS,
@@ -561,7 +582,7 @@ def fetch_smart_money_ls_ratio(symbol):
                 continue
             try:
                 g_url = clean_url(f"{SCHEME}api.gateio.ws/api/v4/futures/usdt/contract_stats")
-                g_resp = requests.get(g_url, params={"contract": g_ct, "limit": 1}, headers=BROWSER_HEADERS, timeout=3.0)
+                g_resp = _http_get(g_url, params={"contract": g_ct, "limit": 1}, headers=BROWSER_HEADERS, timeout=3.0)
                 if g_resp.status_code == 200:
                     g_rows = g_resp.json()
                     if isinstance(g_rows, list) and g_rows:
@@ -598,8 +619,8 @@ def fetch_smart_money_ls_ratio(symbol):
                 p_url = clean_url(f"{SCHEME}api.bitget.com/api/v2/mix/market/position-long-short")
                 a_url = clean_url(f"{SCHEME}api.bitget.com/api/v2/mix/market/account-long-short")
                 bg_p = {"symbol": bg_s, "productType": "USDT-FUTURES", "period": "1H"}
-                r_pos = requests.get(p_url, params=bg_p, headers=BROWSER_HEADERS, timeout=3.0)
-                r_acc = requests.get(a_url, params=bg_p, headers=BROWSER_HEADERS, timeout=3.0)
+                r_pos = _http_get(p_url, params=bg_p, headers=BROWSER_HEADERS, timeout=3.0)
+                r_acc = _http_get(a_url, params=bg_p, headers=BROWSER_HEADERS, timeout=3.0)
                 s_bg = _parse_bitget_ls_ratio(r_pos.json()) if r_pos.status_code == 200 else 0.0
                 t_bg = _parse_bitget_ls_ratio(r_acc.json()) if r_acc.status_code == 200 else 0.0
                 if s_bg > 0 and t_bg > 0:
@@ -626,7 +647,7 @@ def fetch_smart_money_ls_ratio(symbol):
             u_okx = clean_url(
                 f"{SCHEME}www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy={base_clean}&period=1H"
             )
-            r_okx = requests.get(u_okx, headers=BROWSER_HEADERS, timeout=3.0)
+            r_okx = _http_get(u_okx, headers=BROWSER_HEADERS, timeout=3.0)
             if r_okx.status_code == 200:
                 rows = r_okx.json().get("data") or []
                 if isinstance(rows, list) and rows and isinstance(rows[0], list) and len(rows[0]) >= 2:
@@ -650,38 +671,59 @@ def fetch_smart_money_ls_ratio(symbol):
 def _fetch_24h_change_and_funding_backup_map():
     _ensure_dynamic_tradfi_blocklist()
     chg_map, fund_map = {}, {}
-    try:
-        u1 = clean_url(f"{SCHEME}api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES")
-        r1 = requests.get(u1, headers=BROWSER_HEADERS, timeout=4)
-        if r1.status_code == 200:
-            for it in r1.json().get("data", []):
-                sym = str(it.get("symbol", "")).upper().strip()
-                if not sym.endswith("USDT") or is_stock_or_tradfi_symbol(sym):
-                    continue
-                c24 = to_float(it.get("change24h")) * 100.0
-                f_pct = normalize_funding_pct(to_float(it.get("fundingRate")) * 100.0)
-                if abs(c24) > 0.001:
-                    chg_map[sym] = round(c24, 2)
-                fund_map[sym] = f_pct
-    except Exception:
-        pass
 
-    try:
-        u2 = clean_url(f"{SCHEME}api.gateio.ws/api/v4/futures/usdt/tickers")
-        r2 = requests.get(u2, headers=BROWSER_HEADERS, timeout=4)
-        if r2.status_code == 200:
-            for it in r2.json():
-                contract = str(it.get("contract", "")).upper().replace("_", "")
-                if not contract.endswith("USDT") or is_stock_or_tradfi_symbol(contract):
-                    continue
-                c24 = to_float(it.get("change_percentage"))
-                f_pct = normalize_funding_pct(to_float(it.get("funding_rate")) * 100.0)
-                if contract not in chg_map and abs(c24) > 0.001:
-                    chg_map[contract] = round(c24, 2)
-                if contract not in fund_map:
-                    fund_map[contract] = f_pct
-    except Exception:
-        pass
+    def _fetch_bg():
+        out_c, out_f = {}, {}
+        try:
+            u1 = clean_url(f"{SCHEME}api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES")
+            r1 = _http_get(u1, headers=BROWSER_HEADERS, timeout=4)
+            if r1.status_code == 200:
+                for it in r1.json().get("data", []):
+                    sym = str(it.get("symbol", "")).upper().strip()
+                    if not sym.endswith("USDT") or is_stock_or_tradfi_symbol(sym):
+                        continue
+                    c24 = to_float(it.get("change24h")) * 100.0
+                    f_pct = normalize_funding_pct(to_float(it.get("fundingRate")) * 100.0)
+                    if abs(c24) > 0.001:
+                        out_c[sym] = round(c24, 2)
+                    out_f[sym] = f_pct
+        except Exception:
+            pass
+        return out_c, out_f
+
+    def _fetch_gate():
+        out_c, out_f = {}, {}
+        try:
+            u2 = clean_url(f"{SCHEME}api.gateio.ws/api/v4/futures/usdt/tickers")
+            r2 = _http_get(u2, headers=BROWSER_HEADERS, timeout=4)
+            if r2.status_code == 200:
+                for it in r2.json():
+                    contract = str(it.get("contract", "")).upper().replace("_", "")
+                    if not contract.endswith("USDT") or is_stock_or_tradfi_symbol(contract):
+                        continue
+                    c24 = to_float(it.get("change_percentage"))
+                    f_pct = normalize_funding_pct(to_float(it.get("funding_rate")) * 100.0)
+                    if abs(c24) > 0.001:
+                        out_c[contract] = round(c24, 2)
+                    out_f[contract] = f_pct
+        except Exception:
+            pass
+        return out_c, out_f
+
+    with ThreadPoolExecutor(max_workers=2) as bk_ex:
+        fut_bg = bk_ex.submit(_fetch_bg)
+        fut_gt = bk_ex.submit(_fetch_gate)
+        bg_c, bg_f = fut_bg.result()
+        gt_c, gt_f = fut_gt.result()
+
+    chg_map.update(bg_c)
+    fund_map.update(bg_f)
+    for sym_k, v_c in gt_c.items():
+        if sym_k not in chg_map:
+            chg_map[sym_k] = v_c
+    for sym_k, v_f in gt_f.items():
+        if sym_k not in fund_map:
+            fund_map[sym_k] = v_f
 
     return chg_map, fund_map
 
@@ -782,7 +824,7 @@ def get_valid_bybit_linear_symbols():
                     if cursor:
                         params["cursor"] = cursor
                     url = clean_url(f"{SCHEME}{host}/v5/market/instruments-info")
-                    resp = requests.get(url, params=params, headers=BROWSER_HEADERS, timeout=2.5)
+                    resp = _http_get(url, params=params, headers=BROWSER_HEADERS, timeout=2.5)
                     if resp.status_code != 200:
                         if resp.status_code in (403, 451):
                             blocked_hits += 1
@@ -831,7 +873,7 @@ def get_valid_bybit_linear_symbols():
 
     try:
         cg_url = clean_url(f"{SCHEME}api.coingecko.com/api/v3/derivatives/exchanges/bybit?include_tickers=all")
-        cg_resp = requests.get(cg_url, headers=BROWSER_HEADERS, timeout=6)
+        cg_resp = _http_get(cg_url, headers=BROWSER_HEADERS, timeout=6)
         if cg_resp.status_code == 200:
             for t in cg_resp.json().get("tickers", []):
                 sym = str(t.get("symbol", "")).upper().strip()
@@ -932,7 +974,7 @@ def get_scanner_candidates():
         for host in BYBIT_HOST_NAMES:
             try:
                 url = clean_url(f"{SCHEME}{host}/v5/market/tickers")
-                resp = requests.get(url, params={"category": "linear"}, headers=BROWSER_HEADERS, timeout=2.5)
+                resp = _http_get(url, params={"category": "linear"}, headers=BROWSER_HEADERS, timeout=2.5)
                 if resp.status_code == 200:
                     candidates = _parse_bybit_ticker_items(resp.json().get("result", {}).get("list", []))
                     if candidates:
@@ -955,7 +997,7 @@ def get_scanner_candidates():
         chg_backup_map, fund_backup_map = _fetch_24h_change_and_funding_backup_map()
         try:
             cg_url = clean_url(f"{SCHEME}api.coingecko.com/api/v3/derivatives/exchanges/bybit?include_tickers=all")
-            cg_resp = requests.get(cg_url, headers=BROWSER_HEADERS, timeout=6)
+            cg_resp = _http_get(cg_url, headers=BROWSER_HEADERS, timeout=6)
             if cg_resp.status_code == 200:
                 for t in cg_resp.json().get("tickers", []):
                     sym = str(t.get("symbol", "")).upper().strip()
@@ -1016,7 +1058,7 @@ def get_scanner_candidates():
         else:
             try:
                 bg_url = clean_url(f"{SCHEME}api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES")
-                bg_resp = requests.get(bg_url, headers=BROWSER_HEADERS, timeout=5.0)
+                bg_resp = _http_get(bg_url, headers=BROWSER_HEADERS, timeout=5.0)
                 if bg_resp.status_code == 200:
                     for it in bg_resp.json().get("data", []):
                         sym = str(it.get("symbol", "")).upper().strip()
@@ -1091,7 +1133,7 @@ def fetch_klines(symbol, interval="5", limit=150, end_ms=None, allow_historical=
         for host in BYBIT_HOST_NAMES:
             try:
                 url = clean_url(f"{SCHEME}{host}/v5/market/kline")
-                resp = requests.get(url, params=params, headers=BROWSER_HEADERS, timeout=3.0)
+                resp = _http_get(url, params=params, headers=BROWSER_HEADERS, timeout=3.0)
                 if resp.status_code == 200:
                     df = _normalize_kline_df(
                         resp.json().get("result", {}).get("list", []),
@@ -1140,7 +1182,7 @@ def fetch_klines(symbol, interval="5", limit=150, end_ms=None, allow_historical=
             }
             if end_ms is not None:
                 bg_params["endTime"] = str(int(end_ms))
-            bg_resp = requests.get(clean_url(bg_raw_url), params=bg_params, headers=BROWSER_HEADERS, timeout=4.5)
+            bg_resp = _http_get(clean_url(bg_raw_url), params=bg_params, headers=BROWSER_HEADERS, timeout=4.5)
             if bg_resp.status_code == 200:
                 df = _normalize_kline_df(
                     bg_resp.json().get("data", []),

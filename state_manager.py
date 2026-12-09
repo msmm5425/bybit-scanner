@@ -1,11 +1,14 @@
 import os
+import re
 import json
 import time
 import copy
+import shutil
 import tempfile
 import subprocess
 import traceback
 
+import config as cfg
 from config import (
     SHORT_STATE_FILE,
     LONGTERM_STATE_FILE,
@@ -693,9 +696,119 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
     }
 
 
+_LIVE_V2_SNAPSHOT_RE = re.compile(r"^([A-Z0-9]+USDT)_(\d{10,12})\.png$")
+_LIVE_V2_RECIPE_RE = re.compile(r"^([A-Z0-9]+USDT)_(\d{10,12})_signal\.json$")
+V2_SNAPSHOTS_DIR = "snapshots"
+V2_RECIPES_DIR = "audio_recipes"
+
+
+def _parse_v2_artifact_ts(rel_dir, fname):
+    pat = _LIVE_V2_SNAPSHOT_RE if rel_dir == V2_SNAPSHOTS_DIR else _LIVE_V2_RECIPE_RE
+    m = pat.match(str(fname or ""))
+    if not m:
+        return None
+    try:
+        return int(m.group(2))
+    except Exception:
+        return None
+
+
+def _collect_new_v2_artifacts(work_root=".", remote_paths=None, now_ts=None, retention_sec=None):
+    """git reset --hard 전 로컬에 새로 생성된 실전 V2 스냅샷·레시피 바이트를 메모리 스테이징"""
+    rem = set(remote_paths or ())
+    now_v = int(now_ts if now_ts is not None else time.time())
+    ret_sec = int(retention_sec if retention_sec is not None else getattr(cfg, "V2_ARTIFACT_RETENTION_SEC", EPISODE_RETENTION_SEC))
+    staged = {}
+    for rel_dir in (V2_SNAPSHOTS_DIR, V2_RECIPES_DIR):
+        abs_dir = os.path.join(work_root, rel_dir)
+        if not os.path.isdir(abs_dir):
+            continue
+        try:
+            names = sorted(os.listdir(abs_dir))
+        except Exception:
+            continue
+        for fn in names:
+            ts_val = _parse_v2_artifact_ts(rel_dir, fn)
+            if ts_val is None:
+                continue
+            if ret_sec > 0 and (now_v - ts_val) > ret_sec:
+                continue
+            rel_posix = f"{rel_dir}/{fn}"
+            if rel_posix in rem:
+                continue
+            abs_p = os.path.join(abs_dir, fn)
+            if not os.path.isfile(abs_p):
+                continue
+            try:
+                with open(abs_p, "rb") as rf:
+                    staged[rel_posix] = rf.read()
+            except Exception:
+                pass
+    return staged
+
+
+def _stage_and_prune_v2_artifacts(staged_new, now_ts=None, work_root=".", remote_paths=None, retention_sec=None, max_per_dir=None):
+    """git reset --hard 후 신규 V2 산출물 복원·git add + 보존기간(16일)/개수(60건) 초과분 자동 정리"""
+    now_v = int(now_ts if now_ts is not None else time.time())
+    rem = set(remote_paths or ())
+    ret_sec = int(retention_sec if retention_sec is not None else getattr(cfg, "V2_ARTIFACT_RETENTION_SEC", EPISODE_RETENTION_SEC))
+    max_n = int(max_per_dir if max_per_dir is not None else getattr(cfg, "V2_MAX_TRACKED_ARTIFACTS", 60))
+
+    added_paths = []
+    for rel_posix, raw_bytes in (staged_new or {}).items():
+        abs_p = os.path.join(work_root, *rel_posix.split("/"))
+        os.makedirs(os.path.dirname(abs_p), exist_ok=True)
+        tmp_p = f"{abs_p}.tmp.{os.getpid()}"
+        try:
+            with open(tmp_p, "wb") as wf:
+                wf.write(raw_bytes)
+                wf.flush()
+            os.replace(tmp_p, abs_p)
+            added_paths.append(rel_posix)
+        except Exception:
+            try:
+                if os.path.exists(tmp_p):
+                    os.remove(tmp_p)
+            except Exception:
+                pass
+    if added_paths:
+        subprocess.run(["git", "add", "--"] + added_paths, check=False, timeout=20)
+
+    pruned_git = []
+    for rel_dir in (V2_SNAPSHOTS_DIR, V2_RECIPES_DIR):
+        abs_dir = os.path.join(work_root, rel_dir)
+        if not os.path.isdir(abs_dir):
+            continue
+        entries = []
+        try:
+            for fn in os.listdir(abs_dir):
+                ts_val = _parse_v2_artifact_ts(rel_dir, fn)
+                if ts_val is None:
+                    continue
+                entries.append((ts_val, fn, f"{rel_dir}/{fn}", os.path.join(abs_dir, fn)))
+        except Exception:
+            continue
+        entries.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        for idx, (ts_val, _fn, rel_posix, abs_p) in enumerate(entries):
+            is_expired = ret_sec > 0 and (now_v - ts_val) > ret_sec
+            is_overflow = max_n > 0 and idx >= max_n
+            if is_expired or is_overflow:
+                if rel_posix in rem or rel_posix in added_paths:
+                    pruned_git.append(rel_posix)
+                else:
+                    try:
+                        if os.path.exists(abs_p):
+                            os.remove(abs_p)
+                    except Exception:
+                        pass
+    if pruned_git:
+        subprocess.run(["git", "rm", "-f", "--ignore-unmatch", "--"] + pruned_git, check=False, timeout=20)
+    return added_paths, pruned_git
+
+
 def _git_sync_state(state_ref=None):
     """
-    [단기/장기 분리 Git 동기화 + 레거시 bot_state.json 자동 흡수·정리 + 메모리 state 제자리 재동기화]
+    [단기/장기 분리 Git 동기화 + 레거시 bot_state.json 자동 흡수·정리 + V2 스냅샷·레시피 동기화 + 메모리 state 제자리 재동기화]
     """
     is_ci = os.getenv("GITHUB_ACTIONS", "").lower() == "true"
     if not is_ci:
@@ -712,6 +825,13 @@ def _git_sync_state(state_ref=None):
                 continue
 
             now_sync = int(time.time())
+            ls_v2 = subprocess.run(
+                ["git", "ls-tree", "-r", "--name-only", "origin/main", V2_SNAPSHOTS_DIR, V2_RECIPES_DIR],
+                capture_output=True, text=True, check=False, timeout=20,
+            )
+            remote_v2_paths = {ln.strip() for ln in (ls_v2.stdout or "").splitlines() if ln.strip()} if ls_v2.returncode == 0 else set()
+            staged_v2_new = _collect_new_v2_artifacts(".", remote_paths=remote_v2_paths, now_ts=now_sync)
+
             loc_dict = load_state()
             remote_long_parsed = None
             for rf in (SHORT_STATE_FILE, LONGTERM_STATE_FILE, STATE_FILE, LEGACY_DUPLICATE_STATE_FILE):
@@ -796,6 +916,8 @@ def _git_sync_state(state_ref=None):
                 subprocess.run(["git", "add", POSTMORTEM_DB_FILE], check=False, timeout=20)
                 if postmortem is not None and hasattr(postmortem, "invalidate_cache"):
                     postmortem.invalidate_cache()
+
+            _stage_and_prune_v2_artifacts(staged_v2_new, now_ts=now_sync, work_root=".", remote_paths=remote_v2_paths)
 
             if subprocess.run(["git", "diff", "--staged", "--quiet"], check=False, timeout=20).returncode != 0:
                 commit_r = subprocess.run(
