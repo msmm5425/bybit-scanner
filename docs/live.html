@@ -252,6 +252,31 @@
     color: #94a3b8;
   }
 
+  .ctrl-btn.unlock-needed {
+    border-color: #ffd166;
+    background: rgba(255, 209, 102, 0.22);
+    color: #fef08a;
+    box-shadow: 0 0 16px rgba(255, 209, 102, 0.45);
+    animation: alertPulse 1.2s infinite ease-in-out;
+  }
+
+  .director-next-pill {
+    position: absolute;
+    right: 14px;
+    bottom: 12px;
+    z-index: 32;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    color: #bae6fd;
+    background: rgba(4, 12, 28, 0.88);
+    border: 1px solid rgba(0, 229, 255, 0.36);
+    border-radius: 7px;
+    padding: 4px 10px;
+    pointer-events: none;
+  }
+
   .handle-tag {
     font-family: 'JetBrains Mono', monospace;
     font-size: 13px;
@@ -1257,6 +1282,7 @@
         <div class="clock-box" id="hdr-clock">00:00:00 UTC</div>
         <button class="ctrl-btn" id="btn-mode" title="Cycle broadcast director mode">DIR: AUTO</button>
         <button class="ctrl-btn" id="btn-sound" title="Toggle Web Audio sci-fi alert chimes">SFX: ON</button>
+        <button class="ctrl-btn" id="btn-test-sfx" title="Preview detection alert chime">TEST SFX</button>
         <div class="handle-tag">@BCS_scanner</div>
       </div>
     </header>
@@ -1366,6 +1392,7 @@
           <div class="alert-footer-pill" id="al-countdown">SWITCHING TO LIVE CHART IN 15s...</div>
         </div>
 
+        <div class="director-next-pill" id="director-next">NEXT: LIVE CHART</div>
         <div class="director-bar-wrap">
           <div class="director-bar-fill" id="director-progress"></div>
         </div>
@@ -1464,6 +1491,7 @@
   const ALERT_DURATION_SEC = 16;
 
   let soundEnabled = (QP.get('sound') || 'on').toLowerCase() !== 'off';
+  const ambientEnabled = (QP.get('ambient') || 'on').toLowerCase() !== 'off';
   let modeLock = (QP.get('mode') || 'auto').toLowerCase(); // auto | radar | chart
   if (!['auto', 'radar', 'chart'].includes(modeLock)) modeLock = 'auto';
   const pinnedSymbolParam = (QP.get('symbol') || '').toUpperCase().trim();
@@ -1567,45 +1595,136 @@
 
   /* ================= WEB AUDIO SCI-FI SYNTHESIZER ================= */
   let audioCtx = null;
+  let pendingChimeKind = null;
+  let lastRadarPingMs = 0;
 
-  function ensureAudioCtx() {
-    if (!soundEnabled) return null;
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state !== 'running') {
-        audioCtx.resume().catch(function () {});
-      }
-      return audioCtx;
-    } catch (e) {
-      return null;
+  function updateSoundButtonState() {
+    const b = document.getElementById('btn-sound');
+    if (!b) return;
+    if (!soundEnabled) {
+      b.textContent = 'SFX: OFF';
+      b.classList.add('off');
+      b.classList.remove('unlock-needed');
+      return;
+    }
+    b.classList.remove('off');
+    const locked = !audioCtx || audioCtx.state !== 'running';
+    if (locked) {
+      b.textContent = 'CLICK FOR SFX';
+      b.classList.add('unlock-needed');
+    } else {
+      b.textContent = 'SFX: ON';
+      b.classList.remove('unlock-needed');
     }
   }
 
-  document.addEventListener('pointerdown', function () {
-    if (soundEnabled) ensureAudioCtx();
-  }, { passive: true });
+  function runWithAudio(fn, fallbackKind) {
+    if (!soundEnabled) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'running') {
+        fn(audioCtx);
+        updateSoundButtonState();
+        return;
+      }
+      if (fallbackKind) pendingChimeKind = fallbackKind;
+      audioCtx.resume().then(function () {
+        updateSoundButtonState();
+        if (audioCtx && audioCtx.state === 'running') {
+          fn(audioCtx);
+          if (pendingChimeKind === fallbackKind) pendingChimeKind = null;
+        }
+      }).catch(function () {
+        updateSoundButtonState();
+      });
+    } catch (e) {}
+  }
+
+  function unlockAudioOnGesture() {
+    if (!soundEnabled) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state !== 'running') {
+        audioCtx.resume().then(function () {
+          updateSoundButtonState();
+          if (audioCtx && audioCtx.state === 'running') {
+            if (pendingChimeKind === 'tp') { pendingChimeKind = null; playTpChime(); }
+            else if (pendingChimeKind === 'lock') { pendingChimeKind = null; playLockChime(); }
+            else { playTransitionTick(); }
+          }
+        }).catch(function () {
+          updateSoundButtonState();
+        });
+      }
+    } catch (e) {}
+  }
+
+  document.addEventListener('pointerdown', unlockAudioOnGesture, { passive: true });
+  document.addEventListener('keydown', unlockAudioOnGesture, { passive: true });
+
+  function playRadarPing() {
+    if (!soundEnabled || !ambientEnabled) return;
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    try {
+      const ctx = audioCtx;
+      const now = ctx.currentTime + 0.01;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(860, now + 0.16);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.045, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.30);
+    } catch (e) {}
+  }
+
+  function playTransitionTick() {
+    if (!soundEnabled || !ambientEnabled) return;
+    runWithAudio(function (ctx) {
+      const now = ctx.currentTime + 0.01;
+      [660, 880].forEach(function (f, i) {
+        const t0 = now + i * 0.065;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(0.065, t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.15);
+      });
+    }, null);
+  }
 
   function playLockChime() {
     state.chimeBoostUntil = Date.now() + 2600;
-    const ctx = ensureAudioCtx();
-    if (!ctx) return;
-    try {
+    runWithAudio(function (ctx) {
       const now = ctx.currentTime + 0.02;
-      // Radar sweep
+      // Radar lock-on sweep
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(380, now);
-      osc.frequency.exponentialRampToValueAtTime(980, now + 0.24);
+      osc.frequency.exponentialRampToValueAtTime(1020, now + 0.24);
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.14, now + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+      gain.gain.linearRampToValueAtTime(0.22, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.32);
+      osc.stop(now + 0.34);
 
       // Double crystalline lock-on ping
       [0.24, 0.38].forEach(function (off, idx) {
@@ -1614,21 +1733,19 @@
         pOsc.type = 'triangle';
         pOsc.frequency.setValueAtTime(idx === 0 ? 1318.5 : 1760.0, now + off);
         pGain.gain.setValueAtTime(0.001, now + off);
-        pGain.gain.linearRampToValueAtTime(0.16, now + off + 0.015);
-        pGain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.24);
+        pGain.gain.linearRampToValueAtTime(0.24, now + off + 0.015);
+        pGain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.28);
         pOsc.connect(pGain);
         pGain.connect(ctx.destination);
         pOsc.start(now + off);
-        pOsc.stop(now + off + 0.26);
+        pOsc.stop(now + off + 0.30);
       });
-    } catch (e) {}
+    }, 'lock');
   }
 
   function playTpChime() {
     state.chimeBoostUntil = Date.now() + 3000;
-    const ctx = ensureAudioCtx();
-    if (!ctx) return;
-    try {
+    runWithAudio(function (ctx) {
       const now = ctx.currentTime + 0.02;
       const notes = [523.25, 659.25, 783.99, 987.77, 1174.66]; // C5 E5 G5 B5 D6
       notes.forEach(function (freq, i) {
@@ -1638,31 +1755,47 @@
         osc.type = i % 2 === 0 ? 'triangle' : 'sine';
         osc.frequency.setValueAtTime(freq, t0);
         gain.gain.setValueAtTime(0.001, t0);
-        gain.gain.linearRampToValueAtTime(0.14, t0 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.38);
+        gain.gain.linearRampToValueAtTime(0.20, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.42);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(t0);
-        osc.stop(t0 + 0.40);
+        osc.stop(t0 + 0.45);
       });
-    } catch (e) {}
+    }, 'tp');
   }
 
   /* ================= HEADER CONTROLS & EQUALIZER ================= */
   const btnSound = document.getElementById('btn-sound');
+  const btnTestSfx = document.getElementById('btn-test-sfx');
   const btnMode = document.getElementById('btn-mode');
 
   function syncControlButtons() {
-    btnSound.textContent = soundEnabled ? 'SFX: ON' : 'SFX: OFF';
-    btnSound.classList.toggle('off', !soundEnabled);
+    updateSoundButtonState();
     btnMode.textContent = 'DIR: ' + modeLock.toUpperCase();
   }
 
-  btnSound.addEventListener('click', function () {
+  btnSound.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    if (soundEnabled && (!audioCtx || audioCtx.state !== 'running')) {
+      // First click unlocks audio instead of turning it off
+      playLockChime();
+      return;
+    }
     soundEnabled = !soundEnabled;
     syncControlButtons();
     if (soundEnabled) playLockChime();
   });
+
+  if (btnTestSfx) {
+    btnTestSfx.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      soundEnabled = true;
+      syncControlButtons();
+      playLockChime();
+      setTimeout(function () { if (soundEnabled) playTpChime(); }, 720);
+    });
+  }
 
   btnMode.addEventListener('click', function () {
     const order = ['auto', 'radar', 'chart'];
@@ -2657,11 +2790,15 @@
 
   /* ================= DIRECTOR SCENE CONTROLLER ================= */
   function switchScene(nextScene) {
+    const changed = state.scene !== nextScene;
     state.scene = nextScene;
     state.sceneStartMs = Date.now();
     document.getElementById('scene-radar').classList.toggle('active', nextScene === 'radar');
     document.getElementById('scene-chart').classList.toggle('active', nextScene === 'chart');
     document.getElementById('scene-alert').classList.toggle('active', nextScene === 'alert');
+    if (changed && nextScene !== 'alert') {
+      playTransitionTick();
+    }
     updateAgentStats();
     renderWatchlist();
   }
@@ -2669,10 +2806,12 @@
   function tickDirector(nowMs) {
     const elapsedSec = (nowMs - state.sceneStartMs) / 1000;
     const barEl = document.getElementById('director-progress');
+    const nextEl = document.getElementById('director-next');
 
     if (state.scene === 'alert' && state.alertActive) {
       const rem = Math.max(0, Math.ceil(ALERT_DURATION_SEC - elapsedSec));
       document.getElementById('al-countdown').textContent = 'SWITCHING TO LIVE CHART IN ' + rem + 's...';
+      if (nextEl) nextEl.textContent = 'BREAKING ALERT · ' + rem + 's';
       barEl.style.width = Math.min(100, (elapsedSec / ALERT_DURATION_SEC) * 100).toFixed(1) + '%';
       if (elapsedSec >= ALERT_DURATION_SEC) {
         if (state.alertQueue.length > 0) {
@@ -2686,17 +2825,32 @@
       return;
     }
 
+    // Periodic soft cyber radar sonar ping while scanning
+    if (state.scene === 'radar' && (nowMs - lastRadarPingMs) >= 6000) {
+      lastRadarPingMs = nowMs;
+      playRadarPing();
+    }
+
     if (modeLock === 'radar') {
       barEl.style.width = '100%';
+      if (nextEl) nextEl.textContent = 'LOCKED: AI RADAR';
       return;
     }
 
     if (modeLock === 'chart') {
       const prog = Math.min(100, (elapsedSec / CHART_DURATION_SEC) * 100);
       barEl.style.width = prog.toFixed(1) + '%';
+      const remC = Math.max(0, Math.ceil(CHART_DURATION_SEC - elapsedSec));
+      if (nextEl) {
+        const nxt = state.activeSignals.length > 1
+          ? state.activeSignals[(state.chartIdx + 1) % state.activeSignals.length].base
+          : stripUsdt(state.currentChartSymbol || 'BTCUSDT');
+        nextEl.textContent = pinnedSymbolParam ? ('LOCKED: $' + stripUsdt(pinnedSymbolParam)) : ('NEXT: $' + nxt + ' · ' + remC + 's');
+      }
       if (elapsedSec >= CHART_DURATION_SEC && state.activeSignals.length > 1 && !pinnedSymbolParam) {
         state.chartIdx = (state.chartIdx + 1) % state.activeSignals.length;
         state.sceneStartMs = nowMs;
+        playTransitionTick();
         loadChartForSymbol(state.activeSignals[state.chartIdx].symbol);
       }
       return;
@@ -2705,6 +2859,12 @@
     // AUTO DIRECTOR: Radar (18s) <-> Active Coin Chart (22s)
     if (state.scene === 'radar') {
       barEl.style.width = Math.min(100, (elapsedSec / RADAR_DURATION_SEC) * 100).toFixed(1) + '%';
+      const remR = Math.max(0, Math.ceil(RADAR_DURATION_SEC - elapsedSec));
+      const upIdx = state.activeSignals.length > 0 ? (state.chartIdx % state.activeSignals.length) : -1;
+      const upSym = upIdx >= 0 ? state.activeSignals[upIdx].base : 'BTC';
+      if (nextEl) {
+        nextEl.textContent = 'NEXT CHART: $' + upSym + ' (' + (upIdx >= 0 ? (upIdx + 1) + '/' + state.activeSignals.length : 'LIVE') + ') · ' + remR + 's';
+      }
       if (elapsedSec >= RADAR_DURATION_SEC) {
         let nextSym = 'BTCUSDT';
         if (state.activeSignals.length > 0) {
@@ -2717,6 +2877,8 @@
       }
     } else if (state.scene === 'chart') {
       barEl.style.width = Math.min(100, (elapsedSec / CHART_DURATION_SEC) * 100).toFixed(1) + '%';
+      const remCh = Math.max(0, Math.ceil(CHART_DURATION_SEC - elapsedSec));
+      if (nextEl) nextEl.textContent = 'NEXT: AI RADAR SCAN · ' + remCh + 's';
       // Periodically refresh active chart klines every 15s
       if (nowMs - state.lastKlineFetchMs >= 15000 && state.currentChartSymbol) {
         loadChartForSymbol(state.currentChartSymbol);
@@ -3098,6 +3260,18 @@
 
   /* ================= BOOT SEQUENCE ================= */
   async function boot() {
+    // Attempt immediate AudioContext probe (succeeds auto in OBS; flags unlock pill in Chrome)
+    if (soundEnabled) {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          audioCtx = new AC();
+          audioCtx.resume().then(updateSoundButtonState).catch(updateSoundButtonState);
+        }
+      } catch (e) {}
+    }
+    updateSoundButtonState();
+
     await Promise.all([fetchScannerStates(), fetchBybitTickers()]);
     connectBybitWS();
 
