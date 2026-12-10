@@ -3554,6 +3554,8 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertIn("LightweightCharts", live_txt)
         self.assertIn("SCAN_INTERVAL_SEC", live_txt)
         self.assertIn("Number(QP.get('scanSec')) || 6", live_txt)
+        self.assertIn("currentTf", live_txt)
+        self.assertIn("marqueeScroll 85s", live_txt)
         self.assertIn("/v5/market/instruments-info?category=linear&limit=1000", live_txt)
         self.assertIn("cryptoAllowedSet", live_txt)
         self.assertIn("id=\"radar-cv\"", live_txt)

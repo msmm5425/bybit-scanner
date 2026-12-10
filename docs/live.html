@@ -1154,7 +1154,7 @@
     gap: 32px;
     white-space: nowrap;
     padding-left: 100%;
-    animation: marqueeScroll 68s linear infinite;
+    animation: marqueeScroll 85s linear infinite;
     font-family: 'JetBrains Mono', monospace;
     font-size: 13px;
     font-weight: 700;
@@ -1489,6 +1489,7 @@
     scanStepStartMs: Date.now(),
     holdUntilMs: 0,
     currentSymbol: 'BTCUSDT',
+    currentTf: '15',
     prefetchedKey: '',
     scannedPairs: 200,
     marketBreadthPct: 50,
@@ -2338,8 +2339,8 @@
     return out;
   }
 
-  async function fetchBybitKlines(symbol, isLongTerm) {
-    const interval = isLongTerm ? '60' : '15';
+  async function fetchBybitKlines(symbol, tfInterval) {
+    const interval = (tfInterval === '60' || tfInterval === true) ? '60' : '15';
     const cacheKey = symbol + ':' + interval;
     const cached = state.klineCache.get(cacheKey);
     if (cached && (Date.now() - cached.fetchedAt) < 25000) {
@@ -2371,7 +2372,7 @@
       });
     }
 
-    if (state.klineCache.size > 36) {
+    if (state.klineCache.size > 60) {
       const oldestKey = state.klineCache.keys().next().value;
       state.klineCache.delete(oldestKey);
     }
@@ -2381,6 +2382,7 @@
 
   function refreshCurrentSymbolHeader() {
     const sym = state.currentSymbol || 'BTCUSDT';
+    const tfLabel = state.currentTf === '60' ? '1H' : '15M';
     const sig = state.activeBySym.get(sym) || null;
     const tk = state.tickerMap.get(sym);
     const liveP = tk ? tk.lastPrice : (lastCandleBar ? lastCandleBar.close : 0);
@@ -2388,8 +2390,11 @@
     document.getElementById('ch-sym').textContent = '$' + sym;
     const stEl = document.getElementById('ch-status');
     if (sig) {
-      stEl.textContent = 'DETECTED SIGNAL ★';
+      stEl.textContent = 'DETECTED ★ · ' + tfLabel;
       stEl.className = 'tag-pill tag-detected';
+    } else if (state.currentTf === '60') {
+      stEl.textContent = 'LIVE SCAN · 1H';
+      stEl.className = 'tag-pill tag-macro';
     } else {
       stEl.textContent = 'LIVE SCAN · 15M';
       stEl.className = 'tag-pill tag-scan';
@@ -2398,7 +2403,10 @@
     document.getElementById('ch-context').textContent = sig
       ? sig.hookEn
       : 'Real-time sequential Bybit perpetual market scan — evaluating momentum & liquidity';
-    document.getElementById('wm-tf').textContent = 'BYBIT PERPETUAL · ' + (sig && sig.isLong ? '1H' : '15M') + ' LIVE';
+    const wmTf = document.getElementById('wm-tf');
+    wmTf.textContent = 'BYBIT PERPETUAL · ' + tfLabel + ' LIVE';
+    wmTf.style.color = state.currentTf === '60' ? '#fde68a' : '#67e8f9';
+    wmTf.style.borderColor = state.currentTf === '60' ? 'rgba(255, 209, 102, 0.48)' : 'rgba(0, 229, 255, 0.36)';
     document.getElementById('ch-live').textContent = liveP > 0 ? fmtPrice(liveP) : '--';
 
     const k2Lbl = document.getElementById('ch-kpi2-lbl');
@@ -2467,20 +2475,26 @@
     }
   }
 
-  async function loadChartForSymbol(symbol) {
+  async function loadChartForSymbol(symbol, tfInterval) {
     const targetSym = symbol || 'BTCUSDT';
+    const tf = tfInterval === '60' ? '60' : '15';
     const sig = state.activeBySym.get(targetSym) || null;
-    const isLong = !!(sig && sig.isLong);
 
     state.currentSymbol = targetSym;
+    state.currentTf = tf;
     state.lastKlineFetchMs = Date.now();
     syncWsSubscriptions();
     refreshCurrentSymbolHeader();
     renderWatchlist();
 
+    // Preload 1H candles immediately when 15M starts so the 3s -> 1H flip is 0ms flicker-free
+    if (tf === '15') {
+      fetchBybitKlines(targetSym, '60');
+    }
+
     if (!ensureTvChart()) return;
-    const bars = await fetchBybitKlines(targetSym, isLong);
-    if (state.currentSymbol !== targetSym || bars.length === 0) return;
+    const bars = await fetchBybitKlines(targetSym, tf);
+    if (state.currentSymbol !== targetSym || state.currentTf !== tf || bars.length === 0) return;
 
     const refPrice = sig ? sig.entryPrice : bars[bars.length - 1].close;
     const prec = pricePrecision(refPrice);
@@ -2572,17 +2586,19 @@
 
   function focusSymbol(symbol, holdSec) {
     state.currentSymbol = symbol;
+    state.currentTf = '15';
     state.scanStepStartMs = Date.now();
     state.holdUntilMs = holdSec ? (Date.now() + holdSec * 1000) : 0;
     const idx = state.scanUniverse.indexOf(symbol);
     if (idx >= 0) state.scanIdx = idx;
-    loadChartForSymbol(symbol);
+    loadChartForSymbol(symbol, '15');
   }
 
-  /* ================= 10-SECOND SEQUENTIAL BYBIT SCAN ENGINE ================= */
+  /* ================= 6-SECOND DUAL-TF (3s 15M + 3s 1H) BYBIT SCAN ENGINE ================= */
   function tickScannerScheduler(nowMs) {
     const barEl = document.getElementById('scan-progress');
     const timerEl = document.getElementById('next-scan-timer');
+    const halfSec = SCAN_INTERVAL_SEC / 2;
 
     // Breaking new detection overlay countdown
     if (state.alertActive) {
@@ -2595,23 +2611,21 @@
       return;
     }
 
-    // Soft radar sonar ping midway through each 6s coin scan
-    const pingEveryMs = Math.max(3000, Math.round(SCAN_INTERVAL_SEC * 1000));
-    if ((nowMs - lastRadarPingMs) >= pingEveryMs && (nowMs - state.scanStepStartMs) >= (pingEveryMs * 0.45)) {
-      lastRadarPingMs = nowMs;
-      playRadarPing();
-    }
-
     if (scanPaused) {
       barEl.style.width = '100%';
       timerEl.textContent = 'SCAN PAUSED';
       return;
     }
 
-    // Manual/Alert focus hold countdown before resuming 10s scan
+    // Manual/Alert focus hold countdown (still alternates 15M <-> 1H every 3s!)
     if (state.holdUntilMs > nowMs) {
       const remHold = Math.ceil((state.holdUntilMs - nowMs) / 1000);
-      timerEl.textContent = 'FOCUS HOLD: ' + remHold + 's';
+      const holdElap = (nowMs - state.scanStepStartMs) / 1000;
+      const wantTf = (Math.floor(holdElap / halfSec) % 2 === 0) ? '15' : '60';
+      if (state.currentTf !== wantTf) {
+        loadChartForSymbol(state.currentSymbol, wantTf);
+      }
+      timerEl.textContent = 'FOCUS (' + (wantTf === '60' ? '1H' : '15M') + ') · ' + remHold + 's';
       barEl.style.width = '100%';
       return;
     }
@@ -2622,22 +2636,34 @@
 
     const nextIdx = state.scanUniverse.length > 0 ? ((state.scanIdx + 1) % state.scanUniverse.length) : 0;
     const nextSym = state.scanUniverse[nextIdx] || 'BTCUSDT';
-    timerEl.textContent = 'NEXT: $' + stripUsdt(nextSym) + ' · ' + remSec + 's';
 
-    // Prefetch next coin's klines 2s early for zero-flicker 6s transitions
-    if (elapsedSec >= Math.max(1.5, SCAN_INTERVAL_SEC - 2.0) && state.prefetchedKey !== nextSym) {
-      state.prefetchedKey = nextSym;
-      const nextSig = state.activeBySym.get(nextSym);
-      fetchBybitKlines(nextSym, !!(nextSig && nextSig.isLong));
+    // Flip same coin from 15M -> 1H exactly halfway (at 3.0s of 6.0s)
+    if (elapsedSec >= halfSec && state.currentTf !== '60') {
+      lastRadarPingMs = nowMs;
+      playRadarPing();
+      loadChartForSymbol(state.currentSymbol, '60');
     }
 
-    // Switch to next Bybit coin every 10 seconds
+    if (state.currentTf === '15') {
+      const to1h = Math.max(1, Math.ceil(halfSec - elapsedSec));
+      timerEl.textContent = '15M -> 1H IN ' + to1h + 's · NEXT $' + stripUsdt(nextSym);
+    } else {
+      timerEl.textContent = '1H LIVE · NEXT $' + stripUsdt(nextSym) + ' (' + remSec + 's)';
+    }
+
+    // Prefetch next coin's 15M klines 2s early for zero-flicker transitions
+    if (elapsedSec >= Math.max(1.5, SCAN_INTERVAL_SEC - 2.0) && state.prefetchedKey !== nextSym) {
+      state.prefetchedKey = nextSym;
+      fetchBybitKlines(nextSym, '15');
+    }
+
+    // Switch to next Bybit crypto coin every 6 seconds (starting on 15M)
     if (elapsedSec >= SCAN_INTERVAL_SEC && state.scanUniverse.length > 0) {
       state.scanIdx = nextIdx;
       state.scanStepStartMs = nowMs;
       state.prefetchedKey = '';
       playScanTick();
-      loadChartForSymbol(nextSym);
+      loadChartForSymbol(nextSym, '15');
     }
   }
 
@@ -2981,10 +3007,10 @@
     await Promise.all([fetchScannerStates(), fetchBybitTickers()]);
     connectBybitWS();
 
-    // Start sequential 6-second Bybit crypto live scan immediately
+    // Start sequential 6-second (3s 15M + 3s 1H) Bybit crypto live scan immediately
     const startSym = state.scanUniverse[0] || 'BTCUSDT';
     state.scanStepStartMs = Date.now();
-    loadChartForSymbol(startSym);
+    loadChartForSymbol(startSym, '15');
 
     // Optional instant demo alert preview (?demo=alert)
     if (demoMode === 'alert') {
