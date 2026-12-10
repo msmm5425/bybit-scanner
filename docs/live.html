@@ -1231,8 +1231,9 @@
       <div class="top-right">
         <div class="clock-box" id="hdr-clock">00:00:00 UTC</div>
         <button class="ctrl-btn" id="btn-scan-mode" title="Toggle 6s live Bybit scan vs pause">SCAN: 6S</button>
+        <button class="ctrl-btn" id="btn-bgm" title="Toggle Track 10 copyright-free BGM">BGM: ON</button>
         <button class="ctrl-btn" id="btn-sound" title="Toggle Web Audio sci-fi SFX">SFX: ON</button>
-        <button class="ctrl-btn" id="btn-test-sfx" title="Play audio check chime">TEST SFX</button>
+        <button class="ctrl-btn" id="btn-test-sfx" title="Play detection chime with BGM ducking">TEST SFX</button>
       </div>
     </header>
 
@@ -1473,6 +1474,9 @@
   }
 
   let soundEnabled = (QP.get('sound') || 'on').toLowerCase() !== 'off';
+  let bgmEnabled = soundEnabled && (QP.get('bgm') || 'on').toLowerCase() !== 'off';
+  const bgmVolParam = Number(QP.get('bgmVol'));
+  const bgmUserVol = (isFinite(bgmVolParam) && bgmVolParam >= 0 && bgmVolParam <= 100) ? (bgmVolParam / 100) : 0.48;
   const ambientEnabled = (QP.get('ambient') || 'on').toLowerCase() !== 'off';
   let scanPaused = false;
   const demoMode = (QP.get('demo') || '').toLowerCase();
@@ -1582,46 +1586,312 @@
       .replace(/"/g, '&quot;');
   }
 
-  /* ================= WEB AUDIO SCI-FI ENGINE ================= */
+  /* ================= WEB AUDIO SCI-FI + TRACK #10 BGM ENGINE ================= */
+  // Track #10: Golden Bull Uplifting Pulse (116 BPM · Dmaj9 - Bm7 - Gmaj7 - A6 · 0% copyright risk)
   let audioCtx = null;
+  let audioMaster = null;
+  let bgmGain = null;
+  let bgmDelay = null;
+  let audioAnalyser = null;
+  let audioFreqBins = null;
+  let drumNoiseBuf = null;
+  let bgmTimer = null;
+  let bgmStepIdx = 0;
+  let bgmNextTime = 0;
   let pendingChime = false;
   let lastRadarPingMs = 0;
 
-  function updateSoundButtonState() {
-    const b = document.getElementById('btn-sound');
-    if (!b) return;
-    if (!soundEnabled) {
-      b.textContent = 'SFX: OFF';
-      b.classList.add('off');
-      b.classList.remove('unlock-needed');
-      return;
+  function midiToHz(m) {
+    return 440 * Math.pow(2, (m - 69) / 12);
+  }
+
+  function bgmBaseGain() {
+    return bgmUserVol * 0.48;
+  }
+
+  function initAudioGraph() {
+    if (audioCtx) return audioCtx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.008;
+    comp.release.value = 0.18;
+
+    const warmth = audioCtx.createBiquadFilter();
+    warmth.type = 'lowpass';
+    warmth.frequency.value = 8800;
+
+    audioMaster = audioCtx.createGain();
+    audioMaster.gain.value = 0.92;
+
+    bgmGain = audioCtx.createGain();
+    bgmGain.gain.value = bgmEnabled ? bgmBaseGain() : 0.0001;
+
+    // Dotted-8th stereo-feel echo synced to 116 BPM
+    const stepDur116 = (60 / 116) / 4;
+    bgmDelay = audioCtx.createDelay(1.0);
+    bgmDelay.delayTime.value = stepDur116 * 3;
+    const delayFb = audioCtx.createGain();
+    delayFb.gain.value = 0.26;
+    const delayFlt = audioCtx.createBiquadFilter();
+    delayFlt.type = 'lowpass';
+    delayFlt.frequency.value = 2200;
+    const delayWet = audioCtx.createGain();
+    delayWet.gain.value = 0.24;
+
+    bgmDelay.connect(delayFlt);
+    delayFlt.connect(delayFb);
+    delayFb.connect(bgmDelay);
+    delayFlt.connect(delayWet);
+    delayWet.connect(bgmGain);
+
+    audioAnalyser = audioCtx.createAnalyser();
+    audioAnalyser.fftSize = 64;
+    audioFreqBins = new Uint8Array(audioAnalyser.frequencyBinCount);
+
+    bgmGain.connect(warmth);
+    warmth.connect(comp);
+    comp.connect(audioMaster);
+    audioMaster.connect(audioAnalyser);
+    audioAnalyser.connect(audioCtx.destination);
+
+    // Shared white-noise buffer for clean drums (zero per-step allocation)
+    const nLen = audioCtx.sampleRate;
+    drumNoiseBuf = audioCtx.createBuffer(1, nLen, audioCtx.sampleRate);
+    const chData = drumNoiseBuf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) chData[i] = Math.random() * 2 - 1;
+
+    return audioCtx;
+  }
+
+  function scheduleBgmTrack10Step(step, t, stepDur) {
+    if (!audioCtx || !bgmGain || !bgmEnabled) return;
+    const bar = Math.floor(step / 16) % 4;
+    const s = step % 16;
+    const chords = [
+      [50, 54, 57, 61, 64], // Dmaj9
+      [47, 50, 54, 57, 61], // Bm7
+      [55, 59, 62, 66, 69], // Gmaj7
+      [57, 61, 64, 66, 69]  // A6
+    ];
+    const roots = [38, 35, 43, 45];
+    const ch = chords[bar];
+
+    // Warm uplifting detuned pad chord on downbeat
+    if (s === 0) {
+      const dur = stepDur * 15.5;
+      const per = 0.25 / ch.length;
+      ch.forEach(function (m) {
+        [-5, 5].forEach(function (det) {
+          const osc = audioCtx.createOscillator();
+          const flt = audioCtx.createBiquadFilter();
+          const g = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(midiToHz(m), t);
+          osc.detune.value = det;
+          flt.type = 'lowpass';
+          flt.frequency.setValueAtTime(1850, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(per * 0.5, t + 0.26);
+          g.gain.setValueAtTime(per * 0.45, t + dur * 0.72);
+          g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(flt); flt.connect(g);
+          g.connect(bgmGain); g.connect(bgmDelay);
+          osc.start(t); osc.stop(t + dur + 0.05);
+        });
+      });
     }
-    b.classList.remove('off');
+
+    // Pumping uplifting analog bass on 8th notes
+    if (s % 2 === 0) {
+      const bDur = stepDur * 1.6;
+      const osc = audioCtx.createOscillator();
+      const sub = audioCtx.createOscillator();
+      const flt = audioCtx.createBiquadFilter();
+      const g = audioCtx.createGain();
+      const hz = midiToHz(roots[bar]);
+      const cut = (s % 4 === 0) ? 560 : 340;
+      osc.type = 'sawtooth';
+      sub.type = 'sine';
+      osc.frequency.setValueAtTime(hz, t);
+      sub.frequency.setValueAtTime(hz * 0.5, t);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(cut, t);
+      flt.frequency.exponentialRampToValueAtTime(180, t + bDur);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.23, t + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t + bDur);
+      osc.connect(flt); sub.connect(flt); flt.connect(g); g.connect(bgmGain);
+      osc.start(t); sub.start(t);
+      osc.stop(t + bDur + 0.03); sub.stop(t + bDur + 0.03);
+    }
+
+    // Clean 4-on-the-floor pulse kick
+    if (s % 4 === 0) {
+      const kOsc = audioCtx.createOscillator();
+      const kG = audioCtx.createGain();
+      kOsc.type = 'sine';
+      kOsc.frequency.setValueAtTime(132, t);
+      kOsc.frequency.exponentialRampToValueAtTime(42, t + 0.095);
+      kG.gain.setValueAtTime(0.32, t);
+      kG.gain.exponentialRampToValueAtTime(0.001, t + 0.27);
+      kOsc.connect(kG); kG.connect(bgmGain);
+      kOsc.start(t); kOsc.stop(t + 0.29);
+    }
+
+    // Crisp snare on 2 & 4
+    if ((s === 4 || s === 12) && drumNoiseBuf) {
+      const src = audioCtx.createBufferSource();
+      src.buffer = drumNoiseBuf;
+      const flt = audioCtx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = 2100;
+      flt.Q.value = 1.1;
+      const sg = audioCtx.createGain();
+      sg.gain.setValueAtTime(0.12, t);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      src.connect(flt); flt.connect(sg); sg.connect(bgmGain);
+      src.start(t); src.stop(t + 0.15);
+    }
+
+    // Airy offbeat hi-hat
+    if (s % 2 === 1 && drumNoiseBuf) {
+      const src = audioCtx.createBufferSource();
+      src.buffer = drumNoiseBuf;
+      const flt = audioCtx.createBiquadFilter();
+      flt.type = 'highpass';
+      flt.frequency.value = 7200;
+      const hg = audioCtx.createGain();
+      const hDur = (s === 15) ? 0.12 : 0.035;
+      hg.gain.setValueAtTime(0.042, t);
+      hg.gain.exponentialRampToValueAtTime(0.001, t + hDur);
+      src.connect(flt); flt.connect(hg); hg.connect(bgmGain);
+      src.start(t); src.stop(t + hDur + 0.02);
+    }
+
+    // Ascending Golden Bull arpeggio sparkle
+    const upSeq = [0, 1, 2, 3, 4, 3, 2, 4];
+    const arpMidi = ch[upSeq[s % 8]] + (s >= 8 ? 12 : 0);
+    const pDur = stepDur * 1.5;
+    const pOsc = audioCtx.createOscillator();
+    const pFlt = audioCtx.createBiquadFilter();
+    const pG = audioCtx.createGain();
+    pOsc.type = 'triangle';
+    pOsc.frequency.setValueAtTime(midiToHz(arpMidi), t);
+    pFlt.type = 'lowpass';
+    pFlt.frequency.setValueAtTime(3200, t);
+    pFlt.frequency.exponentialRampToValueAtTime(780, t + pDur);
+    pG.gain.setValueAtTime(0.001, t);
+    pG.gain.linearRampToValueAtTime(0.095, t + 0.008);
+    pG.gain.exponentialRampToValueAtTime(0.001, t + pDur);
+    pOsc.connect(pFlt); pFlt.connect(pG);
+    pG.connect(bgmGain); pG.connect(bgmDelay);
+    pOsc.start(t); pOsc.stop(t + pDur + 0.04);
+  }
+
+  function startBgmLoop() {
+    if (!bgmEnabled) return;
+    const ctx = initAudioGraph();
+    if (!ctx || ctx.state !== 'running') return;
+    if (bgmGain) {
+      bgmGain.gain.setTargetAtTime(bgmBaseGain(), ctx.currentTime, 0.08);
+    }
+    if (bgmTimer) return;
+    const stepDur = (60 / 116) / 4;
+    bgmNextTime = ctx.currentTime + 0.06;
+    bgmTimer = setInterval(function () {
+      if (!audioCtx || !bgmEnabled || audioCtx.state !== 'running') return;
+      // Guard catch-up burst if tab was throttled
+      if (audioCtx.currentTime - bgmNextTime > 0.5) {
+        bgmNextTime = audioCtx.currentTime + 0.05;
+      }
+      while (bgmNextTime < audioCtx.currentTime + 0.14) {
+        scheduleBgmTrack10Step(bgmStepIdx, bgmNextTime, stepDur);
+        bgmNextTime += stepDur;
+        bgmStepIdx++;
+      }
+    }, 30);
+  }
+
+  function stopBgmLoop() {
+    if (bgmTimer) {
+      clearInterval(bgmTimer);
+      bgmTimer = null;
+    }
+    if (bgmGain && audioCtx) {
+      bgmGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
+    }
+  }
+
+  function duckBgmForAlert(now) {
+    if (!bgmGain || !bgmEnabled || !audioCtx) return;
+    const base = bgmBaseGain();
+    bgmGain.gain.cancelScheduledValues(now);
+    bgmGain.gain.setValueAtTime(bgmGain.gain.value, now);
+    bgmGain.gain.linearRampToValueAtTime(base * 0.28, now + 0.12);
+    bgmGain.gain.setValueAtTime(base * 0.28, now + 0.90);
+    bgmGain.gain.linearRampToValueAtTime(base, now + 1.65);
+  }
+
+  function updateSoundButtonState() {
+    const bSfx = document.getElementById('btn-sound');
+    const bBgm = document.getElementById('btn-bgm');
     const locked = !audioCtx || audioCtx.state !== 'running';
-    if (locked) {
-      b.textContent = 'CLICK FOR SFX';
-      b.classList.add('unlock-needed');
-    } else {
-      b.textContent = 'SFX: ON';
-      b.classList.remove('unlock-needed');
+
+    if (bBgm) {
+      if (!bgmEnabled) {
+        bBgm.textContent = 'BGM: OFF';
+        bBgm.classList.add('off');
+        bBgm.classList.remove('unlock-needed');
+      } else if (locked) {
+        bBgm.textContent = 'CLICK FOR BGM';
+        bBgm.classList.remove('off');
+        bBgm.classList.add('unlock-needed');
+      } else {
+        bBgm.textContent = 'BGM: ON';
+        bBgm.classList.remove('off');
+        bBgm.classList.remove('unlock-needed');
+      }
+    }
+
+    if (bSfx) {
+      if (!soundEnabled) {
+        bSfx.textContent = 'SFX: OFF';
+        bSfx.classList.add('off');
+        bSfx.classList.remove('unlock-needed');
+      } else if (locked && !bgmEnabled) {
+        bSfx.textContent = 'CLICK FOR SFX';
+        bSfx.classList.remove('off');
+        bSfx.classList.add('unlock-needed');
+      } else {
+        bSfx.textContent = 'SFX: ON';
+        bSfx.classList.remove('off');
+        bSfx.classList.remove('unlock-needed');
+      }
     }
   }
 
   function runWithAudio(fn, queueIfLocked) {
     if (!soundEnabled) return;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'running') {
-        fn(audioCtx);
+      const ctx = initAudioGraph();
+      if (!ctx) return;
+      if (ctx.state === 'running') {
+        fn(ctx);
+        if (bgmEnabled) startBgmLoop();
         updateSoundButtonState();
         return;
       }
       if (queueIfLocked) pendingChime = true;
-      audioCtx.resume().then(function () {
+      ctx.resume().then(function () {
         updateSoundButtonState();
         if (audioCtx && audioCtx.state === 'running') {
+          if (bgmEnabled) startBgmLoop();
           fn(audioCtx);
           if (queueIfLocked) pendingChime = false;
         }
@@ -1630,19 +1900,21 @@
   }
 
   function unlockAudioOnGesture() {
-    if (!soundEnabled) return;
+    if (!soundEnabled && !bgmEnabled) return;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state !== 'running') {
-        audioCtx.resume().then(function () {
+      const ctx = initAudioGraph();
+      if (!ctx) return;
+      if (ctx.state !== 'running') {
+        ctx.resume().then(function () {
           updateSoundButtonState();
           if (audioCtx && audioCtx.state === 'running') {
+            if (bgmEnabled) startBgmLoop();
             if (pendingChime) { pendingChime = false; playLockChime(); }
-            else { playScanTick(); }
           }
         }).catch(updateSoundButtonState);
+      } else if (bgmEnabled) {
+        startBgmLoop();
+        updateSoundButtonState();
       }
     } catch (e) {}
   }
@@ -1654,6 +1926,7 @@
     if (!soundEnabled || !ambientEnabled) return;
     runWithAudio(function (ctx) {
       const now = ctx.currentTime + 0.01;
+      const lvl = bgmEnabled ? 0.032 : 0.06;
       [620, 840].forEach(function (freq, idx) {
         const t0 = now + idx * 0.06;
         const osc = ctx.createOscillator();
@@ -1661,12 +1934,12 @@
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, t0);
         gain.gain.setValueAtTime(0.001, t0);
-        gain.gain.linearRampToValueAtTime(0.06, t0 + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
+        gain.gain.linearRampToValueAtTime(lvl, t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(audioMaster || ctx.destination);
         osc.start(t0);
-        osc.stop(t0 + 0.14);
+        osc.stop(t0 + 0.13);
       });
     }, false);
   }
@@ -1683,12 +1956,12 @@
       osc.frequency.setValueAtTime(480, now);
       osc.frequency.exponentialRampToValueAtTime(760, now + 0.15);
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.04, now + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      gain.gain.linearRampToValueAtTime(bgmEnabled ? 0.024 : 0.04, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(audioMaster || ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.26);
+      osc.stop(now + 0.24);
     } catch (e) {}
   }
 
@@ -1696,6 +1969,7 @@
     state.chimeBoostUntil = Date.now() + 2600;
     runWithAudio(function (ctx) {
       const now = ctx.currentTime + 0.02;
+      duckBgmForAlert(now);
       // Radar lock-on sweep
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -1703,10 +1977,10 @@
       osc.frequency.setValueAtTime(380, now);
       osc.frequency.exponentialRampToValueAtTime(1040, now + 0.24);
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.22, now + 0.04);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.04);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(audioMaster || ctx.destination);
       osc.start(now);
       osc.stop(now + 0.34);
 
@@ -1717,20 +1991,43 @@
         pOsc.type = 'triangle';
         pOsc.frequency.setValueAtTime(idx === 0 ? 1318.5 : 1760.0, now + off);
         pGain.gain.setValueAtTime(0.001, now + off);
-        pGain.gain.linearRampToValueAtTime(0.24, now + off + 0.015);
-        pGain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.28);
+        pGain.gain.linearRampToValueAtTime(0.26, now + off + 0.015);
+        pGain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.30);
         pOsc.connect(pGain);
-        pGain.connect(ctx.destination);
+        pGain.connect(audioMaster || ctx.destination);
         pOsc.start(now + off);
-        pOsc.stop(now + off + 0.30);
+        pOsc.stop(now + off + 0.32);
       });
     }, true);
   }
 
   /* ================= HEADER CONTROLS & EQUALIZER ================= */
+  const btnBgm = document.getElementById('btn-bgm');
   const btnSound = document.getElementById('btn-sound');
   const btnTestSfx = document.getElementById('btn-test-sfx');
   const btnScanMode = document.getElementById('btn-scan-mode');
+
+  if (btnBgm) {
+    btnBgm.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (bgmEnabled && (!audioCtx || audioCtx.state !== 'running')) {
+        unlockAudioOnGesture();
+        return;
+      }
+      bgmEnabled = !bgmEnabled;
+      if (bgmEnabled) {
+        const ctx = initAudioGraph();
+        if (ctx && ctx.state !== 'running') {
+          ctx.resume().then(function () { startBgmLoop(); updateSoundButtonState(); }).catch(updateSoundButtonState);
+        } else {
+          startBgmLoop();
+        }
+      } else {
+        stopBgmLoop();
+      }
+      updateSoundButtonState();
+    });
+  }
 
   btnSound.addEventListener('click', function (ev) {
     ev.stopPropagation();
@@ -2970,9 +3267,17 @@
     if (state.alertActive) renderAlertBackground(tSec);
 
     const boosted = nowMs < state.chimeBoostUntil || !!state.alertActive;
-    for (let i = 0; i < eqNodes.length; i++) {
-      const wave = 0.5 + 0.5 * Math.sin(tSec * (boosted ? 9.5 : 4.2) + i * 0.55);
-      eqNodes[i].style.height = Math.round(3 + wave * (boosted ? 15 : 10)) + 'px';
+    if (audioAnalyser && audioFreqBins && audioCtx && audioCtx.state === 'running' && (bgmEnabled || boosted)) {
+      audioAnalyser.getByteFrequencyData(audioFreqBins);
+      for (let i = 0; i < eqNodes.length; i++) {
+        const bin = audioFreqBins[i % audioFreqBins.length] / 255;
+        eqNodes[i].style.height = Math.round(3 + bin * 16) + 'px';
+      }
+    } else {
+      for (let i = 0; i < eqNodes.length; i++) {
+        const wave = 0.5 + 0.5 * Math.sin(tSec * (boosted ? 9.5 : 4.2) + i * 0.55);
+        eqNodes[i].style.height = Math.round(3 + wave * (boosted ? 15 : 10)) + 'px';
+      }
     }
   }
 
@@ -2985,18 +3290,20 @@
       if (hEl) hEl.textContent = customHandle;
     }
 
-    if (soundEnabled) {
+    if (soundEnabled || bgmEnabled) {
       try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) {
-          audioCtx = new AC();
-          // Prime audio graph immediately (auto-starts at t=0 inside OBS Browser Source)
-          const sil = audioCtx.createBuffer(1, 1, 22050);
-          const src = audioCtx.createBufferSource();
+        const ctx = initAudioGraph();
+        if (ctx) {
+          // Prime audio graph immediately (auto-starts Track #10 BGM at t=0 inside OBS Browser Source)
+          const sil = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
           src.buffer = sil;
-          src.connect(audioCtx.destination);
+          src.connect(ctx.destination);
           src.start(0);
-          audioCtx.resume().then(updateSoundButtonState).catch(updateSoundButtonState);
+          ctx.resume().then(function () {
+            if (bgmEnabled) startBgmLoop();
+            updateSoundButtonState();
+          }).catch(updateSoundButtonState);
         }
       } catch (e) {}
     }
