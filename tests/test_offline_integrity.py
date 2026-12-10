@@ -3561,6 +3561,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertIn("id=\"btn-test-sfx\"", live_txt)
         self.assertIn("id=\"brand-x-name\"", live_txt)
         self.assertIn("id=\"brand-yt-name\"", live_txt)
+        self.assertIn("id=\"brand-rb-name\"", live_txt)
         self.assertIn("BYBIT LIVE FEED", live_txt)
         self.assertIn("watch-chip", live_txt)
         self.assertIn("bot_state_short.json", live_txt)
