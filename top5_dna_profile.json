@@ -186,23 +186,6 @@
       "pre_rsi6": 62.4,
       "pre_1h_ma20_dist": -0.59,
       "pattern_tag": "초응축 돌파 폭발"
-    },
-    {
-      "dna_version": "v4_clean_launchpad",
-      "btc_regime": "LEGACY_CLEAN",
-      "regime": "BTC_NEUTRAL_MACRO",
-      "legacy_migrated": true,
-      "symbol": "BLURUSDT",
-      "timestamp": 1795680082,
-      "change_24h": 23.99,
-      "caught_by_scanner": false,
-      "caught_track": "MISSED",
-      "pre_bb_width": 4.16,
-      "pre_vol_dry_ratio": 0.19,
-      "launch_vol_mult": 8.63,
-      "pre_rsi6": 60.5,
-      "pre_1h_ma20_dist": 2.65,
-      "pattern_tag": "초응축 돌파 폭발"
     }
   ],
   "active_dna_formula": {
@@ -211,10 +194,10 @@
     "btc_regime": "BEAR",
     "sample_count": 0,
     "missed_count": 0,
-    "updated_at": 1796860252,
-    "total_sample_count": 12
+    "updated_at": 1796916453,
+    "total_sample_count": 11
   },
-  "updated_at": 1796860252,
+  "updated_at": 1796916453,
   "regime_formulas": {
     "BEAR_DNA": {
       "enabled": false,
@@ -222,7 +205,7 @@
       "btc_regime": "BEAR",
       "sample_count": 0,
       "missed_count": 0,
-      "updated_at": 1796860252
+      "updated_at": 1796916453
     },
     "BULL_DNA": {
       "enabled": false,
@@ -230,23 +213,23 @@
       "btc_regime": "BULL",
       "sample_count": 0,
       "missed_count": 0,
-      "updated_at": 1796860252
+      "updated_at": 1796916453
     },
     "LEGACY_CLEAN": {
       "enabled": true,
       "dna_version": "v4_clean_launchpad",
       "btc_regime": "LEGACY_CLEAN",
-      "sample_count": 12,
-      "missed_count": 10,
-      "updated_at": 1796860252,
+      "sample_count": 11,
+      "missed_count": 9,
+      "updated_at": 1796916453,
       "dominant_tag": "초응축 돌파 폭발",
-      "bb_width_max": 6.92,
-      "vol_dry_max": 0.84,
-      "launch_vol_min": 3.19,
-      "pre_rsi_min": 24.7,
-      "pre_rsi_max": 62.4,
-      "ma20_1h_dist_min": -1.89,
-      "ma20_1h_dist_max": 2.3
+      "bb_width_max": 7.3,
+      "vol_dry_max": 0.85,
+      "launch_vol_min": 2.94,
+      "pre_rsi_min": 22.8,
+      "pre_rsi_max": 62.7,
+      "ma20_1h_dist_min": -2.53,
+      "ma20_1h_dist_max": 2.0
     }
   }
 }
