@@ -531,6 +531,8 @@ def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path
                     tts_tracks.append((seg_mp3, t0_i, 1.0))
                 elif err_v:
                     print(f"[MLA TTS 경고] {canon} seg#{idx_i}: {err_v}")
+        if jobs and not tts_tracks:
+            return False, f"all {len(jobs)} TTS segments failed for {canon}"
         ok_m, err_m = mix_bed_with_tts_track(
             bed_wav_path,
             tts_tracks,
@@ -598,8 +600,11 @@ def build_signal_mla_pack(
         if os.path.exists(bed_wav_path):
             def _dub_sig_lang(canon_l):
                 out_mp3 = os.path.join(out_dir, f"audio_{canon_l}.mp3")
-                ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon_l)
-                return canon_l, out_mp3, ok_m, err_m
+                try:
+                    ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon_l)
+                    return canon_l, out_mp3, ok_m, err_m
+                except Exception as exc_l:
+                    return canon_l, out_mp3, False, f"{type(exc_l).__name__}: {str(exc_l)[:120]}"
 
             with ThreadPoolExecutor(max_workers=2) as lang_ex:
                 for canon, out_mp3, ok_m, err_m in lang_ex.map(_dub_sig_lang, norm_dub_langs):
@@ -759,6 +764,61 @@ def _dispatch_mla_telegram_summary(pack_res):
             print(f"[MLA 텔레그램 썸네일 전송 경고] {lang_key}: {e}")
 
 
+def _reconstruct_recipe_from_state(symbol_arg, out_root="."):
+    """zero-media-in-git 정책으로 audio_recipes/가 비어 있을 때 bot_state_*.json에서 최신 포착 레시피를 즉시 복원."""
+    try:
+        from weekly_report import load_merged_state_readonly
+        from video_signal_v2 import build_display_tp5_levels, _build_v2_signal_narration_spec
+        st = load_merged_state_readonly()
+        want = str(symbol_arg or "").upper().strip()
+        want_usdt = f"{want}USDT" if (want and not want.endswith("USDT")) else want
+        pool = []
+        for sec in ("tracked", "signal_episodes"):
+            for k, v in (st.get(sec) or {}).items():
+                if not isinstance(v, dict):
+                    continue
+                sym = str(v.get("symbol") or k.split("_")[0]).upper()
+                if want_usdt and sym != want_usdt:
+                    continue
+                if to_float(v.get("entry_price") or v.get("price"), 0.0) > 0:
+                    rec_c = dict(v, symbol=sym)
+                    pool.append(rec_c)
+        if not pool:
+            return None
+        pool.sort(key=lambda x: to_float(x.get("created_at"), 0.0), reverse=True)
+        picked = pool[0]
+        sym = picked["symbol"]
+        base = _base_coin_str(sym)
+        price = to_float(picked.get("entry_price") or picked.get("price"), 1.0)
+        res_eff = dict(picked, price=price, base_coin=base, symbol=sym)
+        disp_tps = build_display_tp5_levels(res_eff)
+        meta = {"symbol": sym, "base_coin": base, "sector": "Perpetual Altcoin", "summary_en": f"{base} perpetual futures breakout alert."}
+        spec = _build_v2_signal_narration_spec(res_eff, meta, disp_tps, total_sec=102.0)
+        rec_doc = {
+            "symbol": sym,
+            "base_coin": base,
+            "created_at": int(to_float(picked.get("created_at"), time.time())),
+            "price": price,
+            "stop_price": to_float(picked.get("stop_price"), price * 0.94),
+            "sl_pct": int(round(to_float(picked.get("sl_pct"), 6))),
+            "total_sec": to_float(spec.get("total_sec"), 102.0),
+            "chapters": spec.get("chapters") or [],
+            "sfx_schedule": spec.get("sfx_schedule") or [],
+            "display_tps": [{k: v for k, v in lv.items() if k != "yScaled"} for lv in disp_tps],
+            "coin_meta": meta,
+            "segments": spec.get("segments") or [],
+        }
+        rec_dir = os.path.join(out_root, RECIPES_DIR)
+        os.makedirs(rec_dir, exist_ok=True)
+        out_p = os.path.join(rec_dir, f"{sym}_{rec_doc['created_at']}_signal.json")
+        with open(out_p, "w", encoding="utf-8") as wf:
+            json.dump(rec_doc, wf, ensure_ascii=False)
+        return out_p
+    except Exception as exc:
+        print(f"[mla_audio_builder] 상태 기반 레시피 복원 실패: {exc}")
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build Tier 0~3 YouTube MLA audio + metadata + thumbnails.")
     parser.add_argument("--symbol", default="", help="Base coin or symbol (e.g. SOON or SOONUSDT)")
@@ -774,6 +834,8 @@ def main():
 
     recipes_dir = os.path.join(args.out_root, RECIPES_DIR)
     recipe_path = args.recipe or find_latest_signal_recipe(args.symbol, recipes_dir=recipes_dir)
+    if not recipe_path or not os.path.exists(recipe_path):
+        recipe_path = _reconstruct_recipe_from_state(args.symbol, out_root=args.out_root)
     if not recipe_path or not os.path.exists(recipe_path):
         print(f"[mla_audio_builder] 레시피 JSON을 찾을 수 없습니다 (symbol={args.symbol}, dir={recipes_dir})")
         raise SystemExit(1)

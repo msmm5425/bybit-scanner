@@ -36,7 +36,6 @@ class TestOfflineIntegrity(unittest.TestCase):
             "binance_analyzer",
             "weekly_report",
             "track_longterm",
-            "demo_video_preview",
             "copy_master",
             "voice_bull_v2",
             "video_signal_v2",
@@ -547,14 +546,12 @@ class TestOfflineIntegrity(unittest.TestCase):
 
     def test_playwright_pin_and_preview_dynamic_precision(self):
         vs_txt = (REPO_ROOT / "video_signal.py").read_text(encoding="utf-8")
-        wf_txt = (REPO_ROOT / ".github" / "workflows" / "demo_video_test.yml").read_text(encoding="utf-8")
-        dv_txt = (REPO_ROOT / "demo_video_preview.py").read_text(encoding="utf-8")
+        req_txt = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
+        v2_txt = (REPO_ROOT / "video_signal_v2.py").read_text(encoding="utf-8")
 
         self.assertIn("playwright==1.49.1", vs_txt)
-        self.assertIn("playwright==1.49.1", wf_txt)
-        self.assertIn("fmtPriceJS", dv_txt)
-        self.assertNotIn("pv.toFixed(4)", dv_txt)
-        self.assertNotIn("lv.price.toFixed(3)", dv_txt)
+        self.assertIn("playwright==1.49.1", req_txt)
+        self.assertIn("round_price_sig", v2_txt)
 
     def test_updated_subtitles_timeline_and_green_box(self):
         import config
@@ -1338,7 +1335,8 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(gap_item.get("close_type"), "DEFENSE_GAP_SL")
         self.assertIsNone(res_gap["video_payload"])
         self.assertIsNotNone(res_gap["sl_record"])
-        self.assertIsNone(res_gap["pm_sl_payload"])  # 0.9286 < 1.18 * 0.90 = 1.062
+        self.assertIsNotNone(res_gap["pm_sl_payload"])
+        self.assertEqual(res_gap["pm_sl_payload"].get("close_type"), "DEFENSE_GAP_SL")
         gap_txt = "\n".join(res_gap["messages"])
         self.assertIn("방어선 갭 이탈 손실 마감", gap_txt)
         self.assertNotIn("수익 잠금", gap_txt)
@@ -3315,13 +3313,40 @@ class TestOfflineIntegrity(unittest.TestCase):
         # 5) copy_master.py: json imported & recipe_path loaded without silent NameError
         with tempfile.TemporaryDirectory() as td:
             rp = Path(td) / "rec.json"
-            rp.write_text(json.dumps({"segments": [{"key": "hook", "t0": 0.0, "t1": 5.0}, {"key": "chart_setup", "t0": 12.0, "t1": 30.0}]}), encoding="utf-8")
+            rp.write_text(json.dumps({"chapters": [{"t": 0.0, "label_en": "Hook"}, {"t": 12.0, "label_en": "Setup"}]}), encoding="utf-8")
             bundle = copy_master.build_v2_telegram_signal_bundle({"symbol": "BTCUSDT", "price": 90000.0, "tps": [95000.0, 99000.0, 105000.0]}, recipe_path=str(rp))
             self.assertIn("00:12", bundle["youtube_description_en"])
 
         # 6) test_v2_media.yml: no raw inputs.symbol shell interpolation
         t2_yml = (REPO_ROOT / ".github" / "workflows" / "test_v2_media.yml").read_text(encoding="utf-8")
         self.assertNotIn('--symbol "${{ inputs.symbol }}"', t2_yml)
+
+        # 7) Phase 1/2 regressions: meme coin precision, 4th-win carryover, AUTOPSY map, zero-tip replay
+        import post_templates
+        import weekly_report_builder
+        import video_replay
+
+        self.assertEqual(post_templates.fmt_price(0.00000123), "0.0000012300")
+        self.assertGreater(config.round_price_sig(0.00000123 * 1.07), config.round_price_sig(0.00000123))
+        self.assertIn("TOXIC_BREAKOUT", weekly_report_builder.AUTOPSY_KO_MAP)
+        self.assertIn("NEUTRAL_CHOP", weekly_report_builder.AUTOPSY_KO_MAP)
+        vr_src = (REPO_ROOT / "video_replay.py").read_text(encoding="utf-8")
+        copy_master.assert_zero_tip_text(vr_src)
+
+        # 4th win is NOT permanently orphaned after 3-win batch publish
+        now_t = 1800000000
+        four_state = {
+            "tracked": {},
+            "weekly_meta": {"top3_published_keys": [f"AUSDT_{now_t-5000}", f"BUSDT_{now_t-4000}", f"CUSDT_{now_t-3000}"], "top3_last_sent_at": now_t - 100},
+            "signal_episodes": {
+                f"DUSDT_{now_t-2000}": {"symbol": "DUSDT", "entry_price": 1.0, "created_at": now_t - 2000, "closed_at": now_t - 500, "max_favorable_pct": 25.0, "tp3_completed": True, "realized_weighted_pct": 18.0, "score": 91},
+                f"EUSDT_{now_t-1500}": {"symbol": "EUSDT", "entry_price": 1.0, "created_at": now_t - 1500, "closed_at": now_t - 400, "max_favorable_pct": 22.0, "tp3_completed": True, "realized_weighted_pct": 15.0, "score": 90},
+                f"FUSDT_{now_t-1000}": {"symbol": "FUSDT", "entry_price": 1.0, "created_at": now_t - 1000, "closed_at": now_t - 300, "max_favorable_pct": 20.0, "tp3_completed": True, "realized_weighted_pct": 14.0, "score": 89},
+            },
+        }
+        p4, k4 = weekly_report_builder.find_pending_top3_win_batch(four_state, now_ts=now_t, min_count=3)
+        self.assertEqual(len(p4), 3)
+        self.assertIn(f"DUSDT_{now_t-2000}", k4)
 
 
 if __name__ == "__main__":

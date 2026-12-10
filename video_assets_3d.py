@@ -408,6 +408,7 @@ def get_bull_3d_js():
     happy: 'happy',
     star: 'star',
     spotted: 'spotted',
+    shock: 'spotted',
     bullish: 'bullish',
     intro: 'wink',
     hook: 'scan',

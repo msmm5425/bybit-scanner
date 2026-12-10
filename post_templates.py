@@ -81,16 +81,23 @@ def _safe_tp_triplet(tps, tp_pcts, ref_price, tp_labels=None):
 
 
 def fmt_price(price):
-    """가격대별 최적 소수점 포맷팅"""
+    """가격대별 최적 소수점 포맷팅 (초저가 밈코인 $0.000001 이하 동적 유효숫자 지원)"""
     p = to_float(price, 0.0)
     if p <= 0:
         return "0.0000"
-    return (
-        f"{p:,.2f}" if p >= 1000
-        else (f"{p:.3f}" if p >= 10
-        else (f"{p:.4f}" if p >= 1
-        else (f"{p:.5f}" if p >= 0.01 else f"{p:.6f}")))
-    )
+    if p >= 1000:
+        return f"{p:,.2f}"
+    if p >= 10:
+        return f"{p:.3f}"
+    if p >= 1:
+        return f"{p:.4f}"
+    if p >= 0.01:
+        return f"{p:.5f}"
+    if p >= 0.0001:
+        return f"{p:.6f}"
+    import math as _m
+    nd = min(10, max(6, -int(_m.floor(_m.log10(p))) + 4))
+    return f"{p:.{nd}f}"
 
 
 def _fmt_market_cap(mc_m):

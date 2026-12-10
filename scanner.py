@@ -834,21 +834,7 @@ def _maybe_auto_send_top3_video(state, now_ts):
 
     wm = state.setdefault("weekly_meta", {})
     prev_keys = list(wm.get("top3_published_keys") or [])
-    prev_last_at = wm.get("top3_last_sent_at")
     merged_keys = list(dict.fromkeys(prev_keys + list(batch_keys)))[-120:]
-    wm["top3_published_keys"] = merged_keys
-    wm["top3_last_sent_at"] = int(now_ts)
-    save_state(state)
-
-    if not _ensure_synced_before_alert(state_ref=state):
-        wm["top3_published_keys"] = prev_keys
-        if prev_last_at is None:
-            wm.pop("top3_last_sent_at", None)
-        else:
-            wm["top3_last_sent_at"] = prev_last_at
-        save_state(state)
-        print("[3종 익절 자동발송 보류] Git 동기화 실패로 다음 회차 재시도")
-        return False
 
     syms_str = ", ".join(p["symbol"] for p in batch_picks)
     print(f"[3종 익절 누적 자동발송 시작] 대상: {syms_str}")
@@ -865,19 +851,24 @@ def _maybe_auto_send_top3_video(state, now_ts):
                 now_ts=now_ts,
                 lang="en",
             )
-            ok_v = bool(isinstance(res_top3, dict) and (res_top3.get("video_path") or res_top3.get("videos")))
+            if isinstance(res_top3, dict):
+                disp_info = res_top3.get("dispatch_ok")
+                if isinstance(disp_info, dict):
+                    ok_v = bool(disp_info.get("video_sent"))
+                else:
+                    ok_v = bool(res_top3.get("video_path") or res_top3.get("videos"))
+            else:
+                ok_v = False
             if ok_v:
+                wm["top3_published_keys"] = merged_keys
+                wm["top3_last_sent_at"] = int(now_ts)
+                save_state(state)
+                _ensure_synced_before_alert(state_ref=state)
                 print(f"[3종 익절 누적 자동발송 완료] {syms_str}")
                 return True
+            print(f"[3종 익절 자동발송 미완료] 렌더링/텔레그램 전송 미확인 -> 다음 회차 재시도 ({syms_str})")
     except Exception as top3_ex:
         print(f"[3종 익절 자동발송 예외] {cfg.sanitize_public_log(top3_ex)}")
-
-    wm["top3_published_keys"] = prev_keys
-    if prev_last_at is None:
-        wm.pop("top3_last_sent_at", None)
-    else:
-        wm["top3_last_sent_at"] = prev_last_at
-    save_state(state)
     return False
 
 

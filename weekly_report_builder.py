@@ -13,6 +13,7 @@
 
 import os
 import re
+import math
 import json
 import html
 import time
@@ -118,9 +119,20 @@ TRACK_NAME_KO_MAP = {
 
 AUTOPSY_KO_MAP = {
     "EARLY_ENTRY": "조기 진입 · 스탑헌팅 헛털림",
+    "TOXIC_BREAKOUT": "돌파 직후 매수세 실종 · 가짜 돌파",
+    "NEUTRAL_CHOP": "횡보 변동성 · 방향성 미형성",
     "SIDEWAYS_CHOP": "횡보 변동성 · 목표 직전 반납",
     "BTC_HEADWIND": "BTC 급락 · 시장 역풍 무효화",
     "STRUCTURE_BREAK": "지지 이탈 · 전략 무효화",
+}
+
+AUTOPSY_EN_MAP = {
+    "EARLY_ENTRY": "Early Entry · Stop-Hunt Shakeout",
+    "TOXIC_BREAKOUT": "False Breakout · Buying Momentum Fade",
+    "NEUTRAL_CHOP": "Sideways Chop · Range Invalidation",
+    "SIDEWAYS_CHOP": "Sideways Volatility · Pre-Target Pullback",
+    "BTC_HEADWIND": "BTC Headwind · Market Drag Invalidation",
+    "STRUCTURE_BREAK": "Support Break · Strategy Invalidation",
 }
 
 
@@ -161,30 +173,47 @@ def _ascii_clean(text, fallback=""):
 
 
 def _extract_condition_snapshot(rec):
-    raw_reasons = rec.get("reasons") or []
-    clean_reasons = []
-    for r in raw_reasons:
-        c = _ascii_clean(r)
-        if c and c not in clean_reasons:
-            clean_reasons.append(c)
-    if not clean_reasons:
-        track = _track_label_en(rec.get("track_type"))
-        clean_reasons = [
-            f"{track} Confirmed",
-            f"Volume Spike x{to_float(rec.get('vol_mult'), 1.8):.1f}",
-            f"OI Ratio {to_float(rec.get('oi_ratio'), 12.0):.1f}%",
-        ]
+    """한글 reasons를 정규식으로 파괴(_ascii_clean)하지 않고 x_hook_en + 구조화 퀀트 지표 우선 사용."""
     track_type = str(rec.get("track_type") or ("TRACK_D" if rec.get("is_long_term") else "TRACK_A")).upper()
+    track_en = _track_label_en(track_type)
+    clean_reasons = []
+    hook_en = _ascii_clean(rec.get("x_hook_en"))
+    if hook_en and len(hook_en) >= 8:
+        clean_reasons.append(hook_en)
+    for r in (rec.get("reasons") or []):
+        rs = str(r or "").strip()
+        if not rs or rs.startswith("⚠"):
+            continue
+        # 한글이 포함된 실전 문장은 _ascii_clean 시 깨지므로 영문 비율이 높은 문장만 채택
+        ascii_letters = sum(1 for ch in rs if ("A" <= ch <= "Z") or ("a" <= ch <= "z"))
+        non_ascii = sum(1 for ch in rs if ord(ch) > 127)
+        if non_ascii == 0 or ascii_letters >= non_ascii * 2:
+            c = _ascii_clean(rs)
+            if c and len(c) >= 8 and c not in clean_reasons:
+                clean_reasons.append(c)
+    vol_m = to_float(rec.get("vol_mult"), 0.0)
+    oi_r = to_float(rec.get("oi_ratio"), 0.0)
+    fund_p = to_float(rec.get("funding_pct"), 0.0)
+    rsi_v = to_float(rec.get("rsi6_15m"), 0.0)
+    if len(clean_reasons) < 3:
+        fallback_items = [
+            f"{track_en} Setup Confirmed",
+            f"Volume Expansion x{vol_m:.1f}" if vol_m > 0 else "Volume Expansion Confirmed",
+            f"OI Ratio {oi_r:.1f}% · Funding {fund_p:+.3f}%" if oi_r > 0 else f"RSI6 {rsi_v:.0f} Momentum Alignment",
+        ]
+        for fi in fallback_items:
+            if fi not in clean_reasons:
+                clean_reasons.append(fi)
     return {
         "track_type": track_type,
-        "track_short": _track_label_en(track_type),
+        "track_short": track_en,
         "score": int(round(to_float(rec.get("score"), 90))),
         "reasons": clean_reasons[:4],
-        "vol_mult": round(to_float(rec.get("vol_mult"), 0.0), 2),
-        "oi_ratio": round(to_float(rec.get("oi_ratio"), 0.0), 2),
-        "funding_pct": round(to_float(rec.get("funding_pct"), 0.0), 4),
+        "vol_mult": round(vol_m, 2),
+        "oi_ratio": round(oi_r, 2),
+        "funding_pct": round(fund_p, 4),
         "btc_1h_pct": round(to_float(rec.get("btc_1h_pct"), 0.0), 2),
-        "rsi6_15m": round(to_float(rec.get("rsi6_15m"), 0.0), 1),
+        "rsi6_15m": round(rsi_v, 1),
     }
 
 
@@ -227,26 +256,49 @@ def parse_manual_picks_cmd(cmd_str):
 
 
 def _collect_state_records(state):
-    """state_manager / weekly_report 상태 딕셔너리에서 모든 에피소드·트래킹 레코드 수집"""
-    records = []
+    """state_manager / weekly_report 상태 딕셔너리에서 (symbol, created_at) 중복 없이 에피소드·트래킹 레코드 수집"""
     if not isinstance(state, dict):
-        return records
+        return []
+    dedup = {}
+    extras = []
     for pool_key in ("signal_episodes", "tracked", "closed_episodes", "closed_positions"):
         pool = state.get(pool_key)
+        items_iter = []
         if isinstance(pool, dict):
             for k, v in pool.items():
                 if isinstance(v, dict):
                     item = dict(v)
                     if not item.get("symbol") and isinstance(k, str):
-                        sym_guess = k.split(":")[0]
+                        sym_guess = k.split(":")[0].split("_")[0]
                         if sym_guess.endswith("USDT"):
                             item["symbol"] = sym_guess
-                    records.append(item)
+                    items_iter.append(item)
         elif isinstance(pool, list):
             for v in pool:
                 if isinstance(v, dict):
-                    records.append(dict(v))
-    return records
+                    items_iter.append(dict(v))
+        for item in items_iter:
+            sym = _norm_sym(item.get("symbol"))
+            c_at = int(round(_to_ts_sec(item.get("created_at"), 0.0)))
+            if sym and c_at > 0:
+                dk = (sym, c_at)
+                prev = dedup.get(dk)
+                if prev is None:
+                    dedup[dk] = item
+                else:
+                    merged_it = dict(prev)
+                    for mk, mv in item.items():
+                        if mv not in (None, "", [], {}) or mk not in merged_it:
+                            if isinstance(mv, bool):
+                                merged_it[mk] = bool(merged_it.get(mk)) or mv
+                            elif mk in ("max_favorable_pct", "peak_pct", "max_high_price"):
+                                merged_it[mk] = max(to_float(merged_it.get(mk), 0.0), to_float(mv, 0.0))
+                            else:
+                                merged_it[mk] = mv
+                    dedup[dk] = merged_it
+            else:
+                extras.append(item)
+    return list(dedup.values()) + extras
 
 
 def _is_profitable_non_sl_record(rec):
@@ -440,6 +492,8 @@ def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14)
         if not is_confirmed_win:
             continue
 
+        if _to_ts_sec(rec.get("created_at"), 0.0) <= 0:
+            continue
         norm = _normalize_peak_pick(rec)
         created_i = int(round(norm["created_at"]))
         ep_key = f"{sym}_{created_i}"
@@ -452,8 +506,6 @@ def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14)
             norm["created_at"],
         )
         if win_ts < cutoff_sec:
-            continue
-        if last_sent_at > 0 and win_ts <= last_sent_at:
             continue
 
         norm["episode_key"] = ep_key
@@ -487,7 +539,10 @@ def _compute_regret_score(rec, pm_rec=None):
     rsi6 = to_float(pm.get("rsi6_15m"), to_float(rec.get("rsi6_15m"), 0.0))
     funding = to_float(pm.get("funding_pct"), to_float(rec.get("funding_pct"), 0.0))
     oi_ratio = to_float(pm.get("oi_ratio"), to_float(rec.get("oi_ratio"), 0.0))
-    cause = _ascii_clean(pm.get("cause") or rec.get("sl_reason") or autopsy_type or "STRUCTURE_BREAK", "STRUCTURE_BREAK")
+    raw_cause = str(pm.get("cause") or rec.get("sl_reason") or "").strip()
+    cause_en_default = AUTOPSY_EN_MAP.get(autopsy_type or "STRUCTURE_BREAK", "Support Break · Strategy Invalidation")
+    has_non_ascii_cause = any(ord(ch) > 127 for ch in raw_cause)
+    cause = cause_en_default if (not raw_cause or has_non_ascii_cause) else _ascii_clean(raw_cause, cause_en_default)
     actual_sl = to_float(pm.get("actual_sl_pct"), to_float(rec.get("actual_sl_pct"), -6.5))
     if actual_sl > 0:
         actual_sl = -actual_sl
@@ -1241,9 +1296,20 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
             elif post_bars:
                 peak_bar_idx = entry_idx + int(np.argmax([bb["h"] for _, bb in post_bars]))
 
-        dec = 6 if entry_p < 0.01 else (5 if entry_p < 1 else (4 if entry_p < 10 else (3 if entry_p < 1000 else 2)))
+        if entry_p >= 1000:
+            dec = 2
+        elif entry_p >= 10:
+            dec = 3
+        elif entry_p >= 1:
+            dec = 4
+        elif entry_p >= 0.01:
+            dec = 5
+        elif entry_p >= 0.0001:
+            dec = 6
+        else:
+            dec = min(10, max(6, -int(math.floor(math.log10(max(entry_p, 1e-10)))) + 4))
         atype_raw = str(raw_it.get("autopsyType") or "STRUCTURE_BREAK")
-        atype_lbl = _ascii_clean(atype_raw, "STRUCTURE_BREAK") if is_en else AUTOPSY_KO_MAP.get(atype_raw, atype_raw)
+        atype_lbl = AUTOPSY_EN_MAP.get(atype_raw, _ascii_clean(atype_raw, "Support Break")) if is_en else AUTOPSY_KO_MAP.get(atype_raw, atype_raw)
         track_en = _ascii_clean(raw_it.get("trackShort") or "Track Quant", "Track Quant")
         track_ko = str(raw_it.get("trackKo") or raw_it.get("trackShort") or "Quant Track")
         reasons_clean = [_ascii_clean(r, "Signal Trigger Confirmed") for r in (raw_it.get("reasons") or []) if _ascii_clean(r)]
@@ -1271,20 +1337,22 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
             "lowPiv": pre_lo,
             "upComp": up_comp,
             "downComp": down_comp,
-            "price": round(_fwd_w(entry_p), 8),
+            "price": round(_fwd_w(entry_p), max(8, dec)),
             "rawPrice": entry_p,
-            "stopPrice": round(_fwd_w(sl_p), 8),
+            "stopPrice": round(_fwd_w(sl_p), max(8, dec)),
             "rawStopPrice": sl_p,
-            "tp1": round(_fwd_w(tp1_p), 8),
-            "tp2": round(_fwd_w(tp2_p), 8),
-            "tp3": round(_fwd_w(tp3_p), 8),
-            "peakPrice": round(_fwd_w(peak_p), 8),
-            "rawPeakPrice": round(peak_p, 8),
+            "tp1": round(_fwd_w(tp1_p), max(8, dec)),
+            "tp2": round(_fwd_w(tp2_p), max(8, dec)),
+            "tp3": round(_fwd_w(tp3_p), max(8, dec)),
+            "peakPrice": round(_fwd_w(peak_p), max(8, dec)),
+            "rawPeakPrice": round(peak_p, max(8, dec)),
             "tp1Reached": bool(peak_p >= tp1_p * 0.995),
             "tp2Reached": bool(peak_p >= tp2_p * 0.995),
             "tp3Reached": bool(peak_p >= tp3_p * 0.995),
-            "mfePrice": round(_fwd_w(mfe_p), 8),
-            "postHighPrice": round(_fwd_w(post_hi_p), 8),
+            "mfePrice": round(_fwd_w(mfe_p), max(8, dec)),
+            "postHighPrice": round(_fwd_w(post_hi_p), max(8, dec)),
+            "mfeStr": fmt_price(mfe_p),
+            "postHighStr": fmt_price(post_hi_p),
             "priceStr": fmt_price(entry_p),
             "slStr": fmt_price(sl_p),
             "tp1Str": fmt_price(tp1_p),
@@ -1680,8 +1748,8 @@ function syncYBounds(it, showCount, includeTpLevel){{
   if(includeTpLevel >= 3 && (it.tp3Reached !== false)) hi = Math.max(hi, it.tp3 || 0);
   if(includeTpLevel >= 4) hi = Math.max(hi, it.peakPrice || 0);
   if(it.isMissed && showCount > it.slBarIdx && it.postHighPrice > 0) hi = Math.max(hi, it.postHighPrice);
-  const span = Math.max(hi - lo, Math.abs(it.price) * 0.04, 1e-6);
-  const key = (lo - span*0.14).toFixed(6) + '|' + (hi + span*0.14).toFixed(6);
+  const span = Math.max(hi - lo, Math.abs(it.price) * 0.04, 1e-10);
+  const key = (lo - span*0.14).toPrecision(8) + '|' + (hi + span*0.14).toPrecision(8);
   if(key !== lastBoundKey){{
     lastBoundKey = key;
     yBoundSeries.setData([{{time:it.candles[0].time,value:lo - span*0.14}},{{time:it.wsTail[it.wsTail.length-1].time,value:hi + span*0.14}}]);
@@ -1898,9 +1966,9 @@ function renderMissedRightAndOverlay(it, prog, isLesson){{
   kV.style.color = (isLesson && it.postHighPct > 0) ? '#ffd166' : '#ff4d6d';
   kS.textContent = CFG.ui.preSlWord + it.maxFavorablePct.toFixed(1) + '% · SL ' + it.slPct.toFixed(1) + '%';
 
-  setRow(1,'MFE','#ffd166', fmtPx(it.mfePrice,it.decimals), '+'+it.maxFavorablePct.toFixed(1)+'%', '#ffd166', CFG.ui.mfeExp, (prog>=0.15||isLesson)?'arrived':'waiting');
+  setRow(1,'MFE','#ffd166', it.mfeStr || fmtPx(it.mfePrice,it.decimals), '+'+it.maxFavorablePct.toFixed(1)+'%', '#ffd166', CFG.ui.mfeExp, (prog>=0.15||isLesson)?'arrived':'waiting');
   setRow(2,'SL HIT','#ff4d6d', it.slStr, it.slPct.toFixed(1)+'%', '#ff4d6d', it.autopsyLabel, hitSl?(hitPost?'arrived':'missed-active'):'waiting');
-  setRow(3,'24H POST','#00ff9d', fmtPx(it.postHighPrice,it.decimals), '+'+it.postHighPct.toFixed(1)+'%', '#00ff9d', CFG.ui.post24Exp, hitPost?(isLesson?'arrived':'active'):'waiting');
+  setRow(3,'24H POST','#00ff9d', it.postHighStr || fmtPx(it.postHighPrice,it.decimals), '+'+it.postHighPct.toFixed(1)+'%', '#00ff9d', CFG.ui.post24Exp, hitPost?(isLesson?'arrived':'active'):'waiting');
   setRow(4,'CONTEXT','#38bdf8', 'BTC '+it.btc1hPct.toFixed(1)+'%', 'RSI '+it.rsi6.toFixed(0), '#93c5fd', 'OI '+it.oiRatio.toFixed(1)+'% · Fund '+it.fundingPct.toFixed(3)+'%', isLesson?'active':'arrived');
   setRow(5,'LESSON','#ff4d6d', '', hitPost?'★':'🔒', '#fecdd3', isLesson ? it.lesson : CFG.ui.lesRevTxt, isLesson?'missed-active':'waiting');
 
@@ -2148,6 +2216,10 @@ window.__renderFrame = function(frameIdx){{
 }};
 
 requestAnimationFrame(()=>requestAnimationFrame(()=>{{
+  if(typeof LightweightCharts === 'undefined'){{
+    console.error('LightweightCharts asset missing');
+    return;
+  }}
   if(CFG.items && CFG.items.length > 0) window.__renderFrame(0);
   window.__V2_READY = true;
   window.__REPORT_READY = true;
@@ -2196,13 +2268,16 @@ def _create_15s_teaser(full_mp4_path, teaser_mp4_path):
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", teaser_mp4_path,
     ]
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
-    return r.returncode == 0 and os.path.exists(teaser_mp4_path) and os.path.getsize(teaser_mp4_path) > 0
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        return r.returncode == 0 and os.path.exists(teaser_mp4_path) and os.path.getsize(teaser_mp4_path) > 0
+    except (subprocess.TimeoutExpired, OSError):
+        return False
 
 
 def _encode_telegram_safe_report_mp4(img_pattern, out_mp4, total_sec, audio_path, in_fps=REPORT_IN_FPS, out_fps=REPORT_OUT_FPS):
-    """210s/240s 1920x1080 풀영상도 텔레그램 sendVideo 48MB 제한 이내로 자동 압축 보장"""
-    v_bytes, enc_err = encode_16x9_mp4_with_audio(
+    """210s/240s 1920x1080 풀영상도 텔레그램 sendVideo 48MB 제한 이내로 단일 단조감소 사다리 압축 보장"""
+    return encode_16x9_mp4_with_audio(
         img_pattern,
         out_mp4,
         total_sec=total_sec,
@@ -2215,26 +2290,8 @@ def _encode_telegram_safe_report_mp4(img_pattern, out_mp4, total_sec, audio_path
         maxrate="1300k",
         bufsize="2600k",
         audio_bitrate="128k",
+        max_bytes=46 * 1024 * 1024,
     )
-    if v_bytes and len(v_bytes) >= 46 * 1024 * 1024:
-        cap_kbps = max(520, int((44 * 1024 * 1024 * 8 / max(10.0, float(total_sec)) / 1000.0) - 112))
-        v_bytes2, enc_err2 = encode_16x9_mp4_with_audio(
-            img_pattern,
-            out_mp4,
-            total_sec=total_sec,
-            audio_path=audio_path,
-            in_fps=in_fps,
-            out_fps=out_fps,
-            width=VIDEO_W_16X9,
-            height=VIDEO_H_16X9,
-            crf=25,
-            maxrate=f"{cap_kbps}k",
-            bufsize=f"{cap_kbps * 2}k",
-            audio_bitrate="96k",
-        )
-        if v_bytes2:
-            return v_bytes2, enc_err2
-    return v_bytes, enc_err
 
 
 def _dispatch_report_to_telegram(res):
@@ -2249,13 +2306,14 @@ def _dispatch_report_to_telegram(res):
         res.get("bundle") or {},
         meta_i18n=(res.get("mla") or {}).get("meta_i18n"),
     )
+    status = {"thumb_sent": False, "video_sent": False, "zip_sent": False}
 
     if thumb_path and os.path.exists(thumb_path):
         with open(thumb_path, "rb") as tf:
-            notifier.send_telegram_photo_with_caption(
+            status["thumb_sent"] = bool(notifier.send_telegram_photo_with_caption(
                 tf.read(),
                 caption_text=f"🖼️ [B.C.S {mode_kor}] X·럼블·유튜브 공용 영문 썸네일 (하트 황소봇)",
-            )
+            ))
 
     en_mp4 = res.get("video_path", "")
     markup = build_x_intent_reply_markup(x_copy.get("en", ""), button_label="🚀 X(트위터)에 영문 원문 입력하기 (해시태그 ≤2)") if x_copy.get("en") else None
@@ -2263,7 +2321,7 @@ def _dispatch_report_to_telegram(res):
         sz_en = os.path.getsize(en_mp4)
         if sz_en < TELEGRAM_SAFE_MAX_BYTES:
             with open(en_mp4, "rb") as ve:
-                notifier.send_telegram_video_with_caption(
+                status["video_sent"] = bool(notifier.send_telegram_video_with_caption(
                     ve.read(),
                     caption_text=(
                         f"🎬 [B.C.S {mode_kor} · 공용 영문차트 마스터] ({dur_s}s · {sz_en / (1024*1024):.1f} MB)\n"
@@ -2275,7 +2333,7 @@ def _dispatch_report_to_telegram(res):
                     height=VIDEO_H_16X9,
                     duration=dur_s,
                     reply_markup=markup,
-                )
+                ))
         else:
             notifier.send_telegram_single(
                 f"📦 [{mode_kor}] MP4 크기 {sz_en / (1024*1024):.1f} MB (>= 48 MB)로 영상 본편 전송을 건너뛰었습니다."
@@ -2284,16 +2342,17 @@ def _dispatch_report_to_telegram(res):
                 notifier.send_telegram_single(f"📲 [{mode_kor}] X 포스팅 바로가기", reply_markup=markup)
 
     if rumble_copy.get("telegram_html"):
-        notifier.send_telegram_single(rumble_copy["telegram_html"][:3800], parse_mode="HTML")
+        notifier.send_telegram_single(rumble_copy["telegram_html"], parse_mode="HTML")
     if youtube_copy.get("telegram_html"):
-        notifier.send_telegram_single(youtube_copy["telegram_html"][:3800], parse_mode="HTML")
+        notifier.send_telegram_single(youtube_copy["telegram_html"], parse_mode="HTML")
     if isinstance(res.get("mla"), dict):
-        send_mla_pack_zip_to_telegram(
+        status["zip_sent"] = bool(send_mla_pack_zip_to_telegram(
             res["mla"],
             label_prefix=f"B.C.S {mode_kor}",
             zip_name=f"{mode}_youtube_mla_dub_srt_pack.zip",
             notif_mod=notifier,
-        )
+        ))
+    return status
 
 
 def generate_weekly_report(
@@ -2449,8 +2508,9 @@ def generate_weekly_report(
                     idx_i, sg_i = idx_sg
                     slot_s = max(1.0, sg_i["t1"] - sg_i["t0"])
                     seg_p = os.path.join(tmpdir, f"{rlang}_{idx_i:02d}.mp3")
+                    txt_seg = sg_i.get(tts_key) or sg_i.get("tts_en", "")
                     ok_v, _, _ = synth_bull_voice_v2(
-                        sg_i[tts_key],
+                        txt_seg,
                         seg_p,
                         lang=voice_lang,
                         max_slot_sec=slot_s,
@@ -2465,7 +2525,9 @@ def generate_weekly_report(
                             tts_tracks.append((seg_mp3, t0_v, 1.0))
 
                 master_mp3 = os.path.join(tmpdir, f"master_{rlang}.mp3")
-                mix_bed_with_tts_track(bed_wav_path, tts_tracks, total_sec, master_mp3, codec="mp3", bitrate="128k")
+                ok_mix_r, err_mix_r = mix_bed_with_tts_track(bed_wav_path, tts_tracks, total_sec, master_mp3, codec="mp3", bitrate="128k")
+                if not ok_mix_r:
+                    print(f"[리포트 오디오 믹스 경고] {m}/{rlang}: {err_mix_r}")
 
                 html_doc = render_weekly_report_html(bundle, chart_payloads, lang=rlang)
                 html_path = os.path.join(tmpdir, f"report_{m}_{rlang}.html")
@@ -2486,7 +2548,7 @@ def generate_weekly_report(
                     finally:
                         browser.close()
 
-                _encode_telegram_safe_report_mp4(
+                v_enc, err_enc = _encode_telegram_safe_report_mp4(
                     os.path.join(frame_dir, "rf_%04d.jpg"),
                     out_mp4,
                     total_sec=total_sec,
@@ -2494,8 +2556,11 @@ def generate_weekly_report(
                     in_fps=REPORT_IN_FPS,
                     out_fps=REPORT_OUT_FPS,
                 )
-                _create_15s_teaser(out_mp4, out_teaser)
-                if os.path.exists(out_mp4):
+                if not v_enc:
+                    print(f"[리포트 인코딩 경고] {m}/{rlang}: {err_enc}")
+                shutil.rmtree(frame_dir, ignore_errors=True)
+                if os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 0:
+                    _create_15s_teaser(out_mp4, out_teaser)
                     videos_map[rlang] = out_mp4
 
     mla_res = {}
@@ -2508,8 +2573,10 @@ def generate_weekly_report(
             mode=m,
             langs=SIGNAL_MLA_DUB_LANGS,
             synth_audio=render_video,
-            render_thumbs=render_video,
+            render_thumbs=bool(render_video and not (thumb_path and os.path.exists(thumb_path))),
         )
+        if thumb_path and os.path.exists(thumb_path) and isinstance(mla_res, dict):
+            mla_res.setdefault("thumb_files", {})["en"] = thumb_path
 
     up_path = _write_upload_texts(out_dir, m, bundle, mla_res.get("meta_i18n"))
     x_copy = _build_report_x_copy(m, bundle)
@@ -2524,7 +2591,8 @@ def generate_weekly_report(
         "bundle": bundle,
         "thumb_path": thumb_path,
         "bed_wav_path": bed_wav_path,
-        "video_path": video_path,
+        "video_path": video_path if os.path.exists(video_path) else (video_path if not render_video else ""),
+        "video_exists": os.path.exists(video_path) and os.path.getsize(video_path) > 0,
         "video_ko_jp_path": video_ko_jp_path,
         "videos": videos_map,
         "teaser_path": teaser_path,
@@ -2534,9 +2602,10 @@ def generate_weekly_report(
         "rumble_copy": rumble_copy,
         "youtube_copy": youtube_copy,
         "mla": mla_res,
+        "dispatch_ok": None,
     }
     if send_telegram:
-        _dispatch_report_to_telegram(result)
+        result["dispatch_ok"] = _dispatch_report_to_telegram(result)
     return result
 
 

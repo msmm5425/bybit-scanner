@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+snapshots/
+audio_recipes/
+mla_outputs/
+demo_outputs/
+*.tmp
+*.tmp.*
+.env

@@ -511,7 +511,12 @@ function renderVerticalRocketVisual(opts){
       if(nextTop >= 46){
         boxTop = nextTop;
       } else {
-        break;
+        const downTop = hit.bottom + 5;
+        if(downTop + tagH <= stageH - 54){
+          boxTop = downTop;
+        } else {
+          break;
+        }
       }
     }
 
@@ -1268,6 +1273,8 @@ def generate_signal_chart_video_bytes_v2(
         return None
 
     live_price = to_float(df["close"].iloc[-1], orig_price)
+    if live_price <= 0:
+        live_price = orig_price
     res_eff = dict(res, price=live_price, base_coin=base, symbol=symbol)
     if to_float(res_eff.get("turnover_m"), 0.0) <= 0 and to_float(coin_meta.get("volume_24h_m"), 0.0) > 0:
         res_eff["turnover_m"] = to_float(coin_meta.get("volume_24h_m"))
@@ -1281,7 +1288,7 @@ def generate_signal_chart_video_bytes_v2(
     sl_pct = int(round(to_float(res_eff.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT)))
     sl_price = to_float(res_eff.get("stop_price"), live_price * (1.0 - sl_pct / 100.0))
     if sl_price <= 0 or sl_price >= live_price:
-        sl_price = round(live_price * (1.0 - sl_pct / 100.0), 6)
+        sl_price = cfg.round_price_sig(live_price * (1.0 - sl_pct / 100.0))
     res_eff["stop_price"] = sl_price
 
     # 1) 균일 1.1배속(fixed_atempo=1.10, max_slot_sec=None) 발화 실측 후 무중첩 순차 배치
@@ -1532,9 +1539,13 @@ def generate_signal_chart_video_bytes_v2(
         sfx_tracks = [(sfx[item["key"]], to_float(item["at"], 0.0), to_float(item.get("vol"), 0.5)) for item in narration_spec["sfx_schedule"] if item.get("key") in sfx]
 
         bed_wav = os.path.join(tmpdir, "sfx_bgm_bed.wav")
-        render_bgm_sfx_bed(bed_wav, total_sec, sfx_tracks, bgm_wav=sfx["bgm"], bgm_vol=0.14)
+        ok_bed, err_bed = render_bgm_sfx_bed(bed_wav, total_sec, sfx_tracks, bgm_wav=sfx["bgm"], bgm_vol=0.14)
+        if not ok_bed:
+            print(f"[V2 오디오 베드 경고] {symbol}: {err_bed}")
         master_audio = os.path.join(tmpdir, f"master_{canon}.mp3")
-        mix_bed_with_tts_track(bed_wav, tts_tracks, total_sec, master_audio, codec="mp3", bitrate="128k")
+        ok_mix, err_mix = mix_bed_with_tts_track(bed_wav, tts_tracks, total_sec, master_audio, codec="mp3", bitrate="128k")
+        if not ok_mix:
+            print(f"[V2 마스터 오디오 믹스 경고] {symbol}: {err_mix}")
 
         mla_zip_bytes = b""
         mla_zip_filename = ""

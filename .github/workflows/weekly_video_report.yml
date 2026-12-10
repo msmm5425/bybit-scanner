@@ -133,7 +133,7 @@ jobs:
           if [ "$NEED_UPDATE" -eq 1 ]; then
             sudo apt-get update -qq
             which ffmpeg >/dev/null 2>&1 || sudo apt-get install -y -qq ffmpeg
-            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-core fonts-dejavu-core
+            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-core fonts-dejavu-core fonts-noto-color-emoji
           fi
 
       - name: Run weekly_report_builder.py

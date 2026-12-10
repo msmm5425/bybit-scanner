@@ -196,17 +196,23 @@ def export_youtube_locale_json_array(include_inactive=False):
 # =============================================================================
 FORBIDDEN_TIP_PATTERNS = (
     r"\btip\s+jar\b",
+    r"\btip\s+button\b",
+    r"wallet\.rumble\.com/tip",
     r"\bsend\s+(?:a\s+)?tip\b",
     r"\brumble\s+wallet\b",
     r"\bdonat(?:e|ion)\b",
     r"\bbuy\s+me\s+(?:a\s+)?coffee\b",
-    r"\bserver\s+fee\b",
+    r"\bcup\s+of\s+coffee\b",
+    r"\bserver\s+(?:fee|costs?)\b",
     r"후원",
     r"팁\s*보내기",
     r"커피값",
+    r"커피\s*한\s*잔",
     r"서버비",
     r"寄付",
     r"投げ銭",
+    r"サーバー代",
+    r"ご支援",
     r"Spende",
     r"Trinkgeld",
     r"贊助",
@@ -224,7 +230,7 @@ FORBIDDEN_TIP_PATTERNS = (
     r"doaç[aã]o",
 )
 
-SIMPLIFIED_CN_FORBIDDEN_CHARS = set("扫测条开侦标复盘与档遗损训频订阅钟观战顾选错币龙涨额仅议费区撑无结胜")
+SIMPLIFIED_CN_FORBIDDEN_CHARS = set("扫测条开侦标复盘与档遗损训频订阅钟观战顾选错币龙涨额仅议费区撑无结胜线价图表势资风险仓盈亏发实战弹总关铃")
 
 RUMBLE_DISCLAIMER_EN_COPY = (
     "Detected Price, SL, and Reference Resistance (TP) on this account are merely algorithmic scanner outputs "
@@ -1302,7 +1308,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "locale": "zh-TW", "yt_code": "zh-TW",
                 "title": f"每週復盤 ({date_str})：TOP 2 ({w_str}) 與 2 檔遺憾止損教訓 ({m_str}) | {BRAND_NAME}",
                 "description": (
-                    f"{date_str} 每週量化覆盤：解析本週最佳 2 檔強勢幣種 ({w_str})，以及 2 檔遺憾止損 ({m_str}) 的後續走勢與風控教訓。\n\n"
+                    f"{date_str} 每週量化復盤：解析本週最佳 2 檔強勢幣種 ({w_str})，以及 2 檔遺憾止損 ({m_str}) 的後續走勢與風控教訓。\n\n"
                     f"章節時間軸：\n{ts_lines}\n\n純屬量化數據復盤，不構成任何投資建議 (NFA)。{WATERMARK_HANDLE}"
                 ),
                 "tags": ["每週復盤", "加密貨幣", "Bybit", "風險控管", "山寨幣", BRAND_NAME],

@@ -157,8 +157,8 @@ def calc_weighted_realized_pct(e, c):
 
 
 def load_merged_state_readonly():
-    """완전 읽기 전용 상태 로드 (디스크 및 GitHub에 절대 쓰지 않음)"""
-    merged = {"tracked": {}, "alert_history": {}, "sl_history": {}, "signal_episodes": {}}
+    """완전 읽기 전용 상태 로드 (디스크 및 GitHub에 절대 쓰지 않음 · weekly_meta 보존)"""
+    merged = {"tracked": {}, "alert_history": {}, "sl_history": {}, "signal_episodes": {}, "weekly_meta": {}}
     for path in STATE_CANDIDATE_FILES:
         if not os.path.exists(path):
             continue
@@ -167,6 +167,16 @@ def load_merged_state_readonly():
                 d = json.load(f)
             if not isinstance(d, dict):
                 continue
+            wm = d.get("weekly_meta")
+            if isinstance(wm, dict):
+                for wk, wv in wm.items():
+                    if isinstance(wv, list):
+                        prev_l = merged["weekly_meta"].get(wk) if isinstance(merged["weekly_meta"].get(wk), list) else []
+                        merged["weekly_meta"][wk] = list(dict.fromkeys(list(prev_l) + list(wv)))
+                    elif isinstance(wv, (int, float)):
+                        merged["weekly_meta"][wk] = max(to_float(merged["weekly_meta"].get(wk), 0.0), float(wv))
+                    elif wv:
+                        merged["weekly_meta"][wk] = wv
             for k in ("tracked", "alert_history", "sl_history", "signal_episodes"):
                 sub = d.get(k)
                 if isinstance(sub, dict):
@@ -682,16 +692,16 @@ def main():
     if dna_line:
         lines.append(dna_line)
     lines.append(
-        "• 운용 원칙: 단기(-6% SL · TP1 -2%완충/-3.5%비상 → 본절+0.5% · TP2후+25%래칫) · 장기(-20% 1H / -23% 비상스탑 · +18%/-5%/-9%비상 → +25%/+1.5% → +40%/+18% → +60%/+100% 고수익래칫) | 2차(TP1방어) → 3차(35% 익절 + 잔여 65% 레짐별 트레일링)."
+        "• 운용 원칙: 단기·장기 분리 3파동 계단식 방어선 및 레짐 연동 트레일링 자동 정산 적용."
     )
 
     if candidates:
         top_mkt = candidates[:3]
-        mkt_str = ", ".join(f"${c['base_coin']}({c['change_24h']:+.1f}%)" for c in top_mkt)
+        mkt_str = ", ".join(f"${c.get('base_coin', 'ALT')}({to_float(c.get('change_24h'), 0.0):+.1f}%)" for c in top_mkt)
         lines.append(f"\n🔥 [현재 바이비트 선물 수급 주도주]: {mkt_str}")
 
     report_text = "\n".join(lines)
-    print(report_text)
+    print(f"[주간 리포트 생성 완료] 총 {len(report_text)}자")
     ok = send_telegram_weekly(report_text)
     print(f"[주간 리포트 전송 결과] {'성공' if ok else '실패'}")
 

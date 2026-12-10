@@ -1,5 +1,6 @@
 import os
 import math
+import time
 import shutil
 import asyncio
 import threading
@@ -13,15 +14,30 @@ from video_assets_3d import (
     probe_audio_duration_sec,
 )
 
-try:
-    from voice_audition import EQ_BULL_CUTE, generate_bull_snort_sfx
-except Exception:
-    EQ_BULL_CUTE = (
-        "equalizer=f=240:t=q:w=1.2:g=2.0,"
-        "equalizer=f=3500:t=q:w=1.4:g=2.5,"
-        "acompressor=threshold=-16dB:ratio=2.5:attack=10:release=80"
+EQ_BULL_CUTE = (
+    "equalizer=f=240:t=q:w=1.2:g=2.0,"
+    "equalizer=f=3500:t=q:w=1.4:g=2.5,"
+    "acompressor=threshold=-16dB:ratio=2.5:attack=10:release=80"
+)
+_EDGE_TTS_SEM = threading.Semaphore(4)
+
+
+def generate_bull_snort_sfx(out_wav, sr=48000):
+    """0.40초 귀여운 황소 콧김(Snort) WAV 효과음 직접 합성 (외부 오디션 모듈 의존 제거)."""
+    dur = 0.40
+    n = int(sr * dur)
+    t = np.linspace(0.0, dur, n, endpoint=False)
+    rng = np.random.default_rng(7)
+    noise = rng.normal(0.0, 1.0, n)
+    diff_noise = np.convolve(noise, [0.55, -0.35, 0.20, -0.10], mode="same")
+    env = (
+        np.exp(-((t - 0.11) ** 2) / (2 * 0.042 ** 2))
+        + 0.72 * np.exp(-((t - 0.27) ** 2) / (2 * 0.046 ** 2))
     )
-    generate_bull_snort_sfx = None
+    grunt = 0.22 * np.sin(2.0 * np.pi * 135.0 * t) * env
+    snort = (0.34 * diff_noise * env + grunt) * 0.55
+    _write_stereo_wav(out_wav, snort, snort, sr=sr)
+    return out_wav
 
 VIDEO_W_16X9 = 1920
 VIDEO_H_16X9 = 1080
@@ -184,9 +200,10 @@ def _run_edge_tts_to_file(clean_text, voice, rate, pitch, out_raw):
             except Exception:
                 pass
 
-    th = threading.Thread(target=_worker, daemon=True)
-    th.start()
-    th.join(timeout=22.0)
+    with _EDGE_TTS_SEM:
+        th = threading.Thread(target=_worker, daemon=True)
+        th.start()
+        th.join(timeout=22.0)
     ok = (not th.is_alive()) and os.path.exists(out_raw) and os.path.getsize(out_raw) > 400
     return ok, ("; ".join(err_box)[:160] if err_box else "")
 
@@ -200,17 +217,20 @@ def _apply_audio_post_fx(src_path, dst_path, dub_eq="", atempo=None):
     if not filters or not shutil.which("ffmpeg"):
         os.replace(src_path, dst_path)
         return True
-    res = subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", src_path, "-filter:a", ",".join(filters), "-c:a", "libmp3lame", "-b:a", "192k", "-ar", "48000", dst_path],
-        capture_output=True, text=True, timeout=25,
-    )
-    if res.returncode == 0 and os.path.exists(dst_path) and os.path.getsize(dst_path) > 300:
-        return True
+    try:
+        res = subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", src_path, "-filter:a", ",".join(filters), "-c:a", "libmp3lame", "-b:a", "192k", "-ar", "48000", dst_path],
+            capture_output=True, text=True, timeout=25,
+        )
+        if res.returncode == 0 and os.path.exists(dst_path) and os.path.getsize(dst_path) > 300:
+            return True
+    except (subprocess.TimeoutExpired, OSError):
+        return False
     return False
 
 
 def synth_bull_voice_v2(text, out_mp3, lang="en", max_slot_sec=None, fixed_atempo=None):
-    """5개국 황소봇 보이스 합성 + EQ + 고정 배속(1.1x) 또는 슬롯 초과 시 atempo<=1.28 압축."""
+    """5개국 황소봇 보이스 합성 + EQ + 고정 배속(1.1x) 또는 슬롯 초과 시 atempo<=1.35 압축 (고유 임시파일로 레이스 방지)."""
     clean_text = str(text or "").strip()
     if not clean_text:
         return False, 0.0, "empty tts text"
@@ -219,28 +239,50 @@ def synth_bull_voice_v2(text, out_mp3, lang="en", max_slot_sec=None, fixed_atemp
     out_dir = os.path.dirname(os.path.abspath(out_mp3))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
-    raw_tmp = out_mp3 + ".raw.mp3"
     fx_tmp = out_mp3 + ".fx.mp3"
+    temp_files = [fx_tmp]
     errs = []
 
+    raw_tmp = ""
     raw_ok = False
-    for v_name in [prof["voice"]] + list(prof["fallback"]):
-        ok_v, err_v = _run_edge_tts_to_file(clean_text, v_name, prof["rate"], prof["pitch"], raw_tmp)
+    voice_list = [prof["voice"]] + list(prof["fallback"])
+    for v_idx, v_name in enumerate(voice_list):
+        cand_tmp = f"{out_mp3}.try{v_idx}.mp3"
+        temp_files.append(cand_tmp)
+        ok_v, err_v = _run_edge_tts_to_file(clean_text, v_name, prof["rate"], prof["pitch"], cand_tmp)
+        if not ok_v and v_idx == 0:
+            time.sleep(0.8)
+            cand_retry = f"{out_mp3}.try{v_idx}r.mp3"
+            temp_files.append(cand_retry)
+            ok_v, err_v = _run_edge_tts_to_file(clean_text, v_name, prof["rate"], prof["pitch"], cand_retry)
+            if ok_v:
+                cand_tmp = cand_retry
         if ok_v:
+            raw_tmp = cand_tmp
             raw_ok = True
             break
         if err_v:
             errs.append(f"{v_name}:{err_v}")
 
     if not raw_ok:
+        gtts_tmp = f"{out_mp3}.gtts.mp3"
+        temp_files.append(gtts_tmp)
         try:
             from gtts import gTTS
-            gTTS(text=clean_text, lang=prof["gtts_lang"]).save(raw_tmp)
-            raw_ok = os.path.exists(raw_tmp) and os.path.getsize(raw_tmp) > 300
+            gTTS(text=clean_text, lang=prof["gtts_lang"]).save(gtts_tmp)
+            if os.path.exists(gtts_tmp) and os.path.getsize(gtts_tmp) > 300:
+                raw_tmp = gtts_tmp
+                raw_ok = True
         except Exception as ge:
             errs.append(f"gTTS:{ge}")
 
     if not raw_ok:
+        for p in temp_files:
+            try:
+                if os.path.exists(p):
+                    os.remove(p)
+            except Exception:
+                pass
         return False, 0.0, ("; ".join(errs)[:180] or "tts synth failed")
 
     raw_dur = probe_audio_duration_sec(raw_tmp, default_sec=3.0)
@@ -248,14 +290,14 @@ def synth_bull_voice_v2(text, out_mp3, lang="en", max_slot_sec=None, fixed_atemp
     eff_dur = raw_dur / (base_tempo or 1.0)
     atempo = base_tempo
     if max_slot_sec is not None and float(max_slot_sec) > 0.25 and eff_dur > float(max_slot_sec):
-        atempo = min(1.28, raw_dur / float(max_slot_sec))
+        atempo = min(1.35, raw_dur / float(max_slot_sec))
 
     if _apply_audio_post_fx(raw_tmp, fx_tmp, dub_eq=prof["dub_eq"], atempo=atempo):
         os.replace(fx_tmp, out_mp3)
     elif os.path.exists(raw_tmp):
         os.replace(raw_tmp, out_mp3)
 
-    for p in (raw_tmp, fx_tmp):
+    for p in temp_files:
         if os.path.exists(p):
             try:
                 os.remove(p)
@@ -287,24 +329,34 @@ def _synth_fallback_bull_snort_wav(out_wav, sr=48000):
 
 
 def generate_subtle_bgm_wav(out_wav, total_sec, sr=48000):
-    """저작권 0% 은은한 앰비언트 신스 패드 BGM 루프 (스테레오 WAV)."""
+    """저작권 0% 은은한 앰비언트 신스 패드 BGM 루프 (8초 단일 사이클 타일링으로 240초 메모리 ~1.2GB -> ~15MB 절감)."""
     dur = max(1.0, float(to_float(total_sec, 102.0)))
-    n = int(round(sr * dur))
-    t = np.linspace(0.0, dur, n, endpoint=False)
-    cycle = 8.0
-    step = ((t // 2.0) % 4).astype(int)
-    chord_freqs = [130.81, 164.81, 196.00, 146.83]  # C3 E3 G3 D3
-    root = np.where(step == 0, chord_freqs[0], np.where(step == 1, chord_freqs[1], np.where(step == 2, chord_freqs[2], chord_freqs[3])))
-    fifth = root * 1.5
-    pad_l = 0.08 * np.sin(2.0 * np.pi * np.cumsum(root) / sr) + 0.05 * np.sin(2.0 * np.pi * np.cumsum(fifth * 1.002) / sr)
-    pad_r = 0.08 * np.sin(2.0 * np.pi * np.cumsum(root * 0.998) / sr) + 0.05 * np.sin(2.0 * np.pi * np.cumsum(fifth) / sr)
-    pulse = 0.55 + 0.45 * np.sin(2.0 * math.pi * (t % cycle) / 2.0)
-    fade_n = min(n // 10, int(sr * 1.2))
-    env = np.ones(n, dtype=np.float64)
+    n_total = int(round(sr * dur))
+    cycle_sec = 8.0
+    n_cyc = int(round(sr * cycle_sec))
+    t_c = np.linspace(0.0, cycle_sec, n_cyc, endpoint=False, dtype=np.float32)
+    step = ((t_c // 2.0) % 4).astype(np.int32)
+    chord_freqs = np.array([130.81, 164.81, 196.00, 146.83], dtype=np.float32)
+    root = chord_freqs[step]
+    fifth = root * np.float32(1.5)
+    ph_r = np.cumsum(root, dtype=np.float64) * (2.0 * math.pi / sr)
+    ph_f = np.cumsum(fifth, dtype=np.float64) * (2.0 * math.pi / sr)
+    pulse = (0.55 + 0.45 * np.sin(2.0 * math.pi * (t_c % cycle_sec) / 2.0)).astype(np.float32)
+    cyc_l = ((0.08 * np.sin(ph_r) + 0.05 * np.sin(ph_f * 1.002)).astype(np.float32)) * pulse
+    cyc_r = ((0.08 * np.sin(ph_r * 0.998) + 0.05 * np.sin(ph_f)).astype(np.float32)) * pulse
+
+    reps = int(math.ceil(n_total / float(n_cyc)))
+    out_l = np.tile(cyc_l, reps)[:n_total].copy()
+    out_r = np.tile(cyc_r, reps)[:n_total].copy()
+    fade_n = min(n_total // 10, int(sr * 1.2))
     if fade_n > 0:
-        env[:fade_n] = np.linspace(0.0, 1.0, fade_n)
-        env[-fade_n:] = np.linspace(1.0, 0.0, fade_n)
-    _write_stereo_wav(out_wav, pad_l * pulse * env, pad_r * pulse * env, sr=sr)
+        f_in = np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
+        f_out = np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
+        out_l[:fade_n] *= f_in
+        out_r[:fade_n] *= f_in
+        out_l[-fade_n:] *= f_out
+        out_r[-fade_n:] *= f_out
+    _write_stereo_wav(out_wav, out_l, out_r, sr=sr)
     return out_wav
 
 
@@ -382,10 +434,13 @@ def _mix_audio_layers(out_path, total_sec, base_audio=None, base_vol=1.0, tracks
         "-t", f"{safe_sec:.3f}",
         out_path,
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-    if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 100:
-        return True, ""
-    return False, (res.stderr or "ffmpeg audio mix error")[:200]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 100:
+            return True, ""
+        return False, (res.stderr or "ffmpeg audio mix error")[:200]
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, f"ffmpeg audio mix exception: {type(exc).__name__}"
 
 
 def render_bgm_sfx_bed(out_wav, total_sec, sfx_tracks, bgm_wav=None, bgm_vol=0.14):
@@ -487,8 +542,14 @@ def encode_16x9_mp4_with_audio(
         if not v_bytes:
             return None, enc_err
         if max_bytes and len(v_bytes) >= int(max_bytes):
-            cap_kbps = max(560, int((43 * 1024 * 1024 * 8 / max(10.0, safe_sec) / 1000.0) - 104))
-            v_bytes2, enc_err2 = _run_encode(max(int(crf) + 3, 23), f"{cap_kbps}k", f"{cap_kbps * 2}k", "96k")
+            # 1패스 maxrate보다 반드시 단조 하향되도록 캡 계산 (역전 재인코딩 방지)
+            try:
+                p1_kbps = int(str(maxrate).lower().replace("k", "").strip())
+            except Exception:
+                p1_kbps = 2600
+            calc_kbps = int((42 * 1024 * 1024 * 8 / max(10.0, safe_sec) / 1000.0) - 104)
+            cap_kbps = max(480, min(calc_kbps, int(p1_kbps * 0.78)))
+            v_bytes2, enc_err2 = _run_encode(max(int(crf) + 3, 24), f"{cap_kbps}k", f"{cap_kbps * 2}k", "96k")
             if v_bytes2:
                 return v_bytes2, enc_err2
         return v_bytes, ""
