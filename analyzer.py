@@ -12,6 +12,8 @@ from config import (
     FIXED_SL_PCT,
     LONGTERM_SL_PCT,
     to_float,
+    round_price_sig,
+    trim_unclosed_candle,
     normalize_funding_pct,
 )
 from api import (
@@ -102,7 +104,9 @@ def _load_active_top5_dna_formula(macro_regime="BTC_NEUTRAL_MACRO"):
                     if _is_valid_formula(primary):
                         cand = primary
                     else:
-                        for fb_key in ("NEUTRAL_DNA", "LEGACY_CLEAN", "BULL_DNA" if reg_key == "BEAR" else "BEAR_DNA"):
+                        # 하락장에서 BULL_DNA 교차 폴백 차단 (TRACK_H 자체는 활성 유지)
+                        fb_order = ("NEUTRAL_DNA", "LEGACY_CLEAN") if reg_key == "BEAR" else ("NEUTRAL_DNA", "LEGACY_CLEAN", "BEAR_DNA")
+                        for fb_key in fb_order:
                             fb = reg_formulas.get(fb_key)
                             if _is_valid_formula(fb):
                                 cand = fb
@@ -152,13 +156,9 @@ def get_dynamic_tp_params():
 
 
 def _get_session_adjustment():
-    """정규화된 글로벌 유동성 세션 가감점 (-3 ~ +2점)"""
+    """정규화된 글로벌 유동성 세션 가감점 (실증 패배 구간 런던·뉴욕 맹목 가점 제거, 아시아 저유동성 감점 유지)"""
     now_kst = datetime.now(KST)
     hm = now_kst.hour + (now_kst.minute / 60.0)
-    if 15.5 <= hm <= 18.5:
-        return 2, "런던 유동성 세션(+2점)"
-    if hm >= 21.0 or hm <= 0.5:
-        return 2, "뉴욕 유동성 세션(+2점)"
     if 11.5 <= hm <= 14.5:
         return -3, ""
     return 0, ""
@@ -362,13 +362,16 @@ def _calc_1h_air_pocket_ok(df_1h, price, lookback=168, upper_pct=6.0, max_overhe
     if tot_v <= 0 or hi_p <= lo_p:
         return True
     tp = ((h + l + c) / 3.0).values
-    hist_v, bin_edges = np.histogram(tp, bins=20, range=(lo_p, hi_p), weights=v.values)
+    hist_v, bin_edges = np.histogram(tp, bins=40, range=(lo_p, hi_p), weights=v.values)
     upper_bound = price * (1.0 + upper_pct / 100.0)
     overhead_v = 0.0
     for b_idx, bv in enumerate(hist_v):
-        center = (bin_edges[b_idx] + bin_edges[b_idx + 1]) * 0.5
-        if price <= center <= upper_bound:
-            overhead_v += float(bv)
+        b_lo = float(bin_edges[b_idx])
+        b_hi = float(bin_edges[b_idx + 1])
+        width = max(b_hi - b_lo, 1e-12)
+        overlap = max(0.0, min(b_hi, upper_bound) - max(b_lo, price))
+        if overlap > 0.0:
+            overhead_v += float(bv) * (overlap / width)
     return (overhead_v / tot_v) <= max_overhead_share
 
 
@@ -420,13 +423,20 @@ def _calc_alt_btc_rs_and_beta(df_1h, btc_df_1h):
             and to_float(rs_line.iloc[-1], 0.0) >= prior_rs_hi * 0.995
         )
 
-        alt_ret = alt_c.pct_change().replace([np.inf, -np.inf], np.nan).iloc[-min(len(alt_c) - 1, 24):]
-        btc_ret = btc_c.pct_change().replace([np.inf, -np.inf], np.nan).iloc[-min(len(btc_c) - 1, 24):]
+        alt_ret = alt_c.pct_change().replace([np.inf, -np.inf], np.nan).iloc[-min(len(alt_c) - 1, 48):]
+        btc_ret = btc_c.pct_change().replace([np.inf, -np.inf], np.nan).iloc[-min(len(btc_c) - 1, 48):]
         ret_df = pd.DataFrame({"alt": alt_ret.values, "btc": btc_ret.values}).dropna()
         down_df = ret_df[ret_df["btc"] < -0.0015]
         downside_beta = 0.0
         downside_beta_ok = True
-        if len(down_df) >= 2:
+        if len(down_df) >= 3:
+            b_arr = down_df["btc"].values.astype(float)
+            a_arr = down_df["alt"].values.astype(float)
+            denom = float(np.sum(b_arr * b_arr))
+            if denom > 1e-10:
+                downside_beta = float(np.sum(a_arr * b_arr)) / denom
+                downside_beta_ok = bool(downside_beta < 0.55)
+        elif len(down_df) == 2:
             m_btc = float(down_df["btc"].mean())
             if abs(m_btc) > 1e-8:
                 downside_beta = float(down_df["alt"].mean()) / m_btc
@@ -442,6 +452,7 @@ def _calc_alt_btc_rs_and_beta(df_1h, btc_df_1h):
 
 def _check_5m_mss_trigger(symbol):
     df_5m = fetch_klines(symbol, interval="5", limit=36)
+    df_5m = trim_unclosed_candle(df_5m, 300_000)
     if df_5m is None or df_5m.empty or len(df_5m) < 12:
         return None
 
@@ -520,7 +531,11 @@ def _calculate_resistance_based_tps(price, df_15m, df_1h, conservative_scale=1.0
         lbl2 = f"{lbl2}·보수적"
 
     p1_pct, p2_pct, p3_pct = round(float(p1_pct), 1), round(float(p2_pct), 1), round(float(p3_pct), 1)
-    tps = [round(price * (1.0 + p1_pct / 100.0), 6), round(price * (1.0 + p2_pct / 100.0), 6), round(price * (1.0 + p3_pct / 100.0), 6)]
+    tps = [
+        round_price_sig(price * (1.0 + p1_pct / 100.0)),
+        round_price_sig(price * (1.0 + p2_pct / 100.0)),
+        round_price_sig(price * (1.0 + p3_pct / 100.0)),
+    ]
     return tps, [p1_pct, p2_pct, p3_pct], [lbl1, lbl2, lbl3]
 
 
@@ -576,13 +591,20 @@ def analyze_symbol(
     if df_15m.empty or len(df_15m) < 35 or df_1h.empty or len(df_1h) < 20:
         return None
 
+    live_price_tick = to_float(df_15m["close"].iloc[-1], price)
+    # 실시간 미마감 형성 봉 리페인팅 제거 (역사적/합성 테스트 타임스탬프는 그대로 보존)
+    df_15m = trim_unclosed_candle(df_15m, 900_000)
+    df_1h = trim_unclosed_candle(df_1h, 3_600_000)
+    if df_15m.empty or len(df_15m) < 35 or df_1h.empty or len(df_1h) < 20:
+        return None
+
     closes = df_15m["close"].astype(float)
     highs = df_15m["high"].astype(float)
     lows = df_15m["low"].astype(float)
     opens = df_15m["open"].astype(float)
     vols = df_15m["volume"].astype(float).fillna(0.0)
 
-    price = to_float(closes.iloc[-1], price)
+    price = live_price_tick if live_price_tick > 0 else to_float(closes.iloc[-1], price)
 
     hi_24_chk = to_float(highs.iloc[-96:].max(), price)
     lo_24_chk = to_float(lows.iloc[-96:].min(), price)
@@ -679,7 +701,7 @@ def analyze_symbol(
     htf_status = "1H 정배열지지" if htf_aligned else ("1H 중심선지지" if htf_bull else "1H 눌림목지지")
     oi_ratio = round((oi_m / max(turnover_m, 0.1)) * 100.0, 1)
 
-    p_1h_ago = to_float(c_1h.iloc[-2], price) if len(c_1h) >= 2 else price
+    p_1h_ago = to_float(closes.iloc[-5], price) if len(closes) >= 5 else (to_float(c_1h.iloc[-2], price) if len(c_1h) >= 2 else price)
     coin_1h_pct = ((price - p_1h_ago) / max(p_1h_ago, 1e-8)) * 100.0
     ema20_1h = to_float(c_1h.ewm(span=20, adjust=False, min_periods=5).mean().iloc[-1], price)
     hi_48h_1h = to_float(df_1h["high"].astype(float).iloc[-min(len(df_1h), 48):-1].max(), price) if len(df_1h) >= 2 else price
@@ -985,7 +1007,8 @@ def analyze_symbol(
             and bull_vol_2 >= 1.5
         ):
             rs_btc_info = _calc_alt_btc_rs_and_beta(df_1h, btc_df_1h)
-            if rs_btc_info["ratio_break_ok"] and rs_btc_info["downside_beta_ok"]:
+            btc_ref_ok_f = (not is_bear_macro) or bool(rs_btc_info["has_btc_ref"])
+            if btc_ref_ok_f and rs_btc_info["ratio_break_ok"] and rs_btc_info["downside_beta_ok"]:
                 f_bear_bonus = 0
                 if is_bear_macro:
                     df_1d_f, _ = _get_1d_1w()
@@ -1112,12 +1135,12 @@ def analyze_symbol(
         vcp_tight_b = vcp_lo > 0 and ((vcp_hi - vcp_lo) / vcp_lo * 100.0) <= 7.0
         vcp_contracting_b = True
         if len(df_15m) >= 16:
-            rec4 = df_15m.iloc[-6:-2]
-            prev8 = df_15m.iloc[-14:-6]
-            r4_l, r4_h = to_float(rec4["low"].min(), price), to_float(rec4["high"].max(), price)
-            p8_l, p8_h = to_float(prev8["low"].min(), price), to_float(prev8["high"].max(), price)
-            if r4_l > 0 and p8_l > 0:
-                vcp_contracting_b = ((r4_h - r4_l) / r4_l) < ((p8_h - p8_l) / p8_l)
+            rec6 = df_15m.iloc[-8:-2]
+            prev6 = df_15m.iloc[-14:-8]
+            r6_l, r6_h = to_float(rec6["low"].min(), price), to_float(rec6["high"].max(), price)
+            p6_l, p6_h = to_float(prev6["low"].min(), price), to_float(prev6["high"].max(), price)
+            if r6_l > 0 and p6_l > 0:
+                vcp_contracting_b = ((r6_h - r6_l) / r6_l) < ((p6_h - p6_l) / p6_l) * 0.90
 
         is_breakout_b = (
             (close_confirmed_b or sr_flip_retest_b)
@@ -1403,7 +1426,7 @@ def analyze_symbol(
 
     tp_scale = 0.88 if oi_q["squeeze_warn"] else 1.0
     tps, tp_pcts, tp_labels = _calculate_resistance_based_tps(price, df_15m, df_1h, conservative_scale=tp_scale)
-    stop_price = round(price * (1.0 - FIXED_SL_PCT / 100.0), 6)
+    stop_price = round_price_sig(price * (1.0 - FIXED_SL_PCT / 100.0))
     final_htf_status = f"{best['htf_tag']} · {htf_status}" if best.get("htf_tag") else htf_status
 
     return {
@@ -1435,8 +1458,8 @@ def analyze_symbol(
         "ppo_15m": ppo15_now,
         "vol_mult": best.get("vol_metric", bull_vol_2),
         "swing_high_line": swing_high_ref,
-        "entry_low": round(price * 0.9970, 6),
-        "entry_high": round(price * 1.0015, 6),
+        "entry_low": round_price_sig(price * 0.9970),
+        "entry_high": round_price_sig(price * 1.0015),
         "stop_price": stop_price,
         "sl_pct": FIXED_SL_PCT,
         "sl_note": f"고정손절(-{FIXED_SL_PCT}%)",

@@ -36,6 +36,7 @@ REGIME_POLICY = {
         "short_cut": 85,
         "short_fg_cut": 84,
         "long_cut": 86,
+        "max_active_short": 2,
         "max_active_long": 2,
         "allowed_d_subs": ("D6",),
         "allow_track_b_first_break": False,
@@ -46,6 +47,7 @@ REGIME_POLICY = {
         "short_cut": 82,
         "short_fg_cut": 80,
         "long_cut": 82,
+        "max_active_short": 4,
         "max_active_long": 4,
         "allowed_d_subs": ("D2", "D4", "D5", "D6"),
         "allow_track_b_first_break": True,
@@ -56,6 +58,7 @@ REGIME_POLICY = {
         "short_cut": 80,
         "short_fg_cut": 80,
         "long_cut": 80,
+        "max_active_short": 6,
         "max_active_long": 6,
         "allowed_d_subs": ("D1", "D2", "D3", "D4", "D5", "D6"),
         "allow_track_b_first_break": True,
@@ -65,6 +68,7 @@ REGIME_POLICY = {
 }
 
 # 하위 호환 별칭 + 공통 리스크·마이크로스트럭처·시장폭 상수 (공개 중립 기본값)
+MAX_ACTIVE_SHORTTERM = REGIME_POLICY["BTC_NEUTRAL_MACRO"]["max_active_short"]
 MAX_ACTIVE_LONGTERM = REGIME_POLICY["BTC_NEUTRAL_MACRO"]["max_active_long"]
 BEAR_SHORT_SCORE_THRESHOLD = REGIME_POLICY["BTC_BEAR_MACRO"]["short_cut"]
 MIN_SHORT_OI_RATIO_PCT = 5.0
@@ -336,6 +340,42 @@ def to_float(value, default=0.0):
         return v
     except Exception:
         return fallback
+
+
+def round_price_sig(price, sig_figs=6):
+    """저가 밈코인($0.000001 이하) 6자리 절단 왜곡 방지용 동적 유효숫자 반올림."""
+    p = to_float(price, 0.0)
+    if p == 0.0:
+        return 0.0
+    ap = abs(p)
+    if ap >= 1000.0:
+        nd = 2
+    elif ap >= 10.0:
+        nd = 4
+    elif ap >= 0.1:
+        nd = 5
+    elif ap >= 0.001:
+        nd = 6
+    else:
+        nd = min(10, max(6, -int(math.floor(math.log10(ap))) + int(sig_figs) - 1))
+    return round(p, nd)
+
+
+def trim_unclosed_candle(df, tf_ms, now_ms=None):
+    """실시간 형성 중인 미마감 마지막 캔들 제거 (역사적/합성 테스트 타임스탬프는 보존)."""
+    if df is None or getattr(df, "empty", True) or len(df) < 3:
+        return df
+    if "timestamp" not in df.columns:
+        return df
+    try:
+        import time as _t
+        ref_now = int(now_ms) if now_ms is not None else int(_t.time() * 1000)
+        last_ts = int(to_float(df["timestamp"].iloc[-1], 0.0))
+        if last_ts > 0 and last_ts <= ref_now < (last_ts + int(tf_ms)):
+            return df.iloc[:-1]
+    except Exception:
+        pass
+    return df
 
 
 def normalize_funding_pct(raw_pct):

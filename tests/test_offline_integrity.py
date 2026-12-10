@@ -2841,7 +2841,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         # 1) 4개 스케줄 워크플로우에 비정시 분산 백업 크론 + permissions: {} 최소권한 + gate 잡 + job concurrency 분리 적용 확인
         for wf_name, must_tokens in (
             ("scan.yml", ("permissions: {}", "actions: read", "cron: '11 0,4,8,12,16,20 * * *'", "cron: '47 0,4,8,12,16,20 * * *'", "cron: '23 1,5,9,13,17,21 * * *'", "cron: '07 2,6,10,14,18,22 * * *'", "cron: '41 2,6,10,14,18,22 * * *'", "actions_gate.py --mode scan --workflow scan.yml --min-start-gap-min 215", "needs: gate", "bybit-scanner-media-test", "bybit-scanner-main", "fetch-depth: 20")),
-            ("binance_daily.yml", ("permissions: {}", "actions: read", "cron: '53 23 * * *'", "cron: '23 1 * * *'", "cron: '07 4 * * *'", "cron: '41 7 * * *'", "actions_gate.py --mode daily", "needs: gate", "fetch-depth: 20")),
+            ("binance_daily.yml", ("permissions: {}", "actions: read", "cron: '53 23 * * *'", "cron: '23 1 * * *'", "cron: '07 4 * * *'", "cron: '41 7 * * *'", "actions_gate.py --mode daily", "needs: gate", "fetch-depth: 50")),
             ("weekly_report.yml", ("permissions: {}", "actions: read", "cron: '53 14 * * 0'", "cron: '23 16 * * 0'", "cron: '07 19 * * 0'", "cron: '41 22 * * 0'", "actions_gate.py --mode weekly", "needs: gate")),
             ("weekly_video_report.yml", ("permissions: {}", "actions: read", "cron: '07 0 * * 1'", "cron: '37 1 * * 1'", "cron: '11 4 * * 1'", "cron: '47 7 * * 1'", "actions_gate.py --mode weekly", "needs: gate")),
         ):
@@ -3220,6 +3220,7 @@ class TestOfflineIntegrity(unittest.TestCase):
     def test_phase0_hotfix_regressions(self):
         import importlib.util
         from datetime import datetime, timezone
+        import config
         import coin_meta_fetcher
         import copy_master
         import state_manager

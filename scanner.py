@@ -1,4 +1,4 @@
-import os, sys, re, time, copy, tempfile, traceback, requests
+import os, sys, re, time, copy, signal, threading, tempfile, traceback, requests
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -177,7 +177,9 @@ DEFAULT_FIXED_SL_PCT = int(FIXED_SL_PCT)
 DEFAULT_LONGTERM_SL_PCT = int(LONGTERM_SL_PCT)
 FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
 _BTC_MACRO_CACHE = {"ts": 0.0, "df4h": None, "df1d": None}
+_BTC_MACRO_HYST = {"regime": ""}
 BTC_MACRO_CACHE_TTL_SEC = 900.0
+_STOP_EVENT = threading.Event()
 
 
 def send_telegram_reliable(text, reply_markup=None, parse_mode=None):
@@ -287,20 +289,38 @@ def check_btc_market_regime(candidates=None, use_macro_cache=True):
             regime["btc_df_1h"] = df1h
 
         ok_15, ok_1h = False, False
+        rolling_1h_from_15m = None
         if df15 is not None and not df15.empty and len(df15) >= 2:
             c_now = to_float(df15["close"].iloc[-1])
             o_now = to_float(df15["open"].iloc[-1], c_now)
             c_prev = to_float(df15["close"].iloc[-2], c_now)
+            o_prev = to_float(df15["open"].iloc[-2], c_prev)
             if o_now > 0 and c_prev > 0:
-                regime["btc_15m_pct"] = round(min((c_now - o_now) / o_now * 100.0, (c_now - c_prev) / c_prev * 100.0), 2)
+                cands_15 = [(c_now - o_now) / o_now * 100.0, (c_now - c_prev) / c_prev * 100.0]
+                if o_prev > 0 and "timestamp" in df15.columns:
+                    # 15m 정시 직후(3분 이내) 직전 봉 급락 리셋 방지
+                    ts_last_15 = int(to_float(df15["timestamp"].iloc[-1], 0.0))
+                    if ts_last_15 > 0 and 0 <= (int(time.time() * 1000) - ts_last_15) < 180_000:
+                        cands_15.append((c_now - o_prev) / o_prev * 100.0)
+                regime["btc_15m_pct"] = round(min(cands_15), 2)
                 ok_15 = True
+            if len(df15) >= 5 and c_now > 0:
+                c_4ago = to_float(df15["close"].iloc[-5], c_now)
+                hi_4 = to_float(df15["high"].iloc[-4:].max(), c_now) if "high" in df15.columns else c_now
+                if c_4ago > 0:
+                    r60 = (c_now - c_4ago) / c_4ago * 100.0
+                    dd60 = ((c_now - hi_4) / hi_4 * 100.0) if hi_4 > 0 else r60
+                    rolling_1h_from_15m = min(r60, dd60)
 
         if df1h is not None and not df1h.empty and len(df1h) >= 2:
             c_now_h = to_float(df1h["close"].iloc[-1])
             o_now_h = to_float(df1h["open"].iloc[-1], c_now_h)
             c_prev_h = to_float(df1h["close"].iloc[-2], c_now_h)
             if o_now_h > 0 and c_prev_h > 0:
-                regime["btc_1h_pct"] = round(min((c_now_h - o_now_h) / o_now_h * 100.0, (c_now_h - c_prev_h) / c_prev_h * 100.0), 2)
+                cands_1h = [(c_now_h - o_now_h) / o_now_h * 100.0, (c_now_h - c_prev_h) / c_prev_h * 100.0]
+                if rolling_1h_from_15m is not None:
+                    cands_1h.append(rolling_1h_from_15m)
+                regime["btc_1h_pct"] = round(min(cands_1h), 2)
                 ok_1h = True
             if len(df1h) >= 5:
                 c_4h_ago = to_float(df1h["close"].iloc[-5], c_now_h)
@@ -309,13 +329,18 @@ def check_btc_market_regime(candidates=None, use_macro_cache=True):
 
         bear_4h = False
         bull_4h = False
+        prev_mac = _BTC_MACRO_HYST.get("regime") or ""
+        hyst_buf = 0.003 if use_macro_cache and prev_mac else 0.0
         if df4h is not None and not df4h.empty and len(df4h) >= 20:
             c4h = df4h["close"].astype(float)
             btc_4h_close = to_float(c4h.iloc[-1])
             btc_4h_ema20 = to_float(c4h.ewm(span=20, adjust=False, min_periods=10).mean().iloc[-1])
             btc_4h_ema50 = to_float(c4h.ewm(span=50, adjust=False, min_periods=20).mean().iloc[-1])
             if btc_4h_close > 0 and btc_4h_ema20 > 0 and btc_4h_ema50 > 0:
-                bear_4h = (btc_4h_close < btc_4h_ema20 < btc_4h_ema50)
+                if prev_mac == "BTC_BEAR_MACRO":
+                    bear_4h = (btc_4h_close < btc_4h_ema20 * (1.0 + hyst_buf) and btc_4h_ema20 < btc_4h_ema50)
+                else:
+                    bear_4h = (btc_4h_close < btc_4h_ema20 < btc_4h_ema50)
                 bull_4h = (btc_4h_close > btc_4h_ema20 > btc_4h_ema50)
                 regime["btc_4h_ema20"] = round(btc_4h_ema20, 2)
                 regime["btc_4h_ema50"] = round(btc_4h_ema50, 2)
@@ -329,7 +354,10 @@ def check_btc_market_regime(candidates=None, use_macro_cache=True):
             _, _, ppo1d_hist_s = _calc_ppo(c1d, 12, 26, 9)
             btc_1d_ppo_hist = to_float(ppo1d_hist_s.iloc[-1], 0.0)
             if btc_1d_close > 0 and btc_1d_ma20 > 0:
-                bear_1d = (btc_1d_close < btc_1d_ma20 and btc_1d_ppo_hist < 0.0)
+                if prev_mac == "BTC_BEAR_MACRO":
+                    bear_1d = (btc_1d_close < btc_1d_ma20 * (1.0 + hyst_buf) and btc_1d_ppo_hist < 0.0)
+                else:
+                    bear_1d = (btc_1d_close < btc_1d_ma20 and btc_1d_ppo_hist < 0.0)
                 bull_1d = (btc_1d_close >= btc_1d_ma20)
                 regime["btc_1d_ma20"] = round(btc_1d_ma20, 2)
                 regime["btc_1d_ppo_hist"] = round(btc_1d_ppo_hist, 4)
@@ -340,6 +368,8 @@ def check_btc_market_regime(candidates=None, use_macro_cache=True):
             regime["macro_regime"] = "BTC_BULL_MACRO"
         else:
             regime["macro_regime"] = "BTC_NEUTRAL_MACRO"
+        if use_macro_cache:
+            _BTC_MACRO_HYST["regime"] = regime["macro_regime"]
 
         regime["policy"] = dict(REGIME_POLICY.get(regime["macro_regime"], REGIME_POLICY["BTC_NEUTRAL_MACRO"]))
 
@@ -1180,14 +1210,16 @@ def main(scan_long_term=True):
         pre_pm_snapshot = _read_json(POSTMORTEM_DB_FILE)
 
         with ThreadPoolExecutor(max_workers=8) as ex:
+            work_copies = {s: copy.deepcopy(tracked[s]) for s in active_syms}
             f_map = {
-                ex.submit(evaluate_single_tracked_1m, s, tracked[s], now_ts, tp_params, valid_syms, market_regime): s
+                ex.submit(evaluate_single_tracked_1m, s, work_copies[s], now_ts, tp_params, valid_syms, market_regime): s
                 for s in active_syms
             }
             for fut in as_completed(f_map):
                 s = f_map[fut]
                 try:
                     out = fut.result()
+                    tracked[s] = work_copies[s]
                     if out and out.get("sl_record"):
                         k, v = out["sl_record"]
                         sl_history[k] = v
@@ -1204,7 +1236,7 @@ def main(scan_long_term=True):
                     if out and out.get("video_payload"):
                         pending_videos.append(out["video_payload"])
                 except Exception as e:
-                    print(f"[1분봉 감시 예외] {s}: {e}")
+                    print(f"[1분봉 감시 예외] {s}: {cfg.sanitize_public_log(e)[:160]}")
 
         # 메인 스레드에서 순차 기록하여 postmortem_db.json 동시 쓰기 경합 원천 차단
         if postmortem is not None:
@@ -1241,7 +1273,7 @@ def main(scan_long_term=True):
                             signal_episodes.pop(ek_rb, None)
                 for sl_k_rb in added_sl_keys:
                     sl_history.pop(sl_k_rb, None)
-                if (pending_pm_wins or pending_pm_sls) and pre_pm_snapshot:
+                if (pending_pm_wins or pending_pm_sls) and pre_pm_snapshot is not None:
                     _write_json_atomic(POSTMORTEM_DB_FILE, pre_pm_snapshot)
                     if postmortem is not None and hasattr(postmortem, "invalidate_cache"):
                         postmortem.invalidate_cache()
@@ -1294,6 +1326,7 @@ def main(scan_long_term=True):
     min_score_short = int(policy.get("short_cut", ELITE_SCORE_THRESHOLD))
     min_score_fg = int(policy.get("short_fg_cut", min_score_short))
     min_score_long = int(policy.get("long_cut", ELITE_SCORE_THRESHOLD))
+    max_active_short_now = int(policy.get("max_active_short", getattr(cfg, "MAX_ACTIVE_SHORTTERM", 4)))
     max_active_long_now = int(policy.get("max_active_long", MAX_ACTIVE_LONGTERM))
 
     def _recent_sl_count(sym_check):
@@ -1409,6 +1442,8 @@ def main(scan_long_term=True):
             or active_long_cnt >= max_active_long_now
         ):
             continue
+        if (not is_res_long) and active_short_cnt >= max_active_short_now:
+            continue
         elapsed_alert = now_ts - int(to_float(alert_history.get(sym), 0))
         sl_cnt = _recent_sl_count(sym)
 
@@ -1513,63 +1548,79 @@ def main(scan_long_term=True):
 
 
 def run_loop_mode(max_iterations=55, sleep_sec=285, max_budget_sec=13800):
-    """3시간 50분(230분) 6교대 무겹침 릴레이 루프 (4시간 분산 크론과 비중첩 · 종료 직전 최종 강제 동기화)"""
+    """3시간 50분(230분) 6교대 무겹침 릴레이 루프 (SIGTERM 안전 종료 + 종료 직전 최종 강제 동기화)"""
     loop_start = time.time()
     budget_min = max_budget_sec / 60.0
     consec_main_err = 0
     consec_sync_err = 0
     diag_alert_sent = False
+    _STOP_EVENT.clear()
 
-    for i in range(1, max_iterations + 1):
-        elapsed = time.time() - loop_start
-        if i > 1 and elapsed >= max_budget_sec:
-            print(f"[릴레이 예산 도달] {elapsed / 60.0:.1f}분 / {budget_min:.0f}분 경과 — 대기 중인 다음 슬롯으로 바통 터치합니다.")
-            break
+    def _handle_stop_sig(signum, _frame):
+        print(f"[릴레이 종료 시그널 수신] signal={signum} -> 안전 상태 동기화 후 종료합니다.")
+        _STOP_EVENT.set()
 
-        scan_lt = (i % 3 == 1)
-        print(
-            f"=== [회차 {i}/{max_iterations} | 경과 {elapsed / 60.0:.1f}분 / {budget_min:.0f}분] "
-            f"5분 주기 스캔 시작 ({'단기+장기' if scan_lt else '단기전용'}) ==="
-        )
-        if not _git_sync_state():
-            print(f"[상태 Git 동기화 경고] 회차 {i} 스캔 전 동기화 실패")
-
-        last_err_str = ""
-        try:
-            main(scan_long_term=scan_lt)
-            consec_main_err = 0
-        except Exception as e:
-            consec_main_err += 1
-            last_err_str = cfg.sanitize_public_log(str(e))
-            print(f"[스캔 루프 예외 #{consec_main_err}] {last_err_str}")
-
-        if _git_sync_state():
-            consec_sync_err = 0
-        else:
-            consec_sync_err += 1
-            print(f"[상태 Git 동기화 경고] 회차 {i} 스캔 후 상태 커밋/푸시 실패 (연속 {consec_sync_err}회)")
-
-        if (consec_main_err >= 3 or consec_sync_err >= 3) and not diag_alert_sent:
-            diag_alert_sent = True
+    for _sig_name in ("SIGTERM", "SIGINT"):
+        _sig = getattr(signal, _sig_name, None)
+        if _sig is not None:
             try:
-                send_telegram_reliable(
-                    f"⚠️ [스캐너 루프 연속 오류 경보]\n"
-                    f"• 회차 {i}: 스캔 예외 연속 {consec_main_err}회 / Git 상태 푸시 실패 연속 {consec_sync_err}회\n"
-                    f"• 마지막 예외: {last_err_str[:200] if last_err_str else 'Git sync failed'}"
-                )
+                signal.signal(_sig, _handle_stop_sig)
             except Exception:
                 pass
 
-        if i < max_iterations:
-            rem_budget = max_budget_sec - (time.time() - loop_start)
-            max_wait_allowed = rem_budget - 45.0
-            if max_wait_allowed < 60.0:
-                print(f"[릴레이 정상 마무리] 잔여 시간 {rem_budget:.0f}초 — 대기 중인 다음 슬롯으로 바통 터치합니다.")
+    try:
+        for i in range(1, max_iterations + 1):
+            if _STOP_EVENT.is_set():
                 break
-            time.sleep(min(sleep_sec, max_wait_allowed))
+            elapsed = time.time() - loop_start
+            if i > 1 and elapsed >= max_budget_sec:
+                print(f"[릴레이 예산 도달] {elapsed / 60.0:.1f}분 / {budget_min:.0f}분 경과 — 대기 중인 다음 슬롯으로 바통 터치합니다.")
+                break
 
-    # 60분 하트비트 절감 구간 종료 시점의 최종 상태 손실 방지용 강제 동기화
-    _git_sync_state(force_short_sync=True)
+            scan_lt = (i % 3 == 1)
+            print(
+                f"=== [회차 {i}/{max_iterations} | 경과 {elapsed / 60.0:.1f}분 / {budget_min:.0f}분] "
+                f"5분 주기 스캔 시작 ({'단기+장기' if scan_lt else '단기전용'}) ==="
+            )
+            if i == 1 and not _git_sync_state():
+                print(f"[상태 Git 동기화 경고] 회차 {i} 초기 동기화 실패")
+
+            last_err_str = ""
+            try:
+                main(scan_long_term=scan_lt)
+                consec_main_err = 0
+            except Exception as e:
+                consec_main_err += 1
+                last_err_str = cfg.sanitize_public_log(str(e))
+                print(f"[스캔 루프 예외 #{consec_main_err}] {last_err_str}")
+
+            if _git_sync_state():
+                consec_sync_err = 0
+            else:
+                consec_sync_err += 1
+                print(f"[상태 Git 동기화 경고] 회차 {i} 스캔 후 상태 커밋/푸시 실패 (연속 {consec_sync_err}회)")
+
+            if (consec_main_err >= 3 or consec_sync_err >= 3) and not diag_alert_sent:
+                diag_alert_sent = True
+                try:
+                    send_telegram_reliable(
+                        f"⚠️ [스캐너 루프 연속 오류 경보]\n"
+                        f"• 회차 {i}: 스캔 예외 연속 {consec_main_err}회 / Git 상태 푸시 실패 연속 {consec_sync_err}회\n"
+                        f"• 마지막 예외: {last_err_str[:200] if last_err_str else 'Git sync failed'}"
+                    )
+                except Exception:
+                    pass
+
+            if i < max_iterations and not _STOP_EVENT.is_set():
+                rem_budget = max_budget_sec - (time.time() - loop_start)
+                max_wait_allowed = rem_budget - 45.0
+                if max_wait_allowed < 60.0:
+                    print(f"[릴레이 정상 마무리] 잔여 시간 {rem_budget:.0f}초 — 대기 중인 다음 슬롯으로 바통 터치합니다.")
+                    break
+                _STOP_EVENT.wait(timeout=min(sleep_sec, max_wait_allowed))
+    finally:
+        # 60분 하트비트 절감 구간 / SIGTERM 종료 시점의 최종 상태 손실 방지용 강제 동기화
+        _git_sync_state(force_short_sync=True)
 
 
 if __name__ == "__main__":

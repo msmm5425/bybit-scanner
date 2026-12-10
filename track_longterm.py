@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from config import to_float
+from config import to_float, round_price_sig, trim_unclosed_candle
 from api import fetch_klines
 
 
@@ -9,11 +9,11 @@ from api import fetch_klines
 # 1. 공용 기술적 지표 & 건전 양봉 필터 (단기·장기 전 트랙 공용)
 # =============================================================================
 def _calc_rsi(series, period=6):
-    """[치명 버그 수정] 연속 상승으로 down==0(up>0)일 때 50.0이 아닌 100.0 반환하여 과열 추격 완벽 차단"""
+    """[치명 버그 수정] 연속 상승으로 down==0(up>0)일 때 50.0이 아닌 100.0 반환 (Wilder adjust=False)"""
     s = pd.to_numeric(series, errors="coerce").astype(float)
     delta = s.diff()
-    up = delta.clip(lower=0.0).ewm(com=period - 1, adjust=True, min_periods=period).mean()
-    down = (-1.0 * delta.clip(upper=0.0)).ewm(com=period - 1, adjust=True, min_periods=period).mean()
+    up = delta.clip(lower=0.0).ewm(com=period - 1, adjust=False, min_periods=period).mean()
+    down = (-1.0 * delta.clip(upper=0.0)).ewm(com=period - 1, adjust=False, min_periods=period).mean()
     rs = up / down.replace(0.0, np.nan)
     rsi = 100.0 - (100.0 / (1.0 + rs))
     rsi = rsi.where(~((down == 0.0) & (up > 0.0)), 100.0)
@@ -526,8 +526,11 @@ def _evaluate_macro_track_d(
     basis_pct=0.0,
 ):
     """[장기 포지션 Track D1~D6 (3단계 레짐 개방 · 90일 1D POC · 1D BOS · 현물주도 베이시스 · 신규/좀비 차단)]"""
+    df_4h = trim_unclosed_candle(df_4h, 14_400_000)
     if df_4h is None or df_4h.empty or len(df_4h) < 55:
         return None
+    if df_1d is not None and not df_1d.empty:
+        df_1d = trim_unclosed_candle(df_1d, 86_400_000)
     if to_float(turnover_m, 0.0) < 5.0 or to_float(oi_m, 0.0) < 1.0 or change_24h >= 22.0:
         return None
 
@@ -613,7 +616,7 @@ def _evaluate_macro_track_d(
             tp_1d = ((vp_win["high"].astype(float) + vp_win["low"].astype(float) + vp_win["close"].astype(float)) / 3.0).values
             hist_v, bin_edges = np.histogram(
                 tp_1d,
-                bins=20,
+                bins=50,
                 range=(vp_lo, vp_hi),
                 weights=vp_win["volume"].astype(float).fillna(0.0).values,
             )
@@ -623,23 +626,25 @@ def _evaluate_macro_track_d(
         poc_general_ok = price >= poc_price * 0.97
         poc_spring_ok = (price >= poc_price * 0.92) or (c1_now >= poc_price * 0.96 and c1_now >= o1_now)
 
-        # 1D 구조 전환(BOS): 직전 20일 내 스윙 고점 종가 돌파
+        # 1D 구조 전환(BOS): 직전 20일 내 5봉 프랙탈 스윙 고점 종가 돌파
         bos_win = df_1d.iloc[-min(len(df_1d), 22):-1]
         swing_hi_1d = to_float(bos_win["high"].astype(float).iloc[:-2].max(), price) if len(bos_win) >= 5 else prior_30_c_hi
-        if len(bos_win) >= 6:
+        if len(bos_win) >= 8:
             bw_h = bos_win["high"].astype(float).values
-            swing_pts = [bw_h[idx] for idx in range(1, len(bw_h) - 2) if bw_h[idx] >= bw_h[idx - 1] and bw_h[idx] >= bw_h[idx + 1]]
+            swing_pts = [
+                bw_h[idx]
+                for idx in range(2, len(bw_h) - 2)
+                if bw_h[idx] >= bw_h[idx - 2] and bw_h[idx] >= bw_h[idx - 1]
+                and bw_h[idx] >= bw_h[idx + 1] and bw_h[idx] >= bw_h[idx + 2]
+            ]
+            if not swing_pts:
+                swing_pts = [bw_h[idx] for idx in range(1, len(bw_h) - 2) if bw_h[idx] >= bw_h[idx - 1] and bw_h[idx] >= bw_h[idx + 1]]
             if swing_pts:
                 swing_hi_1d = float(swing_pts[-1])
         d1_bos_ok = (c1_now > swing_hi_1d * 1.001) or (price > swing_hi_1d * 1.002)
     else:
-        d1_close_above_ma20 = True
-        d1_obv_alive = True
-        d1_box_close_ok = True
-        d1_spring_candle_ok = True
-        poc_general_ok = True
-        poc_spring_ok = True
-        d1_bos_ok = True
+        # 일봉 데이터 누락 시 맹목 통과(fail-open) 원천 차단
+        return None
 
     candidates_d = []
 
@@ -795,7 +800,7 @@ def _evaluate_macro_track_d(
             ppo_prev_v = to_float(ppo4.iloc[p_abs], 0.0)
             ppo_rec_v = to_float(ppo4.iloc[r_abs], 0.0)
             obv_prev_v = to_float(obv4.iloc[p_abs], 0.0)
-            obv_curr_v = to_float(obv4.iloc[-1], 0.0)
+            obv_curr_v = to_float(obv4.iloc[r_abs], 0.0)
 
             ppo_bull_div_4h = (ppo_rec_v >= ppo_prev_v + 0.35) and ppo4_turn_up
             bull_div_4h = has_two_swings and (l_rec_v <= l_prev_v * 1.03) and (rsi_rec_v >= rsi_prev_v + 4.0) and ppo_bull_div_4h and (obv_curr_v > obv_prev_v)

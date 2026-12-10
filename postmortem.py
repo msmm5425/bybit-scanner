@@ -237,6 +237,7 @@ def record_sl_postmortem(sl_payload):
         "change_24h": _to_float(sl_payload.get("change_24h"), 0.0),
         "btc_1h_pct": _to_float(sl_payload.get("btc_1h_pct"), 0.0),
         "kst_block": str(sl_payload.get("kst_block") or get_kst_block(c_at)),
+        "close_type": str(sl_payload.get("close_type") or ""),
         "cause": classify_sl_cause(sl_payload),
         "autopsy_done": False,
         "autopsy_type": "",
@@ -380,10 +381,21 @@ def run_post_sl_autopsy(fetch_klines_fn, max_checks=6):
 
             early_sl_req = 15.0 if is_long else 10.0
             early_entry_req = 4.0
+            # 시간순 선행 판정: -10% 급락이 반등보다 먼저 터졌다면 EARLY_ENTRY 오분류 방지
+            try:
+                hi_pos = int(eval_df["high"].astype(float).reset_index(drop=True).idxmax())
+                lo_pos = int(eval_df["low"].astype(float).reset_index(drop=True).idxmin())
+                crash_before_rebound = (drop_from_sl <= -10.0) and (lo_pos < hi_pos)
+            except Exception:
+                crash_before_rebound = False
+
             autopsy_type = ""
             done = False
 
-            if rebound_from_entry >= early_entry_req or rebound_from_sl >= early_sl_req:
+            if crash_before_rebound:
+                autopsy_type = "TOXIC_BREAKOUT"
+                done = True
+            elif rebound_from_entry >= early_entry_req or rebound_from_sl >= early_sl_req:
                 autopsy_type = "EARLY_ENTRY"
                 done = True
             elif drop_from_sl <= -10.0 or (elapsed_after_sl >= 21600 and drop_from_sl <= -5.0):
@@ -484,20 +496,24 @@ def _compute_toxic_patterns(recs, wins, now_ts, db_updated_at=-1):
         + [str(w.get("kst_block") or get_kst_block(w.get("created_at"))) for w in w_7d]
     )
     worst_blk, worst_rate, worst_l, worst_w = None, 0.0, 0, 0
-    for blk in blocks:
+    weak_blocks = []
+    for blk in sorted(blocks):
         b_sls = [r for r in r_7d if str(r.get("kst_block") or get_kst_block(r.get("created_at"))) == blk]
         b_wins = [w for w in w_7d if str(w.get("kst_block") or get_kst_block(w.get("created_at"))) == blk]
         if (len(b_sls) + len(b_wins)) >= 5 and len(b_sls) >= 3:
             el = sum(_loss_weight(r) for r in b_sls)
             ew = sum(_win_weight(w) for w in b_wins)
             lr = (el + 1.5) / (el + ew + 3.0)
-            if lr >= 0.65 and lr > worst_rate:
-                worst_blk, worst_rate, worst_l, worst_w = blk, lr, len(b_sls), len(b_wins)
+            if lr >= 0.65:
+                weak_blocks.append(blk)
+                if lr > worst_rate:
+                    worst_blk, worst_rate, worst_l, worst_w = blk, lr, len(b_sls), len(b_wins)
 
     if worst_blk:
         active_toxic["weak_session"] = {
             "key": "weak_session",
             "block": worst_blk,
+            "blocks": weak_blocks,
             "label": f"취약 시간대({worst_blk}시 KST)",
             "penalty": 5,
             "loss_rate_pct": round(worst_rate * 100.0, 1),
@@ -622,8 +638,13 @@ def get_setup_penalty(symbol, track_type, rsi6_15m, vol_mult, extra_meta=None):
             penalty += toxic_map["low_oi_ratio"]["penalty"]
         if "btc_headwind" in toxic_map and btc_1h < -1.0 and tk not in ("TRACK_E", "TRACK_F"):
             penalty += toxic_map["btc_headwind"]["penalty"]
-        if "weak_session" in toxic_map and kst_blk == toxic_map["weak_session"].get("block"):
-            penalty += toxic_map["weak_session"]["penalty"]
+        if "weak_session" in toxic_map:
+            ws = toxic_map["weak_session"]
+            ws_blocks = set(ws.get("blocks") or [])
+            if ws.get("block"):
+                ws_blocks.add(ws.get("block"))
+            if kst_blk in ws_blocks:
+                penalty += ws["penalty"]
 
     return int(min(MAX_PENALTY_CAP, max(0, penalty)))
 

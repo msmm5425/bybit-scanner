@@ -352,11 +352,12 @@ def _find_launchpad_index(df_15m):
         v_ma = vol_ma20[i] if not np.isnan(vol_ma20[i]) else np.nanmean(vols[max(0, i - 20) : i])
         v_ratio = vols[i] / max(v_ma, 1e-8) if v_ma and v_ma > 0 else 1.0
         bar_gain = ((closes[i] - opens[i]) / max(opens[i], 1e-8)) * 100.0
-        gain_2bar = ((closes[min(i + 1, n - 1)] - opens[i]) / max(opens[i], 1e-8)) * 100.0
+        prev_open = opens[max(0, i - 1)]
+        gain_2bar_causal = ((closes[i] - prev_open) / max(prev_open, 1e-8)) * 100.0
         rng = max(highs[i] - lows[i], 1e-12)
         uwick = (highs[i] - max(opens[i], closes[i])) / rng
         pre_rsi_val = float(rsi6_arr[i - 1]) if i > 0 else 50.0
-        if pre_rsi_val < 65.0 and v_ratio >= 1.8 and bar_gain >= 1.0 and gain_2bar >= 2.2 and uwick <= 0.45:
+        if pre_rsi_val < 65.0 and v_ratio >= 1.8 and bar_gain >= 1.0 and gain_2bar_causal >= 2.0 and uwick <= 0.45:
             return i
 
     return min(max(22, trough_idx + 1), n - 2)
@@ -715,7 +716,7 @@ def verify_48h_history(history_data, current_map, now_ts):
             prev_max_h = entry_p
         max_h = max(prev_max_h, curr_p)
 
-        if 0.2 <= age_h <= 54.0 and sym not in seen_syms and len(seen_syms) < 6:
+        if 0.2 <= age_h <= 54.0 and sym not in seen_syms and len(seen_syms) < 20:
             df_1h = fetch_klines(sym, interval="60", limit=48)
             if not df_1h.empty and "timestamp" in df_1h.columns:
                 live_1h_c = to_float(df_1h["close"].iloc[-1], 0.0)
@@ -736,12 +737,13 @@ def verify_48h_history(history_data, current_map, now_ts):
         curr_gain = round((curr_p - entry_p) / entry_p * 100.0, 1)
         rec["max_gain_pct"] = max_gain
 
-        # 24h 사후 생존 검증(+10% 이상 유지한 진짜 주도주)만 정제 DNA 표본 승격 대기열에 추가
-        if age_h >= 24.0 and curr_gain >= 10.0 and not rec.get("dna_promoted"):
+        # 24h 사후 생존 검증: 이미 급등한 Top5 기준선에서 급락 없이 추세 유지(>= -2% 또는 추가 MFE +8% & 현가 >= -4%) 시 정제 DNA 승격
+        sustain_ok = (curr_gain >= -2.0 and max_gain >= 3.0) or (max_gain >= 8.0 and curr_gain >= -4.0) or (curr_gain >= 10.0)
+        if age_h >= 24.0 and sustain_ok and not rec.get("dna_promoted"):
             snap = rec.get("dna_snapshot")
             if isinstance(snap, dict):
                 promoted_snap = dict(snap)
-                promoted_snap["post_sustain_pct"] = max(to_float(promoted_snap.get("post_sustain_pct"), 0.0), curr_gain)
+                promoted_snap["post_sustain_pct"] = max(to_float(promoted_snap.get("post_sustain_pct"), 0.0), max(curr_gain, 10.0 if sustain_ok else curr_gain))
                 promoted_snap["timestamp"] = now_ts
                 if _is_clean_dna_sample(promoted_snap):
                     history_data.setdefault("promoted_dna_samples", []).append(promoted_snap)
