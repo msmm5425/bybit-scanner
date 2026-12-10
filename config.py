@@ -129,11 +129,22 @@ _STRATEGY_SCALAR_CASTERS = {
     "LONG_STAGE2_MFE": float,
     "LONG_STAGE2_LOCK_PCT": float,
     "LONG_TP3_PARTIAL_WEIGHT": float,
+    "ROUNDTRIP_FEE_SLIPPAGE_PCT": float,
     "BTC_DUMP_DROP_15M_PCT": float,
     "BTC_DUMP_DROP_1H_PCT": float,
     "BTC_CRASH_15M_PCT": float,
     "BTC_CRASH_1H_PCT": float,
 }
+
+
+# 실전 원장 정산용 왕복 테이커 수수료 + 슬리피지 보정치 (%)
+ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.15
+
+# BTC 3단계 마켓 레짐 게이트 임계치 (%) — 공개 중립 기본값 (실전 수치는 STRATEGY_PARAMS_JSON으로 주입)
+BTC_DUMP_DROP_15M_PCT = -1.50
+BTC_DUMP_DROP_1H_PCT = -2.50
+BTC_CRASH_15M_PCT = -2.50
+BTC_CRASH_1H_PCT = -4.00
 
 
 def apply_strategy_params_override(raw_json_or_dict):
@@ -143,9 +154,11 @@ def apply_strategy_params_override(raw_json_or_dict):
         return False
     try:
         data = json.loads(raw_json_or_dict) if isinstance(raw_json_or_dict, str) else dict(raw_json_or_dict)
-    except Exception:
+    except Exception as exc:
+        print(f"[경고] STRATEGY_PARAMS_JSON 파싱 실패({type(exc).__name__}) -> 공개 중립 기본값 유지")
         return False
     if not isinstance(data, dict) or not data:
+        print("[경고] STRATEGY_PARAMS_JSON 비어있거나 객체가 아님 -> 공개 중립 기본값 유지")
         return False
 
     applied = False
@@ -203,32 +216,45 @@ def export_current_strategy_params_dict():
     return out
 
 
-_LOG_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]{10,}")
-_LOG_SECRET_KV_RE = re.compile(r"(STRATEGY_PARAMS_JSON|TELEGRAM_BOT_TOKEN|TELEGRAM_TOKEN|BYBIT_PROXY_URL|GH_TOKEN)\s*[=:]\s*\S+", re.IGNORECASE)
+_LOG_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]*")
+_LOG_BARE_BOT_RE = re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{15,}\b")
+_LOG_BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._-]{10,}", re.IGNORECASE)
+_LOG_GH_PAT_RE = re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}\b|\bgithub_pat_[A-Za-z0-9_]{16,}\b")
+_LOG_JSON_PARAM_RE = re.compile(r"(STRATEGY_PARAMS_JSON\s*[=:]\s*)\{[^}]*\}", re.IGNORECASE)
+_LOG_SECRET_KV_RE = re.compile(
+    r"""(["']?(?:STRATEGY_PARAMS_JSON|TELEGRAM_BOT_TOKEN|TELEGRAM_TOKEN|TELEGRAM_CHAT_ID|CHAT_ID|BYBIT_PROXY_URL|GH_TOKEN|GITHUB_TOKEN|authorization)["']?\s*[=:]\s*)(?:["'][^"'\r\n]*["']|\S+)""",
+    re.IGNORECASE,
+)
 
 
 def sanitize_public_log(text):
     """공개 Actions 로그·에러 메시지에 토큰·프록시·전략 환경변수가 찍히지 않도록 마스킹."""
     s = str(text or "")
+    if not s:
+        return ""
+    s = _LOG_JSON_PARAM_RE.sub(r"\1***REDACTED***", s)
     s = _LOG_TOKEN_RE.sub("bot***REDACTED***", s)
-    s = _LOG_SECRET_KV_RE.sub(r"\1=***REDACTED***", s)
-    for env_k in ("TELEGRAM_TOKEN", "TELEGRAM_BOT_TOKEN", "BYBIT_PROXY_URL", "STRATEGY_PARAMS_JSON"):
+    s = _LOG_BARE_BOT_RE.sub("***REDACTED***", s)
+    s = _LOG_BEARER_RE.sub(r"\1***REDACTED***", s)
+    s = _LOG_GH_PAT_RE.sub("***REDACTED***", s)
+    s = _LOG_SECRET_KV_RE.sub(r"\1***REDACTED***", s)
+    for env_k in (
+        "TELEGRAM_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_CHAT_ID",
+        "CHAT_ID",
+        "BYBIT_PROXY_URL",
+        "STRATEGY_PARAMS_JSON",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+    ):
         v = (os.getenv(env_k) or "").strip()
-        if len(v) >= 8 and v in s:
+        if len(v) >= 6 and v in s:
             s = s.replace(v, "***REDACTED***")
     return s
 
 
 apply_strategy_params_override(os.getenv("STRATEGY_PARAMS_JSON", ""))
-
-# 실전 원장 정산용 왕복 테이커 수수료 + 슬리피지 보정치 (%)
-ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.15
-
-# BTC 3단계 마켓 레짐 게이트 임계치 (%) — 공개 중립 기본값 (실전 수치는 STRATEGY_PARAMS_JSON으로 주입)
-BTC_DUMP_DROP_15M_PCT = -1.50
-BTC_DUMP_DROP_1H_PCT = -2.50
-BTC_CRASH_15M_PCT = -2.50
-BTC_CRASH_1H_PCT = -4.00
 
 TELEGRAM_BOT_TOKEN = (
     os.getenv("TELEGRAM_TOKEN")

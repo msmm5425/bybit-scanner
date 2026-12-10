@@ -1,4 +1,5 @@
 name: Weekly 16:9 Video Report (Monday & TOP 3)
+run-name: Weekly 16:9 Video Report (${{ inputs.mode || 'monday' }}) [${{ github.event_name == 'workflow_dispatch' && (inputs.trigger_source || 'manual') || github.event_name }}]
 
 on:
   schedule:

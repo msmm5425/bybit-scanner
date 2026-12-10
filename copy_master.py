@@ -11,6 +11,7 @@ B.C.S 중앙 문구 · 로케일 마스터 사전 (Single Source of Truth).
 """
 
 import html
+import json
 import re
 
 from config import FIXED_SL_PCT, LONGTERM_SL_PCT, to_float

@@ -17,6 +17,7 @@ from config import (
     LONGTERM_SL_PCT,
     KST,
     to_float,
+    sanitize_public_log,
 )
 from video_assets_3d import (
     BRAND_NAME,
@@ -276,34 +277,68 @@ def generate_signal_chart_bytes(res):
 # =============================================================================
 # 2. 텔레그램 발송기 (텍스트 · 무손실 PNG · 풀HD MP4)
 # =============================================================================
+def _split_telegram_chunks(text, limit=3950):
+    s = str(text or "")
+    if len(s) <= limit:
+        return [s]
+    chunks, cur, cur_len = [], [], 0
+    for line in s.splitlines(keepends=True):
+        if len(line) > limit:
+            if cur:
+                chunks.append("".join(cur).rstrip())
+                cur, cur_len = [], 0
+            for idx in range(0, len(line), limit):
+                chunks.append(line[idx : idx + limit])
+            continue
+        if cur_len + len(line) > limit and cur:
+            chunks.append("".join(cur).rstrip())
+            cur, cur_len = [line], len(line)
+        else:
+            cur.append(line)
+            cur_len += len(line)
+    if cur:
+        chunks.append("".join(cur).rstrip())
+    return [c for c in chunks if c]
+
+
 def send_telegram_single(text, reply_markup=None, parse_mode=None):
     token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
     chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
     if not text or not token or not chat_id:
         return False
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendMessage")
-    payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
-    if reply_markup:
-        payload["reply_markup"] = reply_markup
-    if parse_mode:
-        payload["parse_mode"] = str(parse_mode)
-    for attempt in range(3):
-        try:
-            resp = requests.post(url, json=payload, timeout=12)
-            if resp.status_code == 200:
-                return True
-            if resp.status_code == 429:
-                time.sleep(_safe_retry_after(resp, 3) + 0.5)
-                continue
-            if resp.status_code == 400 and "parse_mode" in payload:
-                print(f"[sendMessage HTML 경고] {resp.text[:140]} -> 평문 폴백")
-                payload.pop("parse_mode", None)
-                continue
-            print(f"[sendMessage 오류 {attempt + 1}/3] HTTP {resp.status_code}: {resp.text[:160]}")
-        except Exception as e:
-            print(f"[sendMessage 예외 {attempt + 1}/3] {e}")
-        time.sleep(1.0)
-    return False
+    chunks = _split_telegram_chunks(text, 3950) if not parse_mode else [str(text)[:4090]]
+    ok_all = True
+    for ci, chunk in enumerate(chunks):
+        payload = {"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True}
+        if reply_markup and ci == len(chunks) - 1:
+            payload["reply_markup"] = reply_markup
+        if parse_mode:
+            payload["parse_mode"] = str(parse_mode)
+        sent = False
+        for attempt in range(3):
+            try:
+                resp = requests.post(url, json=payload, timeout=12)
+                if resp.status_code == 200:
+                    sent = True
+                    break
+                if resp.status_code == 429:
+                    time.sleep(min(_safe_retry_after(resp, 3), 30) + 0.5)
+                    continue
+                safe_body = sanitize_public_log(resp.text)[:160]
+                if resp.status_code == 400 and "parse_mode" in payload:
+                    print(f"[sendMessage HTML 경고] {safe_body} -> 평문 폴백")
+                    payload.pop("parse_mode", None)
+                    continue
+                print(f"[sendMessage 오류 {attempt + 1}/3] HTTP {resp.status_code}: {safe_body}")
+                if resp.status_code in (400, 401, 403, 413):
+                    break
+            except Exception as e:
+                print(f"[sendMessage 예외 {attempt + 1}/3] {sanitize_public_log(e)[:180]}")
+            time.sleep(1.0)
+        if not sent:
+            ok_all = False
+    return ok_all
 
 
 def send_telegram_photo_with_caption(photo_bytes, caption_text="", reply_markup=None):
@@ -312,13 +347,16 @@ def send_telegram_photo_with_caption(photo_bytes, caption_text="", reply_markup=
     chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
     if not photo_bytes or not token or not chat_id:
         return False
+    if len(photo_bytes) >= 49 * 1024 * 1024:
+        print(f"[sendDocument(HD차트) 용량초과 스킵] {len(photo_bytes) / (1024*1024):.1f}MB")
+        return False
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendDocument")
     for attempt in range(3):
         try:
             files = {"document": ("bcs_chart_hd.png", photo_bytes, "image/png")}
             data = {"chat_id": chat_id}
             if caption_text:
-                data["caption"] = caption_text
+                data["caption"] = str(caption_text)[:1000]
             if reply_markup:
                 data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False) if isinstance(reply_markup, dict) else str(reply_markup)
             resp = requests.post(url, data=data, files=files, timeout=25)
@@ -326,11 +364,13 @@ def send_telegram_photo_with_caption(photo_bytes, caption_text="", reply_markup=
                 time.sleep(0.7)
                 return True
             if resp.status_code == 429:
-                time.sleep(_safe_retry_after(resp, 3) + 0.5)
+                time.sleep(min(_safe_retry_after(resp, 3), 30) + 0.5)
                 continue
-            print(f"[sendDocument(HD차트) 오류 {attempt + 1}/3] HTTP {resp.status_code}: {resp.text[:160]}")
+            print(f"[sendDocument(HD차트) 오류 {attempt + 1}/3] HTTP {resp.status_code}: {sanitize_public_log(resp.text)[:160]}")
+            if resp.status_code in (400, 401, 403, 413):
+                break
         except Exception as e:
-            print(f"[sendDocument(HD차트) 예외 {attempt + 1}/3] {e}")
+            print(f"[sendDocument(HD차트) 예외 {attempt + 1}/3] {sanitize_public_log(e)[:180]}")
         time.sleep(1.2)
     return False
 
@@ -344,11 +384,16 @@ def send_telegram_video_with_caption(
     height=VIDEO_H,
     duration=30,
 ):
-    """세로형(1080x1440) 풀HD MP4 영상을 텔레그램 sendVideo로 전송"""
+    """세로형/가로형 풀HD MP4 영상을 텔레그램 sendVideo로 전송"""
     token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
     chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
     if not video_bytes or not token or not chat_id:
         _set_video_error("영상 데이터 또는 텔레그램 토큰/챗ID 누락")
+        return False
+    if len(video_bytes) >= 49.5 * 1024 * 1024:
+        err_sz = f"Telegram 50MB 용량 초과 스킵 ({filename}: {len(video_bytes) / (1024*1024):.1f}MB)"
+        _set_video_error(err_sz)
+        print(f"[sendVideo 실패] {err_sz}")
         return False
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendVideo")
     last_resp_err = ""
@@ -363,7 +408,7 @@ def send_telegram_video_with_caption(
                 "supports_streaming": "true",
             }
             if caption_text:
-                data["caption"] = caption_text
+                data["caption"] = str(caption_text)[:1000]
             if reply_markup:
                 data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False) if isinstance(reply_markup, dict) else str(reply_markup)
             resp = requests.post(url, data=data, files=files, timeout=90)
@@ -371,12 +416,14 @@ def send_telegram_video_with_caption(
                 time.sleep(0.8)
                 return True
             if resp.status_code == 429:
-                time.sleep(_safe_retry_after(resp, 3) + 0.5)
+                time.sleep(min(_safe_retry_after(resp, 3), 30) + 0.5)
                 continue
-            last_resp_err = f"Telegram HTTP {resp.status_code}: {resp.text[:160]}"
+            last_resp_err = f"Telegram HTTP {resp.status_code}: {sanitize_public_log(resp.text)[:160]}"
             print(f"[sendVideo 오류 {attempt + 1}/3] {last_resp_err}")
+            if resp.status_code in (400, 401, 403, 413):
+                break
         except Exception as e:
-            last_resp_err = f"Telegram 전송 예외: {str(e)[:150]}"
+            last_resp_err = f"Telegram 전송 예외: {sanitize_public_log(e)[:150]}"
             print(f"[sendVideo 예외 {attempt + 1}/3] {last_resp_err}")
         time.sleep(1.5)
     err_txt = last_resp_err or "Telegram sendVideo 3회 실패"
@@ -414,11 +461,13 @@ def send_telegram_document(
                 time.sleep(0.8)
                 return True
             if resp.status_code == 429:
-                time.sleep(_safe_retry_after(resp, 3) + 0.5)
+                time.sleep(min(_safe_retry_after(resp, 3), 30) + 0.5)
                 continue
-            print(f"[sendDocument 오류 {attempt + 1}/3] HTTP {resp.status_code}: {resp.text[:160]}")
+            print(f"[sendDocument 오류 {attempt + 1}/3] HTTP {resp.status_code}: {sanitize_public_log(resp.text)[:160]}")
+            if resp.status_code in (400, 401, 403, 413):
+                break
         except Exception as e:
-            print(f"[sendDocument 예외 {attempt + 1}/3] {e}")
+            print(f"[sendDocument 예외 {attempt + 1}/3] {sanitize_public_log(e)[:180]}")
         time.sleep(1.5)
     return False
 # === END OF FILE ===

@@ -105,7 +105,7 @@ _MARKET_CAP_MEM_CACHE = {"ts": 0, "caps": {}}
 _ON_DEMAND_MC_CACHE = {}
 _LS_RATIO_MEM_CACHE = {}
 _BTC_REF_KLINE_CACHE = {"ts": 0.0, "data": None}
-BTC_REF_CACHE_TTL_SEC = 300.0
+BTC_REF_CACHE_TTL_SEC = 120.0
 _BYBIT_DIRECT_BLOCKED = False
 _BINANCE_FAPI_DIRECT_BLOCKED = False
 _BINANCE_FAPI_BLOCK_HITS = 0
@@ -794,9 +794,10 @@ def get_valid_bybit_linear_symbols():
         if now - _VALID_BYBIT_SYMBOLS_CACHE["ts"] < 900 and len(_VALID_BYBIT_SYMBOLS_CACHE["symbols"]) >= 80:
             return set(_VALID_BYBIT_SYMBOLS_CACHE["symbols"]), set(_VALID_BYBIT_SYMBOLS_CACHE["bases"])
 
-    valid_syms, valid_bases = set(), set()
+    with _CACHE_LOCK:
+        prev_known_cnt = len(_VALID_BYBIT_SYMBOLS_CACHE["symbols"])
 
-    def _parse_bybit_instruments(items):
+    def _parse_bybit_instruments(items, dst_syms, dst_bases):
         for it in items:
             sym = str(it.get("symbol", "")).upper().strip()
             quote = str(it.get("quoteCoin", "")).upper().strip()
@@ -810,16 +811,25 @@ def get_valid_bybit_linear_symbols():
                 continue
             if quote == "USDT" and status == "Trading" and contract_type == "LinearPerpetual":
                 if base.isascii() and not is_stock_or_tradfi_symbol(sym):
-                    valid_syms.add(sym)
-                    valid_bases.add(base)
+                    dst_syms.add(sym)
+                    dst_bases.add(base)
+
+    def _is_safe_authoritative_set(cand_syms):
+        if len(cand_syms) < 80:
+            return False
+        if prev_known_cnt >= 150 and len(cand_syms) < int(prev_known_cnt * 0.65):
+            return False
+        return True
 
     if not _is_bybit_direct_blocked():
         blocked_hits = 0
         for host in BYBIT_HOST_NAMES:
             try:
+                page_syms, page_bases = set(), set()
                 cursor = ""
                 fetched_ok = False
-                for _ in range(4):
+                pagination_complete = False
+                for _ in range(8):
                     params = {"category": "linear", "status": "Trading", "limit": 1000}
                     if cursor:
                         params["cursor"] = cursor
@@ -829,75 +839,98 @@ def get_valid_bybit_linear_symbols():
                         if resp.status_code in (403, 451):
                             blocked_hits += 1
                         break
-                    res_obj = resp.json().get("result", {})
-                    items = res_obj.get("list", [])
+                    body = resp.json() or {}
+                    if int(to_float(body.get("retCode"), 0)) != 0:
+                        break
+                    res_obj = body.get("result") or {}
+                    items = res_obj.get("list") or []
                     if not items:
+                        if fetched_ok:
+                            pagination_complete = True
                         break
                     fetched_ok = True
-                    _parse_bybit_instruments(items)
+                    _parse_bybit_instruments(items, page_syms, page_bases)
                     cursor = str(res_obj.get("nextPageCursor") or "").strip()
                     if not cursor:
+                        pagination_complete = True
                         break
-                if fetched_ok and len(valid_syms) >= 80:
+                if fetched_ok and pagination_complete and _is_safe_authoritative_set(page_syms):
                     with _CACHE_LOCK:
-                        _VALID_BYBIT_SYMBOLS_CACHE.update({"ts": now, "symbols": set(valid_syms), "bases": set(valid_bases)})
-                    _save_valid_syms_backup(valid_syms, valid_bases, now)
-                    return valid_syms, valid_bases
+                        _VALID_BYBIT_SYMBOLS_CACHE.update({"ts": now, "symbols": set(page_syms), "bases": set(page_bases)})
+                    _save_valid_syms_backup(page_syms, page_bases, now)
+                    return page_syms, page_bases
             except Exception:
                 continue
         if blocked_hits >= 2:
             _set_bybit_direct_blocked(True)
 
+    proxy_syms, proxy_bases = set(), set()
     cursor = ""
-    for _ in range(3):
+    proxy_complete = False
+    proxy_fetched = False
+    for _ in range(8):
         q = "/v5/market/instruments-info?category=linear&status=Trading&limit=1000"
         if cursor:
             q += f"&cursor={urllib.parse.quote(cursor, safe='')}"
         proxy_data = _fetch_bybit_json_via_proxy(q, timeout=4.5)
-        if not proxy_data:
+        if not proxy_data or int(to_float(proxy_data.get("retCode"), 0)) != 0:
             break
-        res_obj = proxy_data.get("result", {})
-        items = res_obj.get("list", [])
+        res_obj = proxy_data.get("result") or {}
+        items = res_obj.get("list") or []
         if not items:
+            if proxy_fetched:
+                proxy_complete = True
             break
-        _parse_bybit_instruments(items)
+        proxy_fetched = True
+        _parse_bybit_instruments(items, proxy_syms, proxy_bases)
         cursor = str(res_obj.get("nextPageCursor") or "").strip()
         if not cursor:
+            proxy_complete = True
             break
 
-    if len(valid_syms) >= 80:
+    if proxy_fetched and proxy_complete and _is_safe_authoritative_set(proxy_syms):
         with _CACHE_LOCK:
-            _VALID_BYBIT_SYMBOLS_CACHE.update({"ts": now, "symbols": set(valid_syms), "bases": set(valid_bases)})
-        _save_valid_syms_backup(valid_syms, valid_bases, now)
-        return valid_syms, valid_bases
+            _VALID_BYBIT_SYMBOLS_CACHE.update({"ts": now, "symbols": set(proxy_syms), "bases": set(proxy_bases)})
+        _save_valid_syms_backup(proxy_syms, proxy_bases, now)
+        return proxy_syms, proxy_bases
+
+    # CoinGecko 폴백은 신규 선물 누락 가능성이 있으므로 권위 백업 캐시를 덮어쓰지 않고 기존 백업 우선 확인
+    with _CACHE_LOCK:
+        mem_syms = set(_VALID_BYBIT_SYMBOLS_CACHE["symbols"])
+        mem_bases = set(_VALID_BYBIT_SYMBOLS_CACHE["bases"])
+    if len(mem_syms) >= 80:
+        return mem_syms, mem_bases
+
+    bak_syms, bak_bases = _load_valid_syms_backup()
+    if len(bak_syms) >= 80:
+        with _CACHE_LOCK:
+            _VALID_BYBIT_SYMBOLS_CACHE.update({"ts": now - 600, "symbols": set(bak_syms), "bases": set(bak_bases)})
+        return bak_syms, bak_bases
 
     try:
+        cg_syms, cg_bases = set(), set()
         cg_url = clean_url(f"{SCHEME}api.coingecko.com/api/v3/derivatives/exchanges/bybit?include_tickers=all")
         cg_resp = _http_get(cg_url, headers=BROWSER_HEADERS, timeout=6)
         if cg_resp.status_code == 200:
-            for t in cg_resp.json().get("tickers", []):
+            for t in (cg_resp.json() or {}).get("tickers") or []:
                 sym = str(t.get("symbol", "")).upper().strip()
                 c_type = str(t.get("contract_type", "perpetual")).lower().strip()
                 if sym.endswith("USDT") and c_type == "perpetual" and not t.get("expired_at"):
                     base = sym[:-4]
                     if base.isascii() and not is_stock_or_tradfi_symbol(sym):
-                        valid_syms.add(sym)
-                        valid_bases.add(base)
-            if len(valid_syms) >= 50:
+                        cg_syms.add(sym)
+                        cg_bases.add(base)
+            if len(cg_syms) >= 50:
                 with _CACHE_LOCK:
-                    _VALID_BYBIT_SYMBOLS_CACHE.update({"ts": now, "symbols": set(valid_syms), "bases": set(valid_bases)})
-                _save_valid_syms_backup(valid_syms, valid_bases, now)
-                return valid_syms, valid_bases
+                    _VALID_BYBIT_SYMBOLS_CACHE.update({"ts": now - 600, "symbols": set(cg_syms), "bases": set(cg_bases)})
+                return cg_syms, cg_bases
     except Exception:
         pass
 
-    with _CACHE_LOCK:
-        mem_syms = set(_VALID_BYBIT_SYMBOLS_CACHE["symbols"])
-        mem_bases = set(_VALID_BYBIT_SYMBOLS_CACHE["bases"])
     if mem_syms:
         return mem_syms, mem_bases
-
-    bak_syms, bak_bases = _load_valid_syms_backup()
+    if bak_syms:
+        return bak_syms, bak_bases
     if bak_syms:
         with _CACHE_LOCK:
             _VALID_BYBIT_SYMBOLS_CACHE.update({"ts": now - 600, "symbols": set(bak_syms), "bases": set(bak_bases)})

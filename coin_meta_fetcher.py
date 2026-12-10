@@ -19,7 +19,13 @@ except Exception:
 
 META_CACHE_FILE = os.path.join("data", "coin_meta_cache.json")
 META_TTL_SEC = 24 * 3600
+META_FALLBACK_TTL_SEC = 1800
 _CACHE_LOCK = threading.RLock()
+_K_MEME_CONTRACTS = frozenset({
+    "KPEPE", "KBONK", "KSHIB", "KFLOKI", "KLUNC", "KDOGS",
+    "KNEIRO", "KRATS", "KSATS", "KCATS", "KTURBO", "KWHY", "KCHEEMS",
+})
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+")
 
 _GENERIC_SECTORS = frozenset({
     "cryptocurrency",
@@ -49,10 +55,13 @@ _KO_SECTOR_HINTS = {
 
 
 def normalize_base_coin(symbol):
-    """'1000PEPEUSDT' / 'SOONUSDT' -> ('SOON', 'SOON') 정규화 (검색용 심볼과 표시용 티커 분리)."""
+    """'1000PEPEUSDT' / 'KASUSDT' -> ('1000PEPE', 'PEPE') / ('KAS', 'KAS') 정규화 (실제 K 시작 티커 보호)."""
     s = str(symbol or "").upper().strip()
     base = s[:-4] if (s.endswith("USDT") and len(s) > 4) else s
-    search_ticker = re.sub(r"^(1000000|10000|1000|K)(?=[A-Z]{2,})", "", base) or base
+    if base in _K_MEME_CONTRACTS:
+        search_ticker = base[1:]
+    else:
+        search_ticker = re.sub(r"^(1000000|10000|1000)(?=[A-Z]{2,})", "", base) or base
     return base, search_ticker
 
 
@@ -210,8 +219,9 @@ def fetch_coin_meta(symbol, bybit_fallback=None, cache_file=META_CACHE_FILE, tim
     with _CACHE_LOCK:
         cache = _load_cache(cache_file)
         cached = cache.get(sym_u)
-        if isinstance(cached, dict) and (now_ts - int(to_float(cached.get("updated_at"), 0))) < META_TTL_SEC:
-            if cached.get("summary_en") and cached.get("sector"):
+        if isinstance(cached, dict):
+            ttl = META_TTL_SEC if cached.get("source") == "coingecko" else META_FALLBACK_TTL_SEC
+            if (now_ts - int(to_float(cached.get("updated_at"), 0))) < ttl and cached.get("summary_en") and cached.get("sector"):
                 return dict(cached)
 
     fb = bybit_fallback if isinstance(bybit_fallback, dict) else {}
@@ -230,12 +240,13 @@ def fetch_coin_meta(symbol, bybit_fallback=None, cache_file=META_CACHE_FILE, tim
     fb_oi = to_float(fb.get("oi_usd"), 0.0) or (to_float(fb.get("oi_m"), 0.0) * 1e6) or to_float(bybit_live.get("oi_usd"), 0.0)
     fb_fund = to_float(fb.get("funding_pct"), to_float(bybit_live.get("funding_pct"), 0.0))
 
-    sector = (cg or {}).get("sector") or str(fb.get("sector") or "Perpetual Altcoin")
+    sector = _CJK_RE.sub("", str((cg or {}).get("sector") or fb.get("sector") or "Perpetual Altcoin")).strip() or "Perpetual Altcoin"
     mc_usd = to_float((cg or {}).get("market_cap"), 0.0) or fb_mc
     vol_usd = to_float((cg or {}).get("volume_24h"), 0.0) or fb_vol
-    name = (cg or {}).get("name") or base
+    name = _CJK_RE.sub("", str((cg or {}).get("name") or base)).strip() or base
     icon_url = str((cg or {}).get("icon_url") or fb.get("icon_url") or "")
-    summary_en = _clean_description_one_line((cg or {}).get("description_en", ""), base, sector, max_len=120)
+    raw_desc_en = _CJK_RE.sub("", str((cg or {}).get("description_en", "") or ""))
+    summary_en = _clean_description_one_line(raw_desc_en, base, sector, max_len=120)
     summary_ko = _build_ko_summary(base, sector, summary_en)
 
     out = {

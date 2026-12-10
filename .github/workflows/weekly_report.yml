@@ -1,4 +1,5 @@
 name: Weekly Performance Report
+run-name: Weekly Performance Report [${{ github.event_name == 'workflow_dispatch' && (inputs.trigger_source || 'manual') || github.event_name }}]
 
 on:
   schedule:

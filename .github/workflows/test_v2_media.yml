@@ -94,7 +94,9 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
           STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
-        run: python video_signal_v2.py --test --lang "${{ inputs.lang }}" --symbol "${{ inputs.symbol }}"
+          TARGET_LANG: ${{ inputs.lang }}
+          TARGET_SYMBOL: ${{ inputs.symbol }}
+        run: python video_signal_v2.py --test --lang "$TARGET_LANG" --symbol "$TARGET_SYMBOL"
 
       - name: Cleanup temporary test media (zero artifact policy)
         if: always()

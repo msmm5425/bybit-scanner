@@ -3217,6 +3217,111 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(api._http_get("https://example.com"), "PATCHED_OK")
             self.assertEqual(m_get.call_count, 1)
 
+    def test_phase0_hotfix_regressions(self):
+        import importlib.util
+        from datetime import datetime, timezone
+        import coin_meta_fetcher
+        import copy_master
+        import state_manager
+
+        # 1) actions_gate.py: skipped-job completed/success MUST NOT cause cascading self-lockout
+        gate_path = REPO_ROOT / ".github" / "scripts" / "actions_gate.py"
+        spec = importlib.util.spec_from_file_location("actions_gate_mod", str(gate_path))
+        gate_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate_mod)
+
+        now_u = datetime(2026, 12, 10, 3, 5, 0, tzinfo=timezone.utc)
+        runs_with_skipped = [
+            {
+                "id": 9902,
+                "status": "completed",
+                "conclusion": "success",
+                "event": "workflow_dispatch",
+                "run_started_at": "2026-12-10T01:05:00Z",
+            },
+            {
+                "id": 9901,
+                "status": "completed",
+                "conclusion": "success",
+                "event": "workflow_dispatch",
+                "run_started_at": "2026-12-09T23:12:00Z",
+            },
+        ]
+        jobs_map = {
+            9902: {"jobs": [{"name": "gate", "status": "completed", "conclusion": "success"}, {"name": "scan", "status": "completed", "conclusion": "skipped"}]},
+            9901: {"jobs": [{"name": "gate", "status": "completed", "conclusion": "success"}, {"name": "scan", "status": "completed", "conclusion": "success"}]},
+        }
+        ok_scan, reason_scan = gate_mod.evaluate_gate(
+            mode="scan",
+            event_name="workflow_dispatch",
+            run_id="9903",
+            runs=runs_with_skipped,
+            now_utc=now_u,
+            jobs_fetcher=lambda rid: jobs_map.get(int(rid), {"jobs": []}),
+            min_start_gap_min=215.0,
+            trigger_source="external_cron",
+        )
+        self.assertTrue(ok_scan, f"Skipped run 9902 must not lock out shift 9903: {reason_scan}")
+
+        # weekly mode deduplicates [external_cron] runs
+        weekly_runs = [
+            {
+                "id": 8801,
+                "status": "completed",
+                "conclusion": "success",
+                "event": "workflow_dispatch",
+                "display_title": "Weekly Performance Report [external_cron]",
+                "run_started_at": "2026-12-10T01:00:00Z",
+            }
+        ]
+        ok_wk, _ = gate_mod.evaluate_gate(
+            mode="weekly",
+            event_name="schedule",
+            run_id="8802",
+            runs=weekly_runs,
+            now_utc=now_u,
+            jobs_fetcher=lambda rid: {"jobs": [{"name": "report", "status": "completed", "conclusion": "success"}]},
+            weekly_cooldown_hours=18.0,
+        )
+        self.assertFalse(ok_wk)
+
+        # 2) config.py: BTC crash gates declared BEFORE apply_strategy_params_override & truncated bot token redacted
+        cfg_src = (REPO_ROOT / "config.py").read_text(encoding="utf-8")
+        self.assertLess(cfg_src.index("BTC_CRASH_1H_PCT ="), cfg_src.index('apply_strategy_params_override(os.getenv("STRATEGY_PARAMS_JSON"'))
+        self.assertNotIn("ABC123", config.sanitize_public_log("MaxRetryError /bot987654321:ABC123"))
+
+        # 3) state_manager.py: closed tracked records MUST NOT trigger 5-min heartbeat sync storm
+        now_i = 1800000000
+        closed_rec = {
+            "symbol": "VVVUSDT",
+            "created_at": now_i - 50000,
+            "closed_at": now_i - 40000,
+            "closed_alerted": True,
+            "sl_alerted": True,
+            "last_checked_ts": now_i - 40000,
+            "max_favorable_pct": 1.2,
+        }
+        st_same = {"alert_history": {}, "sl_history": {}, "signal_episodes": {}, "tracked": {"VVVUSDT": dict(closed_rec)}}
+        self.assertFalse(state_manager._should_sync_short_state(st_same, st_same, now_i, heartbeat_sec=3600))
+        self.assertFalse(state_manager._should_sync_long_state(st_same, st_same, now_i))
+
+        # 4) coin_meta_fetcher.py: real K-prefixed tickers preserved, k-meme contracts mapped
+        self.assertEqual(coin_meta_fetcher.normalize_base_coin("KASUSDT"), ("KAS", "KAS"))
+        self.assertEqual(coin_meta_fetcher.normalize_base_coin("KAVAUSDT"), ("KAVA", "KAVA"))
+        self.assertEqual(coin_meta_fetcher.normalize_base_coin("KERNELUSDT"), ("KERNEL", "KERNEL"))
+        self.assertEqual(coin_meta_fetcher.normalize_base_coin("KPEPEUSDT"), ("KPEPE", "PEPE"))
+
+        # 5) copy_master.py: json imported & recipe_path loaded without silent NameError
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "rec.json"
+            rp.write_text(json.dumps({"segments": [{"key": "hook", "t0": 0.0, "t1": 5.0}, {"key": "chart_setup", "t0": 12.0, "t1": 30.0}]}), encoding="utf-8")
+            bundle = copy_master.build_v2_telegram_signal_bundle({"symbol": "BTCUSDT", "price": 90000.0, "tps": [95000.0, 99000.0, 105000.0]}, recipe_path=str(rp))
+            self.assertIn("00:12", bundle["youtube_description_en"])
+
+        # 6) test_v2_media.yml: no raw inputs.symbol shell interpolation
+        t2_yml = (REPO_ROOT / ".github" / "workflows" / "test_v2_media.yml").read_text(encoding="utf-8")
+        self.assertNotIn('--symbol "${{ inputs.symbol }}"', t2_yml)
+
 
 if __name__ == "__main__":
     unittest.main()

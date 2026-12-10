@@ -27,7 +27,7 @@ jobs:
         run: pip install -q -r requirements.txt pytest
 
       - name: Syntax check all Python modules
-        run: python -m py_compile *.py tests/*.py
+        run: python -m py_compile *.py tests/*.py .github/scripts/actions_gate.py
 
       - name: Run offline integrity & regression tests
         run: python -m pytest -v tests/test_offline_integrity.py

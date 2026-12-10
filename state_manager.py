@@ -5,6 +5,7 @@ import time
 import copy
 import shutil
 import tempfile
+import threading
 import subprocess
 import traceback
 
@@ -162,7 +163,7 @@ def serialize_compact_state_lines(state_obj):
 
 
 def _write_text_atomic(path, text):
-    tmp = f"{path}.tmp"
+    tmp = f"{path}.tmp.{os.getpid()}.{threading.get_ident()}"
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
@@ -171,6 +172,11 @@ def _write_text_atomic(path, text):
         os.replace(tmp, path)
         return True
     except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
         return False
 
 
@@ -610,10 +616,11 @@ def _should_sync_short_state(new_short_clean, remote_short_raw, now_ts, heartbea
             return True
         if abs(to_float(nv.get("max_favorable_pct"), 0.0) - to_float(rv.get("max_favorable_pct"), 0.0)) >= 0.5:
             return True
-        nv_last = int(to_float(nv.get("last_checked_ts"), 0))
-        rv_last = int(to_float(rv.get("last_checked_ts"), 0))
-        if rv_last <= 0 or nv_last <= 0 or (now_ts - rv_last) >= int(heartbeat_sec):
-            return True
+        if not _is_closed_record(nv):
+            nv_last = int(to_float(nv.get("last_checked_ts"), 0))
+            rv_last = int(to_float(rv.get("last_checked_ts"), 0))
+            if rv_last <= 0 or nv_last <= 0 or (now_ts - rv_last) >= int(heartbeat_sec):
+                return True
     return False
 
 
@@ -648,12 +655,13 @@ def _should_sync_long_state(new_long_clean, remote_long_raw, now_ts):
         rv = rem_tr.get(sym)
         if not isinstance(nv, dict) or not isinstance(rv, dict):
             return True
-        nv_last = int(to_float(nv.get("last_checked_ts"), 0))
-        rv_last = int(to_float(rv.get("last_checked_ts"), 0))
-        if rv_last <= 0 or (now_ts - rv_last) >= LONG_HEARTBEAT_SYNC_SEC or nv_last <= 0:
-            return True
         if _without_heartbeat(nv) != _without_heartbeat(rv):
             return True
+        if not _is_closed_record(nv):
+            nv_last = int(to_float(nv.get("last_checked_ts"), 0))
+            rv_last = int(to_float(rv.get("last_checked_ts"), 0))
+            if rv_last <= 0 or (now_ts - rv_last) >= LONG_HEARTBEAT_SYNC_SEC or nv_last <= 0:
+                return True
     return False
 
 
@@ -852,8 +860,9 @@ def _git_sync_state(state_ref=None, force_short_sync=False):
             if pm_merged and os.path.exists(GIT_PM_STAGE_TMP):
                 with open(GIT_PM_STAGE_TMP, "r", encoding="utf-8") as ps:
                     pm_txt = ps.read()
-                with open(POSTMORTEM_DB_FILE, "w", encoding="utf-8") as pd_f:
-                    pd_f.write(pm_txt)
+                if not _write_text_atomic(POSTMORTEM_DB_FILE, pm_txt):
+                    time.sleep(1.5)
+                    continue
                 subprocess.run(["git", "add", POSTMORTEM_DB_FILE], check=False, timeout=20)
                 if postmortem is not None and hasattr(postmortem, "invalidate_cache"):
                     postmortem.invalidate_cache()

@@ -32,21 +32,108 @@ def _api_get_json(url, token):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _is_media_test_only_run(run_obj, jobs_fetcher):
-    """Return True if a workflow_dispatch run in scan.yml is purely a media test job."""
-    if str(run_obj.get("event", "")) != "workflow_dispatch":
-        return False
+_WORKER_JOB_NAMES = {
+    "scan": ("scan",),
+    "daily": ("analyze",),
+    "weekly": ("report", "build-weekly-video"),
+}
+
+
+def _fetch_jobs_cached(run_obj, jobs_fetcher, cache):
+    if jobs_fetcher is None:
+        return None
     run_id = run_obj.get("id")
     if not run_id:
-        return False
+        return None
+    key = str(run_id)
+    if key in cache:
+        return cache[key]
     try:
         jobs = (jobs_fetcher(run_id) or {}).get("jobs") or []
     except Exception:
+        jobs = None
+    cache[key] = jobs
+    return jobs
+
+
+def _is_media_test_only_run(run_obj, jobs_fetcher, _cache=None):
+    """Return True if a workflow_dispatch run in scan.yml is purely a media test job."""
+    if str(run_obj.get("event", "")) != "workflow_dispatch":
+        return False
+    jobs = _fetch_jobs_cached(run_obj, jobs_fetcher, _cache if _cache is not None else {})
+    if not jobs:
         return False
     job_names = {str(j.get("name", "")).lower() for j in jobs}
     if not job_names:
         return False
     return ("media_test" in job_names or "media test" in job_names) and ("scan" not in job_names)
+
+
+def _worker_job_state(run_obj, mode, jobs_fetcher, jobs_cache):
+    """Inspect actual worker job state to prevent skipped-job completed/success self-lockout.
+
+    Returns:
+      - "succeeded": worker job actually ran and succeeded
+      - "active": worker job (or gate before worker) is genuinely queued/in_progress
+      - "skipped": run was gate-skipped, failed/cancelled, or media_test-only (MUST NOT block future runs)
+      - "unknown": jobs_fetcher not provided (unit-test backward compatibility)
+    """
+    if jobs_fetcher is None:
+        hint = str(run_obj.get("_worker_conclusion") or "").lower()
+        if hint in ("skipped", "cancelled", "failure", "timed_out"):
+            return "skipped"
+        if hint == "success":
+            return "succeeded"
+        return "unknown"
+
+    jobs = _fetch_jobs_cached(run_obj, jobs_fetcher, jobs_cache)
+    if jobs is None:
+        return "unknown"
+
+    expected = _WORKER_JOB_NAMES.get(mode, ())
+    worker_jobs = []
+    gate_jobs = []
+    media_jobs = []
+    for j in jobs:
+        jname = str(j.get("name") or "").strip().lower()
+        if jname in expected:
+            worker_jobs.append(j)
+        elif jname == "gate":
+            gate_jobs.append(j)
+        elif "media_test" in jname or "media test" in jname:
+            media_jobs.append(j)
+
+    run_status = str(run_obj.get("status") or "").lower()
+    if run_status == "completed":
+        for wj in worker_jobs:
+            if str(wj.get("conclusion") or "").lower() == "success":
+                return "succeeded"
+        return "skipped"
+
+    if mode == "scan" and media_jobs and not worker_jobs and not gate_jobs:
+        return "skipped"
+    if worker_jobs:
+        if any(str(wj.get("status") or "").lower() in ("in_progress", "queued", "waiting") for wj in worker_jobs):
+            return "active"
+        if all(str(wj.get("conclusion") or "").lower() in ("skipped", "cancelled", "failure") for wj in worker_jobs):
+            return "skipped"
+    if gate_jobs:
+        if any(str(gj.get("status") or "").lower() in ("in_progress", "queued", "waiting") for gj in gate_jobs):
+            return "active"
+        if not worker_jobs and all(str(gj.get("status") or "").lower() == "completed" for gj in gate_jobs):
+            return "skipped"
+    return "active"
+
+
+def _is_scheduled_or_external_cron_run(run_obj):
+    ev = str(run_obj.get("event") or "").lower()
+    if ev == "schedule":
+        return True
+    if ev == "workflow_dispatch":
+        title = f"{run_obj.get('display_title') or ''} {run_obj.get('name') or ''}".lower()
+        if "[external_cron]" in title or "external_cron" in title:
+            return True
+    return False
 
 
 def evaluate_gate(
@@ -68,6 +155,7 @@ def evaluate_gate(
     now_u = now_utc or datetime.now(timezone.utc)
     now_kst = now_u.astimezone(KST)
     self_id = str(run_id or "")
+    jobs_cache = {}
 
     for r in runs or []:
         rid = str(r.get("id") or "")
@@ -78,7 +166,10 @@ def evaluate_gate(
         ts_ref = parse_gh_utc(r.get("run_started_at") or r.get("created_at"))
 
         if status in ("in_progress", "queued"):
-            if mode == "scan" and jobs_fetcher is not None and _is_media_test_only_run(r, jobs_fetcher):
+            w_state = _worker_job_state(r, mode, jobs_fetcher, jobs_cache)
+            if w_state == "skipped":
+                continue
+            if mode == "scan" and w_state == "unknown" and jobs_fetcher is not None and _is_media_test_only_run(r, jobs_fetcher, jobs_cache):
                 continue
             # Simultaneous cron race tie-breaker: let earlier (smaller numeric ID) pass if sibling started < 5m ago
             if (
@@ -94,8 +185,12 @@ def evaluate_gate(
         if status != "completed" or conclusion != "success" or ts_ref is None:
             continue
 
+        w_state = _worker_job_state(r, mode, jobs_fetcher, jobs_cache)
+        if w_state == "skipped":
+            continue
+
         if mode == "scan":
-            if jobs_fetcher is not None and _is_media_test_only_run(r, jobs_fetcher):
+            if w_state == "unknown" and jobs_fetcher is not None and _is_media_test_only_run(r, jobs_fetcher, jobs_cache):
                 continue
             age_min = (now_u - ts_ref).total_seconds() / 60.0
             if age_min < float(min_start_gap_min):
@@ -106,11 +201,11 @@ def evaluate_gate(
                 return False, f"skip: daily run {rid} already succeeded on {now_kst.date()} KST"
 
         elif mode == "weekly":
-            if str(r.get("event") or "") != "schedule":
+            if not _is_scheduled_or_external_cron_run(r):
                 continue
             age_hours = (now_u - ts_ref).total_seconds() / 3600.0
             if age_hours < float(weekly_cooldown_hours):
-                return False, f"skip: weekly schedule run {rid} succeeded {age_hours:.1f}h ago (< {weekly_cooldown_hours:.0f}h)"
+                return False, f"skip: weekly automated run {rid} succeeded {age_hours:.1f}h ago (< {weekly_cooldown_hours:.0f}h)"
 
     return True, f"run: no recent active or completed duplicate ({mode})"
 
@@ -146,14 +241,13 @@ def main():
     jobs_fetcher = None
     if repo and token:
         try:
-            url = f"https://api.github.com/repos/{repo}/actions/workflows/{args.workflow}/runs?per_page=15"
+            url = f"https://api.github.com/repos/{repo}/actions/workflows/{args.workflow}/runs?per_page=30"
             runs = (_api_get_json(url, token) or {}).get("workflow_runs") or []
-            if args.mode == "scan":
-                jobs_fetcher = lambda rid: _api_get_json(
-                    f"https://api.github.com/repos/{repo}/actions/runs/{rid}/jobs", token
-                )
+            jobs_fetcher = lambda rid: _api_get_json(
+                f"https://api.github.com/repos/{repo}/actions/runs/{rid}/jobs", token
+            )
         except Exception as exc:
-            _emit_output(True, f"gate API fail-open: {exc}")
+            _emit_output(True, f"gate API fail-open: {type(exc).__name__}")
             return
 
     ok, reason = evaluate_gate(

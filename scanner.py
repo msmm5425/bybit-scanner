@@ -107,10 +107,11 @@ try:
         get_last_video_error,
     )
 except Exception as _imp_e:
-    print(f"[경고] notifier 영상 함수 import 실패: {_imp_e}")
+    _imp_err_msg = f"notifier 영상 함수 import 실패: {cfg.sanitize_public_log(_imp_e)}"
+    print(f"[경고] {_imp_err_msg}")
     generate_profit_replay_video_bytes = None
     send_telegram_video_with_caption = None
-    get_last_video_error = lambda: f"notifier 영상 함수 import 실패: {_imp_e}"
+    get_last_video_error = lambda msg=_imp_err_msg: msg
 
 try:
     from notifier import generate_profit_replay_videos_bundle
@@ -205,17 +206,20 @@ def send_telegram_reliable(text, reply_markup=None, parse_mode=None):
                 return True
             if r.status_code == 429:
                 try:
-                    wait_s = max(1, int(to_float((r.json().get("parameters") or {}).get("retry_after"), 3)))
+                    wait_s = min(30, max(1, int(to_float((r.json().get("parameters") or {}).get("retry_after"), 3))))
                 except Exception:
                     wait_s = 3
                 time.sleep(wait_s + 0.5)
                 continue
-            print(f"[Telegram sendMessage 오류 {attempt + 1}/3] HTTP {r.status_code}: {r.text[:160]}")
+            print(f"[Telegram sendMessage 오류 {attempt + 1}/3] HTTP {r.status_code}: {cfg.sanitize_public_log(r.text)[:160]}")
             if r.status_code == 400 and cur_pm:
                 cur_pm = None
                 cur_text = re.sub(r"</?(?:b|i|code|pre)>", "", cur_text)
+                continue
+            if r.status_code in (400, 401, 403, 413):
+                break
         except Exception as e:
-            print(f"[Telegram sendMessage 예외 {attempt + 1}/3] {e}")
+            print(f"[Telegram sendMessage 예외 {attempt + 1}/3] {cfg.sanitize_public_log(e)[:180]}")
         time.sleep(1.0)
     return False
 
@@ -343,11 +347,11 @@ def check_btc_market_regime(candidates=None, use_macro_cache=True):
         if not regime["btc_data_ok"]:
             print(f"[경고] BTC 레짐 캔들 부분 수신 (15m={ok_15}, 1H={ok_1h})")
 
-        if regime["btc_1h_pct"] <= BTC_CRASH_1H_PCT or regime["btc_15m_pct"] <= BTC_CRASH_15M_PCT:
+        if regime["btc_1h_pct"] <= float(cfg.BTC_CRASH_1H_PCT) or regime["btc_15m_pct"] <= float(cfg.BTC_CRASH_15M_PCT):
             regime["gate_mode"] = "FULL_LOCK"
             regime["gate_locked"] = True
             regime["reason"] = f"BTC 폭락 전면 차단 (15m {regime['btc_15m_pct']:+.2f}%, 1H {regime['btc_1h_pct']:+.2f}%)"
-        elif regime["btc_15m_pct"] <= BTC_DUMP_DROP_15M_PCT or regime["btc_1h_pct"] <= BTC_DUMP_DROP_1H_PCT:
+        elif regime["btc_15m_pct"] <= float(cfg.BTC_DUMP_DROP_15M_PCT) or regime["btc_1h_pct"] <= float(cfg.BTC_DUMP_DROP_1H_PCT):
             regime["gate_mode"] = "COUNTER_TREND_ONLY"
             regime["gate_locked"] = False
             regime["reason"] = f"BTC 완만 조정 · 역추세(Track E·F) + 숏스퀴즈(Track G) 전용 모드 (15m {regime['btc_15m_pct']:+.2f}%, 1H {regime['btc_1h_pct']:+.2f}%)"
@@ -358,7 +362,7 @@ def check_btc_market_regime(candidates=None, use_macro_cache=True):
                 f"단기컷 {pol_now['short_cut']}(FG {pol_now['short_fg_cut']}) · 장기허용 {','.join(pol_now['allowed_d_subs'])}"
             )
     except Exception as e:
-        print(f"[BTC 레짐 조회 예외] {e}")
+        print(f"[BTC 레짐 조회 예외] {cfg.sanitize_public_log(e)[:180]}")
     return regime
 
 

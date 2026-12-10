@@ -60,7 +60,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 20
+          fetch-depth: 50
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -72,10 +72,6 @@ jobs:
 
       - name: Run Daily Top 5 DNA & Market Cap Learner (Background)
         env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
           STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
         run: python binance_analyzer.py
@@ -89,7 +85,7 @@ jobs:
             git commit -m "chore: update top5 dna profile, market cap cache & history [skip ci]"
             PUSHED=0
             for i in 1 2 3 4; do
-              if git pull --rebase -X ours origin main && git push origin HEAD:main; then
+              if git pull --rebase -X theirs origin main && git push origin HEAD:main; then
                 PUSHED=1
                 break
               fi
