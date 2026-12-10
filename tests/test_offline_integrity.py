@@ -678,8 +678,12 @@ class TestOfflineIntegrity(unittest.TestCase):
         neu_p = config.REGIME_POLICY["BTC_NEUTRAL_MACRO"]
         bull_p = config.REGIME_POLICY["BTC_BULL_MACRO"]
         self.assertEqual(bear_p["allowed_d_subs"], ("D6",))
-        self.assertLess(bear_p["max_active_long"], neu_p["max_active_long"])
-        self.assertLess(neu_p["max_active_long"], bull_p["max_active_long"])
+        self.assertEqual(bear_p["max_active_short"], 20)
+        self.assertEqual(neu_p["max_active_short"], 20)
+        self.assertEqual(bull_p["max_active_short"], 20)
+        self.assertEqual(bear_p["max_active_long"], 8)
+        self.assertEqual(neu_p["max_active_long"], 8)
+        self.assertEqual(bull_p["max_active_long"], 8)
         self.assertGreaterEqual(bear_p["short_cut"], neu_p["short_cut"])
         self.assertGreaterEqual(neu_p["short_cut"], bull_p["short_cut"])
         self.assertFalse(bear_p["allow_track_b_first_break"])
@@ -3189,11 +3193,16 @@ class TestOfflineIntegrity(unittest.TestCase):
         try:
             ok_ov = config.apply_strategy_params_override(json.dumps({
                 "SCORE_THRESHOLD": 91,
-                "REGIME_POLICY": {"BTC_BULL_MACRO": {"short_cut": 87, "allowed_d_subs": ["D1", "D2"]}},
+                "REGIME_POLICY": {
+                    "BTC_BEAR_MACRO": {"max_active_short": 2, "max_active_long": 2},
+                    "BTC_BULL_MACRO": {"short_cut": 87, "allowed_d_subs": ["D1", "D2"]},
+                },
                 "EXTRA_PARAMS": {"TEST_MULT": 1.75},
             }))
             self.assertTrue(ok_ov)
             self.assertEqual(config.SCORE_THRESHOLD, 91)
+            self.assertEqual(config.REGIME_POLICY["BTC_BEAR_MACRO"]["max_active_short"], 20)
+            self.assertEqual(config.REGIME_POLICY["BTC_BEAR_MACRO"]["max_active_long"], 8)
             self.assertEqual(config.REGIME_POLICY["BTC_BULL_MACRO"]["short_cut"], 87)
             self.assertEqual(config.REGIME_POLICY["BTC_BULL_MACRO"]["allowed_d_subs"], ("D1", "D2"))
             self.assertEqual(config.get_strategy_param("TEST_MULT"), 1.75)

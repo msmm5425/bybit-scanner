@@ -36,8 +36,8 @@ REGIME_POLICY = {
         "short_cut": 85,
         "short_fg_cut": 84,
         "long_cut": 86,
-        "max_active_short": 2,
-        "max_active_long": 2,
+        "max_active_short": 20,
+        "max_active_long": 8,
         "allowed_d_subs": ("D6",),
         "allow_track_b_first_break": False,
         "short_tp3_trail_drop": 5.0,
@@ -47,8 +47,8 @@ REGIME_POLICY = {
         "short_cut": 82,
         "short_fg_cut": 80,
         "long_cut": 82,
-        "max_active_short": 4,
-        "max_active_long": 4,
+        "max_active_short": 20,
+        "max_active_long": 8,
         "allowed_d_subs": ("D2", "D4", "D5", "D6"),
         "allow_track_b_first_break": True,
         "short_tp3_trail_drop": 5.0,
@@ -58,8 +58,8 @@ REGIME_POLICY = {
         "short_cut": 80,
         "short_fg_cut": 80,
         "long_cut": 80,
-        "max_active_short": 6,
-        "max_active_long": 6,
+        "max_active_short": 20,
+        "max_active_long": 8,
         "allowed_d_subs": ("D1", "D2", "D3", "D4", "D5", "D6"),
         "allow_track_b_first_break": True,
         "short_tp3_trail_drop": 6.0,
@@ -153,7 +153,7 @@ BTC_CRASH_1H_PCT = -4.00
 
 def apply_strategy_params_override(raw_json_or_dict):
     """GitHub Secret(STRATEGY_PARAMS_JSON)에서 전략 핵심 수치·레짐 정책·추가 가중치를 안전 주입."""
-    global MAX_ACTIVE_LONGTERM, BEAR_SHORT_SCORE_THRESHOLD
+    global MAX_ACTIVE_SHORTTERM, MAX_ACTIVE_LONGTERM, BEAR_SHORT_SCORE_THRESHOLD
     if not raw_json_or_dict:
         return False
     try:
@@ -183,6 +183,12 @@ def apply_strategy_params_override(raw_json_or_dict):
                 for rk, rv in reg_patch.items():
                     if rk == "allowed_d_subs" and isinstance(rv, (list, tuple)):
                         dst[rk] = tuple(str(x) for x in rv)
+                    elif rk in ("max_active_short", "max_active_long"):
+                        # 구버전 STRATEGY_PARAMS_JSON에 남아있는 낮은 슬롯 상한이 운영 상한(단기 20·장기 8)을 축소하지 못하도록 하한 보호
+                        try:
+                            dst[rk] = max(int(dst.get(rk, 0)), int(rv))
+                        except Exception:
+                            pass
                     else:
                         dst[rk] = rv
                 applied = True
@@ -192,6 +198,7 @@ def apply_strategy_params_override(raw_json_or_dict):
         STRATEGY_EXTRA_PARAMS.update(extra_in)
         applied = True
 
+    MAX_ACTIVE_SHORTTERM = int(REGIME_POLICY["BTC_NEUTRAL_MACRO"]["max_active_short"])
     MAX_ACTIVE_LONGTERM = int(REGIME_POLICY["BTC_NEUTRAL_MACRO"]["max_active_long"])
     BEAR_SHORT_SCORE_THRESHOLD = int(REGIME_POLICY["BTC_BEAR_MACRO"]["short_cut"])
     return applied
