@@ -1182,7 +1182,7 @@
 
       <div class="top-right">
         <div class="clock-box" id="hdr-clock">00:00:00 UTC</div>
-        <button class="ctrl-btn" id="btn-scan-mode" title="Toggle 10s live Bybit scan vs pause">SCAN: 10S</button>
+        <button class="ctrl-btn" id="btn-scan-mode" title="Toggle 6s live Bybit scan vs pause">SCAN: 6S</button>
         <button class="ctrl-btn" id="btn-sound" title="Toggle Web Audio sci-fi SFX">SFX: ON</button>
         <button class="ctrl-btn" id="btn-test-sfx" title="Play audio check chime">TEST SFX</button>
         <div class="handle-tag">@BCS_scanner</div>
@@ -1214,7 +1214,7 @@
           <div class="eq-row">
             <span class="eq-tag">AUDIO MATRIX</span>
             <div class="eq-bars" id="eq-bars"></div>
-            <span class="next-timer-pill" id="next-scan-timer">NEXT COIN: 10s</span>
+            <span class="next-timer-pill" id="next-scan-timer">NEXT COIN: 6s</span>
           </div>
           <div class="radar-console" id="radar-console">
             [BOOT] Connecting to Bybit V5 Linear Perpetual live scanner feed...
@@ -1383,9 +1383,26 @@
   const BYBIT_HOSTS = ['https://api.bybit.com', 'https://api.bytick.com'];
   const BYBIT_WS_URL = 'wss://stream.bybit.com/v5/public/linear';
 
-  const SCAN_INTERVAL_SEC = Math.max(5, Number(QP.get('scanSec')) || 10);
+  const SCAN_INTERVAL_SEC = Math.max(3, Number(QP.get('scanSec')) || 6);
   const ALERT_DURATION_SEC = 14;
   const FOCUS_HOLD_SEC = 20;
+
+  // Non-crypto static safety filter (gold/commodity tokens, fiat/stablecoins, stock fallback)
+  const NON_CRYPTO_BASES = new Set([
+    'XAUT', 'PAXG', 'XAU', 'XAG', 'XPD', 'XPT', 'XAUM', 'KAU', 'KAG', 'GOLD', 'SILVER', 'WTI', 'BRENT', 'OIL',
+    'USD', 'USDT', 'USDC', 'USDE', 'SUSDE', 'USDS', 'FDUSD', 'DAI', 'TUSD', 'BUSD', 'PYUSD', 'RLUSD', 'USDD', 'USD1', 'USDG', 'USDY', 'USDL', 'EURC', 'EURT', 'EUR', 'GBP', 'JPY', 'KRW', 'AUD', 'CAD', 'CHF',
+    'NVDA', 'TSLA', 'AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'META', 'NFLX', 'AMD', 'INTC', 'PLTR', 'COIN', 'MSTR', 'HOOD', 'CRCL',
+    'SPY', 'QQQ', 'SOXL', 'SOXS', 'TQQQ', 'SQQQ', 'KORU', 'DRAM', 'SNXX', 'SPCX', 'MU', 'MUU', 'NBIS', 'SNDK', 'CL', 'BZ', 'SAMSUNG', 'SKHYNIX', 'SKHY'
+  ]);
+  const STABLE_FIAT_RE = /^(?:USD[A-Z0-9]{0,3}|[A-Z]{1,4}USD|EUR[CTSIQR]?|GBP[CT]?|JPY[CT]?|KRW[CT]?|XAU[A-Z]?|XAG[A-Z]?)$/;
+
+  function isStaticNonCryptoSymbol(sym) {
+    const base = String(sym || '').toUpperCase().replace(/USDT$/, '');
+    const stripped = base.replace(/^(1000000|100000|10000|1000|100)(?=[A-Z])/, '');
+    if (!base || NON_CRYPTO_BASES.has(base) || NON_CRYPTO_BASES.has(stripped)) return true;
+    if (STABLE_FIAT_RE.test(base) || STABLE_FIAT_RE.test(stripped)) return true;
+    return false;
+  }
 
   let soundEnabled = (QP.get('sound') || 'on').toLowerCase() !== 'off';
   const ambientEnabled = (QP.get('ambient') || 'on').toLowerCase() !== 'off';
@@ -1398,6 +1415,7 @@
     activeBySym: new Map(),
     peakWinners: [],
     tickerMap: new Map(),
+    cryptoAllowedSet: null,
     scanUniverse: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT', 'SUIUSDT'],
     scanIdx: 0,
     scanStepStartMs: Date.now(),
@@ -1687,18 +1705,48 @@
     return null;
   }
 
+  async function fetchBybitCryptoInstruments() {
+    const allowed = new Set();
+    let cursor = '';
+    for (let page = 0; page < 4; page++) {
+      const qs = '/v5/market/instruments-info?category=linear&limit=1000' + (cursor ? ('&cursor=' + encodeURIComponent(cursor)) : '');
+      const res = await fetchBybitJson(qs);
+      if (!res || !Array.isArray(res.list)) break;
+      for (let i = 0; i < res.list.length; i++) {
+        const it = res.list[i];
+        if (!it || it.status !== 'Trading' || it.contractType !== 'LinearPerpetual') continue;
+        if (it.isPreListing) continue;
+        const sym = String(it.symbol || '').toUpperCase();
+        if (!sym.endsWith('USDT')) continue;
+        // Official Bybit symbolType filter: accept ONLY pure crypto ("" or "innovation"), rejecting stock/ETF/commodity/forex
+        const st = String(it.symbolType || '').toLowerCase().trim();
+        if (st && st !== 'innovation') continue;
+        if (String(it.marketRegion || '').trim() || String(it.underlyingTicker || '').trim()) continue;
+        if (isStaticNonCryptoSymbol(sym)) continue;
+        allowed.add(sym);
+      }
+      cursor = String(res.nextPageCursor || '').trim();
+      if (!cursor) break;
+    }
+    if (allowed.size >= 50) {
+      state.cryptoAllowedSet = allowed;
+    }
+  }
+
   async function fetchBybitTickers() {
     const res = await fetchBybitJson('/v5/market/tickers?category=linear');
     if (!res || !Array.isArray(res.list)) return;
 
     let greenCnt = 0;
-    let totalUsdt = 0;
+    let totalCrypto = 0;
     const ranked = [];
 
     for (let i = 0; i < res.list.length; i++) {
       const row = res.list[i];
       const sym = row.symbol || '';
       if (!sym.endsWith('USDT')) continue;
+      if (isStaticNonCryptoSymbol(sym)) continue;
+      if (state.cryptoAllowedSet && !state.cryptoAllowedSet.has(sym)) continue;
       const last = Number(row.lastPrice || 0);
       if (!isFinite(last) || last <= 0) continue;
 
@@ -1709,7 +1757,7 @@
       const high24 = Number(row.highPrice24h || last);
       const low24 = Number(row.lowPrice24h || last);
 
-      totalUsdt++;
+      totalCrypto++;
       if (chg24 >= 0) greenCnt++;
 
       state.tickerMap.set(sym, {
@@ -1723,13 +1771,13 @@
         low24h: low24
       });
 
-      if (turn >= 500000 && !sym.startsWith('USDC') && !sym.startsWith('USDE')) {
+      if (turn >= 500000) {
         ranked.push({ sym: sym, turn: turn });
       }
     }
 
-    state.scannedPairs = totalUsdt || 200;
-    state.marketBreadthPct = totalUsdt > 0 ? Math.round((greenCnt / totalUsdt) * 100) : 50;
+    state.scannedPairs = totalCrypto || 200;
+    state.marketBreadthPct = totalCrypto > 0 ? Math.round((greenCnt / totalCrypto) * 100) : 50;
 
     // Sequential real-time Bybit universe sorted by live market activity
     ranked.sort(function (a, b) { return b.turn - a.turn; });
@@ -2456,8 +2504,9 @@
       return;
     }
 
-    // Soft radar sonar ping midway through scan
-    if ((nowMs - lastRadarPingMs) >= 5000) {
+    // Soft radar sonar ping midway through each 6s coin scan
+    const pingEveryMs = Math.max(3000, Math.round(SCAN_INTERVAL_SEC * 1000));
+    if ((nowMs - lastRadarPingMs) >= pingEveryMs && (nowMs - state.scanStepStartMs) >= (pingEveryMs * 0.45)) {
       lastRadarPingMs = nowMs;
       playRadarPing();
     }
@@ -2484,8 +2533,8 @@
     const nextSym = state.scanUniverse[nextIdx] || 'BTCUSDT';
     timerEl.textContent = 'NEXT: $' + stripUsdt(nextSym) + ' · ' + remSec + 's';
 
-    // Prefetch next coin's klines 2s early for zero-flicker transitions
-    if (elapsedSec >= (SCAN_INTERVAL_SEC - 2.2) && state.prefetchedKey !== nextSym) {
+    // Prefetch next coin's klines 2s early for zero-flicker 6s transitions
+    if (elapsedSec >= Math.max(1.5, SCAN_INTERVAL_SEC - 2.0) && state.prefetchedKey !== nextSym) {
       state.prefetchedKey = nextSym;
       const nextSig = state.activeBySym.get(nextSym);
       fetchBybitKlines(nextSym, !!(nextSig && nextSig.isLong));
@@ -2817,16 +2866,24 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         if (AC) {
           audioCtx = new AC();
+          // Prime audio graph immediately (auto-starts at t=0 inside OBS Browser Source)
+          const sil = audioCtx.createBuffer(1, 1, 22050);
+          const src = audioCtx.createBufferSource();
+          src.buffer = sil;
+          src.connect(audioCtx.destination);
+          src.start(0);
           audioCtx.resume().then(updateSoundButtonState).catch(updateSoundButtonState);
         }
       } catch (e) {}
     }
     updateSoundButtonState();
 
+    // Load crypto-only instrument allowlist first so stocks/ETFs/commodities/forex never enter scanUniverse
+    await fetchBybitCryptoInstruments();
     await Promise.all([fetchScannerStates(), fetchBybitTickers()]);
     connectBybitWS();
 
-    // Start sequential 10-second Bybit live scan immediately
+    // Start sequential 6-second Bybit crypto live scan immediately
     const startSym = state.scanUniverse[0] || 'BTCUSDT';
     state.scanStepStartMs = Date.now();
     loadChartForSymbol(startSym);
@@ -2848,6 +2905,7 @@
       }, 2200);
     }
 
+    setInterval(fetchBybitCryptoInstruments, 900000);
     setInterval(fetchScannerStates, 60000);
     setInterval(fetchBybitTickers, 8000);
     requestAnimationFrame(frameLoop);
