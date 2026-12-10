@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
 <title>Bullish Coin Scanner (B.C.S) — 24/7 AI Crypto Live Terminal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,21 +43,27 @@
   }
 
   #viewport {
-    width: 100vw;
-    height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
     overflow: hidden;
     background: radial-gradient(circle at 50% 45%, #07142b 0%, #020611 72%);
   }
 
   #stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
     width: 1920px;
     height: 1080px;
-    position: relative;
+    min-width: 1920px;
+    min-height: 1080px;
+    flex: none;
     overflow: hidden;
     transform-origin: center center;
+    transform: translate(-50%, -50%) scale(1);
     background:
       radial-gradient(ellipse 900px 680px at 22% 50%, rgba(0, 229, 255, 0.08), transparent 68%),
       radial-gradient(ellipse 750px 600px at 78% 24%, rgba(0, 255, 157, 0.06), transparent 65%),
@@ -1438,14 +1444,24 @@
     lastKlineFetchMs: 0
   };
 
-  /* ================= RESPONSIVE 1920x1080 FIT ================= */
+  /* ================= RESPONSIVE 1920x1080 FIT (PC / MOBILE / OBS) ================= */
   function resizeStage() {
     const stage = document.getElementById('stage');
     if (!stage) return;
-    const sc = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
-    stage.style.transform = 'scale(' + sc.toFixed(4) + ')';
+    const vv = window.visualViewport;
+    const vw = Math.max(1, vv ? vv.width : (document.documentElement.clientWidth || window.innerWidth));
+    const vh = Math.max(1, vv ? vv.height : (document.documentElement.clientHeight || window.innerHeight));
+    const sc = Math.min(vw / 1920, vh / 1080);
+    stage.style.transform = 'translate(-50%, -50%) scale(' + sc.toFixed(5) + ')';
   }
   window.addEventListener('resize', resizeStage);
+  window.addEventListener('orientationchange', function () {
+    setTimeout(resizeStage, 80);
+    setTimeout(resizeStage, 280);
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', resizeStage);
+  }
   resizeStage();
 
   /* ================= FORMATTERS ================= */

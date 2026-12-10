@@ -3537,7 +3537,18 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertIn('<meta charset="UTF-8">', live_txt)
         self.assertIn("width: 1920px", live_txt)
         self.assertIn("height: 1080px", live_txt)
+        self.assertIn("min-width: 1920px", live_txt)
+        self.assertIn("translate(-50%, -50%) scale(", live_txt)
+        self.assertIn("visualViewport", live_txt)
         self.assertIn('src="bull3d.js"', live_txt)
+
+        # Docs-only GitHub Pages workflow prevents redundant rebuilds on bot_state_*.json commits
+        pages_wf = REPO_ROOT / ".github" / "workflows" / "pages.yml"
+        self.assertTrue(pages_wf.exists(), ".github/workflows/pages.yml must exist")
+        pages_wf_txt = pages_wf.read_text(encoding="utf-8")
+        self.assertIn("'docs/**'", pages_wf_txt)
+        self.assertIn("deploy-pages@", pages_wf_txt)
+        self.assertIn("timeout-minutes:", pages_wf_txt)
         self.assertIn("renderCyberBull3D", live_txt)
         self.assertIn("window.renderCyberBull3D", bull_txt)
         self.assertIn("LightweightCharts", live_txt)
