@@ -1210,10 +1210,36 @@
   }
   .tick-up { animation: flashUp 0.65s ease-out; }
   .tick-dn { animation: flashDn 0.65s ease-out; }
+
+  /* Unscaled mobile/desktop browser audio unlock pill (auto-hidden in OBS where autoplay is allowed) */
+  #audio-unlock-banner {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 22px;
+    border-radius: 999px;
+    border: 2px solid #ffd166;
+    background: linear-gradient(90deg, rgba(6, 24, 52, 0.96), rgba(4, 38, 48, 0.96));
+    color: #fef08a;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    font-weight: 900;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.65), 0 0 24px rgba(255, 209, 102, 0.45);
+    white-space: nowrap;
+  }
+  #audio-unlock-banner.show { display: inline-flex; }
 </style>
 </head>
 <body>
 <div id="viewport">
+  <button id="audio-unlock-banner" type="button">TAP TO PLAY LIVE BGM #10 &amp; SFX</button>
   <div id="stage">
     <!-- TOP BROADCAST BAR -->
     <header class="topbar">
@@ -1812,20 +1838,23 @@
   function startBgmLoop() {
     if (!bgmEnabled) return;
     const ctx = initAudioGraph();
-    if (!ctx || ctx.state !== 'running') return;
+    if (!ctx) return;
+    if (ctx.state !== 'running') {
+      ctx.resume().catch(function () {});
+    }
     if (bgmGain) {
       bgmGain.gain.cancelScheduledValues(ctx.currentTime);
       bgmGain.gain.setValueAtTime(bgmBaseGain(), ctx.currentTime);
     }
     if (bgmTimer) return;
     const stepDur = (60 / 116) / 4;
-    bgmNextTime = ctx.currentTime + 0.03;
-    // Schedule opening beat immediately so audio begins without delay
-    scheduleBgmTrack10Step(bgmStepIdx, bgmNextTime, stepDur);
-    bgmNextTime += stepDur;
-    bgmStepIdx++;
+    bgmNextTime = ctx.currentTime + 0.04;
     bgmTimer = setInterval(function () {
-      if (!audioCtx || !bgmEnabled || audioCtx.state !== 'running') return;
+      if (!audioCtx || !bgmEnabled) return;
+      if (audioCtx.state !== 'running') {
+        audioCtx.resume().catch(function () {});
+        return;
+      }
       // Guard catch-up burst if tab was throttled
       if (audioCtx.currentTime - bgmNextTime > 0.5) {
         bgmNextTime = audioCtx.currentTime + 0.04;
@@ -1862,7 +1891,12 @@
   function updateSoundButtonState() {
     const bSfx = document.getElementById('btn-sound');
     const bBgm = document.getElementById('btn-bgm');
+    const banner = document.getElementById('audio-unlock-banner');
     const locked = !audioCtx || audioCtx.state !== 'running';
+
+    if (banner) {
+      banner.classList.toggle('show', (bgmEnabled || soundEnabled) && locked);
+    }
 
     if (bBgm) {
       if (!bgmEnabled) {
@@ -1900,52 +1934,55 @@
   function runWithAudio(fn, queueIfLocked) {
     if (!soundEnabled) return;
     try {
-      const ctx = initAudioGraph();
-      if (!ctx) return;
-      if (ctx.state === 'running') {
-        fn(ctx);
-        if (bgmEnabled) startBgmLoop();
+      if (!audioCtx || audioCtx.state !== 'running') {
+        if (queueIfLocked) pendingChime = true;
         updateSoundButtonState();
         return;
       }
-      if (queueIfLocked) pendingChime = true;
-      ctx.resume().then(function () {
-        updateSoundButtonState();
-        if (audioCtx && audioCtx.state === 'running') {
-          if (bgmEnabled) startBgmLoop();
-          fn(audioCtx);
-          if (queueIfLocked) pendingChime = false;
-        }
-      }).catch(updateSoundButtonState);
+      fn(audioCtx);
+      if (bgmEnabled && !bgmTimer) startBgmLoop();
+      updateSoundButtonState();
     } catch (e) {}
   }
 
   function unlockAudioOnGesture() {
     if (!soundEnabled && !bgmEnabled) return;
     try {
+      const wasLocked = !audioCtx || audioCtx.state !== 'running';
       const ctx = initAudioGraph();
       if (!ctx) return;
+      if (wasLocked) lastAudioUnlockMs = Date.now();
       if (ctx.state !== 'running') {
-        lastAudioUnlockMs = Date.now();
         ctx.resume().then(function () {
           lastAudioUnlockMs = Date.now();
-          if (audioCtx && audioCtx.state === 'running') {
-            if (bgmEnabled) startBgmLoop();
-            if (pendingChime) { pendingChime = false; playLockChime(); }
-          }
+          if (bgmEnabled) startBgmLoop();
+          if (pendingChime) { pendingChime = false; playLockChime(); }
           updateSoundButtonState();
         }).catch(updateSoundButtonState);
-      } else if (bgmEnabled && !bgmTimer) {
-        lastAudioUnlockMs = Date.now();
-        startBgmLoop();
-        updateSoundButtonState();
       }
+      if (bgmEnabled) startBgmLoop();
+      if (ctx.state === 'running' && pendingChime) {
+        pendingChime = false;
+        playLockChime();
+      }
+      updateSoundButtonState();
     } catch (e) {}
   }
 
-  document.addEventListener('click', unlockAudioOnGesture, { passive: true });
-  document.addEventListener('touchend', unlockAudioOnGesture, { passive: true });
-  document.addEventListener('keydown', unlockAudioOnGesture, { passive: true });
+  // Capture-phase listeners ensure even tapping the chart canvas unlocks mobile/desktop audio cleanly
+  window.addEventListener('click', unlockAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('touchend', unlockAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', unlockAudioOnGesture, { capture: true, passive: true });
+
+  const unlockBannerBtn = document.getElementById('audio-unlock-banner');
+  if (unlockBannerBtn) {
+    unlockBannerBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      bgmEnabled = true;
+      soundEnabled = true;
+      unlockAudioOnGesture();
+    });
+  }
 
   function playScanTick() {
     if (!soundEnabled || !ambientEnabled) return;
@@ -3317,20 +3354,19 @@
       if (hEl) hEl.textContent = customHandle;
     }
 
+    // Probe autoplay cleanly: starts Track #10 immediately in OBS, discards locked probe in Chrome/mobile so fresh gesture AudioContext starts identically to bgm-preview.html
     if (soundEnabled || bgmEnabled) {
       try {
-        const ctx = initAudioGraph();
-        if (ctx) {
-          // Prime audio graph immediately (auto-starts Track #10 BGM at t=0 inside OBS Browser Source)
-          const sil = ctx.createBuffer(1, 1, 22050);
-          const src = ctx.createBufferSource();
-          src.buffer = sil;
-          src.connect(ctx.destination);
-          src.start(0);
-          ctx.resume().then(function () {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          const probe = new AC();
+          if (probe.state === 'running') {
+            probe.close().catch(function () {});
+            initAudioGraph();
             if (bgmEnabled) startBgmLoop();
-            updateSoundButtonState();
-          }).catch(updateSoundButtonState);
+          } else {
+            probe.close().catch(function () {});
+          }
         }
       } catch (e) {}
     }
