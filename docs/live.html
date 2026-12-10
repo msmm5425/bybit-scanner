@@ -755,8 +755,8 @@
   }
 
   .watchlist-card {
-    height: 320px;
-    flex: 0 0 320px;
+    height: 336px;
+    flex: 0 0 336px;
   }
 
   .watch-list {
@@ -829,115 +829,71 @@
     text-align: center;
   }
 
-  /* Middle Official X, YouTube & Rumble Brand Card (226px) */
+  /* Middle Official YouTube, X & Rumble Brand Card (210px) */
   .brand-channels-card {
-    height: 226px;
-    flex: 0 0 226px;
-    background: linear-gradient(145deg, rgba(10, 24, 52, 0.94) 0%, rgba(5, 13, 30, 0.95) 100%);
+    height: 210px;
+    flex: 0 0 210px;
+    background: linear-gradient(145deg, rgba(10, 24, 52, 0.96) 0%, rgba(5, 13, 30, 0.96) 100%);
     border-color: rgba(255, 209, 102, 0.48);
   }
 
   .ch-brand-body {
     flex: 1 1 auto;
-    padding: 9px 11px;
+    padding: 14px 16px 16px;
     display: flex;
     flex-direction: column;
+    align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 14px;
   }
 
-  .social-row {
+  .social-logos-row {
     display: flex;
     align-items: center;
-    gap: 11px;
-    padding: 7px 11px;
-    border-radius: 10px;
-    background: rgba(4, 11, 24, 0.92);
-    border: 1.2px solid rgba(148, 163, 184, 0.24);
-  }
-
-  .social-row.x-row {
-    border-color: rgba(0, 229, 255, 0.42);
-  }
-
-  .social-row.yt-row {
-    border-color: rgba(255, 77, 109, 0.46);
-  }
-
-  .social-row.rb-row {
-    border-color: rgba(133, 199, 66, 0.48);
+    justify-content: center;
+    gap: 24px;
   }
 
   .social-ico {
-    width: 36px;
-    height: 36px;
-    border-radius: 9px;
-    flex: 0 0 36px;
+    width: 66px;
+    height: 66px;
+    border-radius: 16px;
+    flex: 0 0 66px;
     display: flex;
     align-items: center;
     justify-content: center;
-  }
-
-  .social-ico.x-ico {
-    background: #090d16;
-    border: 1.2px solid rgba(0, 229, 255, 0.52);
-    color: #ffffff;
   }
 
   .social-ico.yt-ico {
     background: linear-gradient(135deg, #dc2626, #ef4444);
     color: #ffffff;
-    box-shadow: 0 0 14px rgba(239, 68, 68, 0.42);
+    box-shadow: 0 0 22px rgba(239, 68, 68, 0.48);
+  }
+
+  .social-ico.x-ico {
+    background: #070b14;
+    border: 1.8px solid rgba(0, 229, 255, 0.65);
+    color: #ffffff;
+    box-shadow: 0 0 20px rgba(0, 229, 255, 0.34);
   }
 
   .social-ico.rb-ico {
     background: linear-gradient(135deg, #65a30d, #85c742);
     color: #ffffff;
-    box-shadow: 0 0 14px rgba(133, 199, 66, 0.42);
+    box-shadow: 0 0 22px rgba(133, 199, 66, 0.48);
   }
 
-  .social-meta {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-
-  .social-plat {
-    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.9px;
-    color: #94a3b8;
-    text-transform: uppercase;
-  }
-
-  .social-handle {
+  .brand-handle-big {
     font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-    font-size: 17.5px;
+    font-size: 32px;
     font-weight: 900;
-    letter-spacing: 0.25px;
-    line-height: 1.15;
+    letter-spacing: 0.4px;
+    line-height: 1.1;
     color: #ffffff;
-    text-shadow: 0 1px 10px rgba(0, 229, 255, 0.28);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .social-tag {
-    font-family: 'Inter', system-ui, sans-serif;
-    font-size: 10px;
-    font-weight: 800;
-    padding: 3px 7px;
-    border-radius: 6px;
+    text-align: center;
+    text-shadow: 0 0 24px rgba(0, 229, 255, 0.48);
     white-space: nowrap;
   }
-
-  .social-tag.x-tag { background: rgba(0, 229, 255, 0.14); color: #67e8f9; border: 1px solid rgba(0, 229, 255, 0.35); }
-  .social-tag.yt-tag { background: rgba(255, 77, 109, 0.16); color: #fda4af; border: 1px solid rgba(255, 77, 109, 0.40); }
-  .social-tag.rb-tag { background: rgba(133, 199, 66, 0.18); color: #bef264; border: 1px solid rgba(133, 199, 66, 0.45); }
 
   .peaks-card {
     height: 364px;
@@ -1277,7 +1233,6 @@
         <button class="ctrl-btn" id="btn-scan-mode" title="Toggle 6s live Bybit scan vs pause">SCAN: 6S</button>
         <button class="ctrl-btn" id="btn-sound" title="Toggle Web Audio sci-fi SFX">SFX: ON</button>
         <button class="ctrl-btn" id="btn-test-sfx" title="Play audio check chime">TEST SFX</button>
-        <div class="handle-tag">@BCS_scanner</div>
       </div>
     </header>
 
@@ -1405,42 +1360,24 @@
             <span class="card-badge" style="color:#ffd166;border-color:rgba(255,209,102,0.45);background:rgba(255,209,102,0.12)">B.C.S</span>
           </div>
           <div class="ch-brand-body">
-            <div class="social-row x-row">
-              <div class="social-ico x-ico" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
-                </svg>
-              </div>
-              <div class="social-meta">
-                <span class="social-plat">X (TWITTER)</span>
-                <span class="social-handle" id="brand-x-name">@BCS_scanner</span>
-              </div>
-              <span class="social-tag x-tag">ALERTS</span>
-            </div>
-            <div class="social-row yt-row">
-              <div class="social-ico yt-ico" aria-hidden="true">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+            <div class="social-logos-row">
+              <div class="social-ico yt-ico" title="YouTube" aria-label="YouTube">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
                 </svg>
               </div>
-              <div class="social-meta">
-                <span class="social-plat">YOUTUBE</span>
-                <span class="social-handle" id="brand-yt-name">@BCS_scanner</span>
+              <div class="social-ico x-ico" title="X" aria-label="X">
+                <svg width="31" height="31" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+                </svg>
               </div>
-              <span class="social-tag yt-tag">VIDEOS</span>
-            </div>
-            <div class="social-row rb-row">
-              <div class="social-ico rb-ico" aria-hidden="true">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+              <div class="social-ico rb-ico" title="Rumble" aria-label="Rumble">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M13.38 14.32c-.82.46-2.96 1.66-3.91 2.14-.55.28-1.15.16-1.57-.26-.34-.34-.47-.83-.47-1.56V9.36c0-.73.13-1.22.47-1.56.42-.42 1.02-.54 1.57-.26.95.48 3.09 1.68 3.91 2.14.95.53 1.48 1.24 1.48 2.32s-.53 1.79-1.48 2.32zm6.05-6.64c-1.78-1.36-5.22-3.44-7.95-4.68-2.61-1.18-5.94-.32-7.43 2.19C2.88 7.16 2.5 9.65 2.5 12s.38 4.84 1.55 6.81c1.49 2.51 4.82 3.37 7.43 2.19 2.73-1.24 6.17-3.32 7.95-4.68 2.76-2.11 2.76-6.53 0-8.64z"/>
                 </svg>
               </div>
-              <div class="social-meta">
-                <span class="social-plat">RUMBLE</span>
-                <span class="social-handle" id="brand-rb-name">@BCS_scanner</span>
-              </div>
-              <span class="social-tag rb-tag">VIDEOS</span>
             </div>
+            <div class="brand-handle-big" id="brand-handle-big">@BCS_scanner</div>
           </div>
         </div>
 
@@ -3015,21 +2952,11 @@
 
   /* ================= BOOT SEQUENCE ================= */
   async function boot() {
-    // Allow optional URL branding override (?x=@handle&yt=@handle&rb=@handle)
-    const customX = (QP.get('x') || '').replace(/[^\x20-\x7E]/g, '').trim();
-    const customYt = (QP.get('yt') || '').replace(/[^\x20-\x7E]/g, '').trim();
-    const customRb = (QP.get('rb') || '').replace(/[^\x20-\x7E]/g, '').trim();
-    if (customX) {
-      const xEl = document.getElementById('brand-x-name');
-      if (xEl) xEl.textContent = customX;
-    }
-    if (customYt) {
-      const ytEl = document.getElementById('brand-yt-name');
-      if (ytEl) ytEl.textContent = customYt;
-    }
-    if (customRb) {
-      const rbEl = document.getElementById('brand-rb-name');
-      if (rbEl) rbEl.textContent = customRb;
+    // Allow optional URL branding override (?handle=@...)
+    const customHandle = (QP.get('handle') || QP.get('x') || '').replace(/[^\x20-\x7E]/g, '').trim();
+    if (customHandle) {
+      const hEl = document.getElementById('brand-handle-big');
+      if (hEl) hEl.textContent = customHandle;
     }
 
     if (soundEnabled) {
