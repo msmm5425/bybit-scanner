@@ -309,23 +309,17 @@ def encode_copy_page_payload(payload_dict):
 
 
 def build_multilang_copy_reply_markup(payload_dict, langs=SIGNAL_MLA_DUB_LANGS, base_url=None):
-    """텔레그램 통합 영문 복사 메시지 하단에 붙는 8개국 개별 1탭 복사 버튼 (2열 × 4행)."""
+    """텔레그램 통합 영문 복사 메시지 하단 버튼: 8개국 복사 페이지(1개) + YouTube 스튜디오 브라우저 이동(1개)."""
     url_base = str(base_url or COPY_PAGE_BASE_URL or "").strip()
     if not url_base:
         return None
     encoded = encode_copy_page_payload(payload_dict)
-    rows = []
-    cur_row = []
-    for lg in langs or SIGNAL_MLA_DUB_LANGS:
-        lbl = COUNTRY_BUTTON_LABELS.get(lg, lg.upper())
-        btn = {"text": lbl, "url": f"{url_base}#{lg}.{encoded}"}
-        cur_row.append(btn)
-        if len(cur_row) == 2:
-            rows.append(cur_row)
-            cur_row = []
-    if cur_row:
-        rows.append(cur_row)
-    return {"inline_keyboard": rows} if rows else None
+    first_lang = (list(langs or SIGNAL_MLA_DUB_LANGS) or ["ja"])[0]
+    rows = [
+        [{"text": "🌍 8개국 다국어 제목·설명·태그 복사하기", "url": f"{url_base}#{first_lang}.{encoded}"}],
+        [{"text": "▶️ YouTube 스튜디오 열기 (브라우저)", "url": "https://studio.youtube.com"}],
+    ]
+    return {"inline_keyboard": rows}
 
 
 def build_signal_copy_payload(res, display_tps=None, chapters=None):
@@ -780,11 +774,9 @@ def build_v2_unified_signal_post_message(res, display_tps=None, recipe_doc=None,
 
     telegram_html = (
         f"<b>📺▶️ [Rumble · YouTube 공용 영문 업로드 1탭 복사 · ${html.escape(base)}]</b>\n"
-        f"• 공용 영상: X·럼블·유튜브 영문차트 마스터 (제목 {len(uni_title)}/100자)\n"
-        f"• 업로드: https://rumble.com/upload.php · https://studio.youtube.com\n\n"
+        f"• 공용 영상: X·럼블·유튜브 영문차트 마스터 (제목 {len(uni_title)}/100자)\n\n"
         f"<b>1) 공용 제목 (터치 복사)</b>\n<code>{html.escape(uni_title)}</code>\n\n"
-        f"<b>2) 공용 본문 설명 (터치 복사)</b>\n<pre>{html.escape(uni_desc[:2900])}</pre>\n\n"
-        f"👇 <b>8개국 다국어 제목·설명·태그 1탭 복사 (아래 국가 버튼 터치)</b>"
+        f"<b>2) 공용 본문 설명 (터치 복사)</b>\n<pre>{html.escape(uni_desc[:2900])}</pre>"
     )
     return {
         "title_en": uni_title,
@@ -1263,11 +1255,9 @@ def build_report_unified_copy_v2(mode, bundle, meta_i18n=None):
     mode_tag = "3종목 TOP 3" if m == "top3" else "주간 TOP2+아쉬운2"
     tg_html = (
         f"<b>📺▶️ [Rumble · YouTube 공용 영문 업로드 1탭 복사 · {mode_tag}]</b>\n"
-        f"• 공용 영상: X·럼블·유튜브 영문차트 마스터 (제목 {len(title_en)}/100자)\n"
-        f"• 업로드: https://rumble.com/upload.php · https://studio.youtube.com\n\n"
+        f"• 공용 영상: X·럼블·유튜브 영문차트 마스터 (제목 {len(title_en)}/100자)\n\n"
         f"<b>1) 공용 제목 (터치 복사)</b>\n<code>{html.escape(title_en)}</code>\n\n"
-        f"<b>2) 공용 본문 설명 (터치 복사)</b>\n<pre>{html.escape(desc_en[:2900])}</pre>\n\n"
-        f"👇 <b>8개국 다국어 제목·설명·태그 1탭 복사 (아래 국가 버튼 터치)</b>"
+        f"<b>2) 공용 본문 설명 (터치 복사)</b>\n<pre>{html.escape(desc_en[:2900])}</pre>"
     )
     return {
         "title_en": title_en,

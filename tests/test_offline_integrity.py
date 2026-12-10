@@ -1861,8 +1861,9 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mla_audio_builder.assert_zero_tip_text(tg_v2["unified_title_en"] + "\n" + tg_v2["unified_description_en"])
                 ml_kb = (tg_v2.get("multilang_reply_markup") or {}).get("inline_keyboard") or []
                 ml_btns = [b for row in ml_kb for b in row]
-                self.assertEqual(len(ml_btns), 8)
-                self.assertTrue(all("copy.html#" in b.get("url", "") for b in ml_btns))
+                self.assertEqual(len(ml_btns), 2)
+                self.assertIn("copy.html#", ml_btns[0].get("url", ""))
+                self.assertEqual(ml_btns[1].get("url"), "https://studio.youtube.com")
 
             import inspect
             import notifier
@@ -2096,7 +2097,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", sig_texts[0][0])
             self.assertEqual(sig_texts[0][1].get("parse_mode"), "HTML")
             sig_ml_kb = (sig_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
-            self.assertEqual(sum(len(r) for r in sig_ml_kb), 8)
+            self.assertEqual(sum(len(r) for r in sig_ml_kb), 2)
             self.assertFalse(any("X 영문 포스팅 원문" in t[0] for t in sig_texts))
 
     def test_step3_mla_and_weekly_report_builders(self):
@@ -2690,7 +2691,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("<code>", tg_texts[0][0])
             self.assertIn("<pre>", tg_texts[0][0])
             rep_ml_kb = (tg_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
-            self.assertEqual(sum(len(r) for r in rep_ml_kb), 8)
+            self.assertEqual(sum(len(r) for r in rep_ml_kb), 2)
             self.assertFalse(any("=== X (" in t[0] for t in tg_texts))
             self.assertEqual(len(tg_docs), 1)
             self.assertEqual(tg_docs[0][1].get("filename"), "monday_youtube_mla_dub_srt_pack.zip")
@@ -3032,7 +3033,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", captured_texts[0][0])
         self.assertEqual(captured_texts[0][1].get("parse_mode"), "HTML")
         scn_ml_kb = (captured_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
-        self.assertEqual(sum(len(r) for r in scn_ml_kb), 8)
+        self.assertEqual(sum(len(r) for r in scn_ml_kb), 2)
 
         # 3) V2 예외 발생 시 V1 안전 자동 폴백 검증 (실전 알림 무누락)
         fb_videos = []
@@ -3470,6 +3471,10 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertTrue(copy_html_path.exists())
         copy_html_txt = copy_html_path.read_text(encoding="utf-8")
         self.assertIn('<meta charset="UTF-8"', copy_html_txt)
+        self.assertIn('id="box-title"', copy_html_txt)
+        self.assertNotIn('id="box-desc"', copy_html_txt)
+        self.assertNotIn('id="box-tags"', copy_html_txt)
+        self.assertIn("https://studio.youtube.com", copy_html_txt)
         copy_master.assert_zero_tip_text(copy_html_txt)
         for lg_k in copy_master.SIGNAL_MLA_DUB_LANGS:
             self.assertIn(f'key: "{lg_k}"', copy_html_txt)
@@ -3477,22 +3482,21 @@ class TestOfflineIntegrity(unittest.TestCase):
         for m_zh in re.finditer(r"zh_tw:\s*\{(.*?)\n\s*\},", copy_html_txt, flags=re.DOTALL):
             self.assertFalse(copy_master.contains_simplified_cn(m_zh.group(1)), f"Simplified CN in copy.html zh_tw: {m_zh.group(1)[:120]}")
 
-        # 5) ZIP has NO English metadata in txt, keeps sub_en.srt, bundles UTF-8 BOM + mobile HTML
+        # 5) ZIP keeps sub_en.srt (UTF-8 BOM) + dubs ONLY (excludes meta txt/html since PC/mobile GitHub Pages handles 8-lang copy)
         with tempfile.TemporaryDirectory() as ztd:
             meta_txt_p, meta_json_p = mla_audio_builder.write_youtube_meta_files(top3_meta, ztd)
             self.assertTrue(Path(meta_txt_p).read_bytes().startswith(b"\xef\xbb\xbf"))
             self.assertNotIn("en", json.loads(Path(meta_json_p).read_text(encoding="utf-8")))
             srts = mla_audio_builder.write_multilang_srt_files([{"t0": 2.5, "t1": 6.0, "sub_en": "Cover done", "tts_ja": "テスト"}], ztd)
             zb, _, zc = mla_audio_builder.build_mla_pack_zip_bytes({"mode": "top3", "srt_files": srts, "meta_txt_path": meta_txt_p})
-            self.assertTrue(zc["html"])
+            self.assertFalse(zc["meta"])
+            self.assertFalse(zc["html"])
             with zipfile.ZipFile(io.BytesIO(zb), "r") as zf:
                 names = set(zf.namelist())
                 self.assertIn("subtitles/sub_en.srt", names)
-                self.assertIn("youtube_meta_i18n.txt", names)
-                self.assertIn("youtube_metadata_mobile.html", names)
-                self.assertTrue(zf.read("youtube_meta_i18n.txt").startswith(b"\xef\xbb\xbf"))
+                self.assertNotIn("youtube_meta_i18n.txt", names)
+                self.assertNotIn("youtube_metadata_mobile.html", names)
                 self.assertTrue(zf.read("subtitles/sub_en.srt").startswith(b"\xef\xbb\xbf"))
-                self.assertNotIn("[EN ·", zf.read("youtube_meta_i18n.txt").decode("utf-8-sig"))
 
         # 6) notifier.send_telegram_photo_with_caption prefers sendPhoto for gallery save & falls back to sendDocument on 400
         called_urls = []

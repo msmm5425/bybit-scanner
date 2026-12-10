@@ -1832,8 +1832,8 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
             zcap = (
                 f"{test_tag}🌍 [${base_lbl} 포착영상 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
                 f"• 🎙️ 더빙 오디오({counts.get('audio', 0)}개국·한국어 제외): {langs_txt}\n"
-                f"• 💬 자막({counts.get('srt', 0)}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
-                f"• 📱 8개 외국어 메타(영문 제외): youtube_meta_i18n.txt + youtube_metadata_mobile.html"
+                f"• 💬 자막 파일({counts.get('srt', 0)}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
+                f"• 📋 8개국 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
             )
             send_doc(mla_zip, filename=zname, caption_text=zcap, mime_type="application/zip")
     tg_bundle["_video_sent"] = vid_ok

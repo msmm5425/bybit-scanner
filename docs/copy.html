@@ -11,104 +11,122 @@
       --border: #23324d;
       --text: #f1f5f9;
       --muted: #94a3b8;
-      --accent: #38bdf8;
-      --green: #10b981;
-      --purple: #a78bfa;
-      --amber: #facc15;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", "Noto Sans JP", "Noto Sans TC", sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding: 14px 14px 48px;
-      line-height: 1.5;
+      padding: 12px 12px 28px;
+      line-height: 1.45;
       -webkit-font-smoothing: antialiased;
     }
-    .wrap { max-width: 760px; margin: 0 auto; }
+    .wrap { max-width: 680px; margin: 0 auto; }
     .hdr {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 12px 14px; border-radius: 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; border-radius: 12px;
       background: linear-gradient(135deg, #0d1b36, #0a1224);
       border: 1px solid rgba(56, 189, 248, 0.35);
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
-    .hdr-title { font-size: 16px; font-weight: 900; color: #e0f2fe; }
-    .hdr-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .hdr-title { font-size: 15px; font-weight: 900; color: #e0f2fe; }
     .badge {
-      font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
       background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: #6ee7b7;
       white-space: nowrap;
     }
     .lang-bar {
       display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
-      margin-bottom: 14px;
-    }
-    @media (max-width: 440px) {
-      .lang-bar { grid-template-columns: repeat(2, 1fr); }
+      margin-bottom: 10px;
     }
     .lang-btn {
       appearance: none; border: 1px solid var(--border); background: var(--card); color: #cbd5e1;
-      border-radius: 10px; padding: 9px 6px; font-size: 13px; font-weight: 800;
-      cursor: pointer; text-align: center; transition: all 0.15s ease;
+      border-radius: 10px; padding: 8px 2px; font-size: 12px; font-weight: 800;
+      cursor: pointer; text-align: center; white-space: nowrap; overflow: hidden;
+      transition: all 0.12s ease;
     }
+    .lang-btn:hover { border-color: #38bdf8; color: #ffffff; }
     .lang-btn.active {
       background: linear-gradient(135deg, #0ea5e9, #2563eb);
       border-color: #7dd3fc; color: #ffffff;
-      box-shadow: 0 0 16px rgba(14, 165, 233, 0.35);
+      box-shadow: 0 0 14px rgba(14, 165, 233, 0.35);
     }
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-      padding: 14px; margin-bottom: 12px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 13px;
+      padding: 12px; margin-bottom: 10px;
     }
     .card-top {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      margin-bottom: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 8px;
     }
-    .card-label { font-size: 14px; font-weight: 900; color: #e2e8f0; display: flex; align-items: center; gap: 8px; }
+    .card-label { font-size: 13.5px; font-weight: 900; color: #e2e8f0; display: flex; align-items: center; gap: 6px; }
     .char-cnt {
-      font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
       background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35);
     }
     .char-cnt.warn { background: rgba(250, 204, 21, 0.16); color: #fde047; border-color: rgba(250, 204, 21, 0.45); }
     .copy-btn {
-      appearance: none; border: none; border-radius: 10px; padding: 9px 15px;
+      appearance: none; border: none; border-radius: 10px; padding: 9px 14px;
       font-size: 13.5px; font-weight: 900; color: #04101f; cursor: pointer;
-      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-      transition: transform 0.1s ease, filter 0.15s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+      transition: transform 0.1s ease;
     }
-    .copy-btn:active { transform: scale(0.97); }
+    .copy-btn:active { transform: scale(0.98); }
     .btn-title { background: linear-gradient(135deg, #34d399, #10b981); }
-    .btn-desc { background: linear-gradient(135deg, #38bdf8, #0ea5e9); }
-    .btn-tags { background: linear-gradient(135deg, #c4b5fd, #a78bfa); }
     .copy-box {
-      width: 100%; background: #060b16; border: 1px solid #1e2d48; border-radius: 10px;
-      padding: 12px; color: #f8fafc; font-size: 14px; font-family: inherit;
-      white-space: pre-wrap; word-break: break-word; user-select: all;
-      -webkit-user-select: all;
+      width: 100%; background: #060b16; border: 1px solid #1e2d48; border-radius: 9px;
+      padding: 10px 11px; color: #f8fafc; font-size: 14px; font-family: inherit;
+      white-space: pre-wrap; word-break: break-word; user-select: all; -webkit-user-select: all;
     }
-    .copy-box.desc-box { max-height: 360px; overflow-y: auto; font-size: 13.5px; line-height: 1.55; }
+    .action-stack {
+      display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
+    }
+    .big-btn {
+      width: 100%; appearance: none; border: none; border-radius: 12px;
+      padding: 14px 16px; font-size: 15px; font-weight: 900; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between;
+      text-decoration: none; transition: transform 0.1s ease;
+    }
+    .big-btn:active { transform: scale(0.985); }
+    .big-desc { background: linear-gradient(135deg, #38bdf8, #0ea5e9); color: #04101f; }
+    .big-tags { background: linear-gradient(135deg, #c4b5fd, #a78bfa); color: #04101f; }
+    .big-yt {
+      background: linear-gradient(135deg, #ff3b30, #dc2626); color: #ffffff;
+      justify-content: center; gap: 8px;
+      box-shadow: 0 4px 16px rgba(220, 38, 38, 0.35);
+    }
+    .big-meta { font-size: 12px; font-weight: 800; opacity: 0.78; }
+    .peek-wrap { text-align: center; margin-bottom: 10px; }
+    .peek-toggle {
+      appearance: none; background: transparent; border: none; color: var(--muted);
+      font-size: 12px; font-weight: 700; cursor: pointer; padding: 4px 8px;
+      text-decoration: underline; text-underline-offset: 3px;
+    }
+    .peek-box {
+      display: none; margin-top: 8px; text-align: left;
+      background: #060b16; border: 1px solid #1e2d48; border-radius: 10px;
+      padding: 10px; font-size: 12.5px; color: #cbd5e1;
+      white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto;
+    }
+    .peek-box.open { display: block; }
     .toast {
-      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+      position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(16px);
       background: #10b981; color: #04101f; font-weight: 900; font-size: 14px;
-      padding: 11px 22px; border-radius: 999px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
-      opacity: 0; pointer-events: none; transition: all 0.22s ease; z-index: 999;
+      padding: 10px 22px; border-radius: 999px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+      opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 999;
       white-space: nowrap;
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .empty-msg {
-      padding: 28px 16px; text-align: center; color: var(--muted); font-size: 14px;
-      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 24px 14px; text-align: center; color: var(--muted); font-size: 13.5px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
     }
   </style>
 </head>
 <body>
 <div class="wrap">
   <div class="hdr">
-    <div>
-      <div class="hdr-title" id="hdr-title">🌍 B.C.S 다국어 1탭 복사 시트</div>
-      <div class="hdr-sub" id="hdr-sub">국가 탭을 누르면 제목(100자 이내) · 본문 설명 · 태그를 바로 복사할 수 있습니다.</div>
-    </div>
+    <div class="hdr-title" id="hdr-title">🌍 B.C.S 8개국 다국어 1탭 복사</div>
     <span class="badge" id="lang-badge">UTF-8</span>
   </div>
 
@@ -117,32 +135,35 @@
   <div id="content-area">
     <div class="card">
       <div class="card-top">
-        <div class="card-label">1) 제목 (Title) <span class="char-cnt" id="title-cnt">0 / 100자</span></div>
+        <div class="card-label">1) 제목 <span class="char-cnt" id="title-cnt">0 / 100자</span></div>
         <button class="copy-btn btn-title" id="btn-copy-title" type="button">📋 제목 복사</button>
       </div>
       <div class="copy-box" id="box-title"></div>
     </div>
 
-    <div class="card">
-      <div class="card-top">
-        <div class="card-label">2) 본문 설명 (Description)</div>
-        <button class="copy-btn btn-desc" id="btn-copy-desc" type="button">📋 설명 복사</button>
-      </div>
-      <div class="copy-box desc-box" id="box-desc"></div>
+    <div class="action-stack">
+      <button class="big-btn big-desc" id="btn-copy-desc" type="button">
+        <span>📋 2) 본문 설명 복사</span>
+        <span class="big-meta" id="desc-meta">챕터 · 태그 · NFA</span>
+      </button>
+      <button class="big-btn big-tags" id="btn-copy-tags" type="button">
+        <span>📋 3) 태그 복사</span>
+        <span class="big-meta" id="tags-meta">태그</span>
+      </button>
     </div>
 
-    <div class="card">
-      <div class="card-top">
-        <div class="card-label">3) 태그 (Tags)</div>
-        <button class="copy-btn btn-tags" id="btn-copy-tags" type="button">📋 태그 복사</button>
-      </div>
-      <div class="copy-box" id="box-tags"></div>
+    <div class="peek-wrap">
+      <button class="peek-toggle" id="btn-peek" type="button">본문 · 태그 내용 미리보기 ▾</button>
+      <div class="peek-box" id="peek-box"></div>
     </div>
+
+    <a class="big-btn big-yt" id="btn-yt-studio" href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">
+      ▶️ YouTube 스튜디오 열기 (브라우저)
+    </a>
   </div>
 
   <div class="empty-msg" id="empty-msg" style="display:none">
-    텔레그램 알림 하단의 국가 버튼을 눌러 열어주세요.<br />
-    (URL 해시 데이터가 전달되면 8개국 제목·설명·태그가 자동으로 표시됩니다.)
+    텔레그램 알림 하단의 다국어 복사 버튼을 눌러 열어주세요.
   </div>
 </div>
 
@@ -153,17 +174,16 @@
   const BRAND_FULL = "Bullish Coin Scanner";
   const BRAND_NAME = "B.C.S";
   const HANDLE = "@BCS_scanner";
-  const EN_NFA = "Detected Price, SL, and Reference Resistance (TP) on this account are merely algorithmic scanner outputs based on detected strategy criteria and do not constitute a recommendation to buy or sell any specific asset, nor do they guarantee returns. Digital assets carry risk of principal loss, and you are solely responsible for all investment decisions. (NFA) Follow @BCS_scanner.";
 
   const LANGS = [
-    { key: "ja", label: "🇯🇵 일본어", code: "ja-JP", rtl: false },
-    { key: "de", label: "🇩🇪 독일어", code: "de-DE", rtl: false },
-    { key: "zh_tw", label: "🇹🇼 대만(번체)", code: "zh-TW", rtl: false },
-    { key: "es", label: "🇪🇸 스페인어", code: "es-419", rtl: false },
-    { key: "ar", label: "🇸🇦 아랍어", code: "ar-XA", rtl: true },
-    { key: "fr", label: "🇫🇷 프랑스어", code: "fr-FR", rtl: false },
-    { key: "ru", label: "🇷🇺 러시아어", code: "ru-RU", rtl: false },
-    { key: "pt_br", label: "🇧🇷 포르투갈어", code: "pt-BR", rtl: false },
+    { key: "ja", label: "🇯🇵 일본", full: "🇯🇵 일본어", code: "ja-JP", rtl: false },
+    { key: "de", label: "🇩🇪 독일", full: "🇩🇪 독일어", code: "de-DE", rtl: false },
+    { key: "zh_tw", label: "🇹🇼 대만", full: "🇹🇼 대만(번체)", code: "zh-TW", rtl: false },
+    { key: "es", label: "🇪🇸 스페인", full: "🇪🇸 스페인어", code: "es-419", rtl: false },
+    { key: "ar", label: "🇸🇦 아랍", full: "🇸🇦 아랍어", code: "ar-XA", rtl: true },
+    { key: "fr", label: "🇫🇷 프랑스", full: "🇫🇷 프랑스어", code: "fr-FR", rtl: false },
+    { key: "ru", label: "🇷🇺 러시아", full: "🇷🇺 러시아어", code: "ru-RU", rtl: false },
+    { key: "pt_br", label: "🇧🇷 브라질", full: "🇧🇷 포르투갈어", code: "pt-BR", rtl: false },
   ];
 
   function fmtTs(sec) {
@@ -271,7 +291,7 @@
         },
       };
       const out = map[lang] || map.ja;
-      return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", ") };
+      return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", "), tagCount: out.tags.length };
     }
 
     const d = String(p.d || "");
@@ -322,10 +342,9 @@
         },
       };
       const out = map[lang] || map.ja;
-      return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", ") };
+      return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", "), tagCount: out.tags.length };
     }
 
-    // monday mode
     const t2 = Array.isArray(p.t2) ? p.t2 : [];
     const m2 = Array.isArray(p.m2) ? p.m2 : [];
     const t2Int = t2.map(x => `$${x[0]} +${Math.round(Number(x[1] || 0))}%`).join(" | ") || "TOP2";
@@ -375,7 +394,7 @@
       },
     };
     const out = map[lang] || map.ja;
-    return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", ") };
+    return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", "), tagCount: out.tags.length };
   }
 
   let toastTimer = null;
@@ -384,7 +403,7 @@
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
   }
 
   function copyText(text, label) {
@@ -408,13 +427,14 @@
       document.execCommand("copy");
       showToast("✓ " + label + " 복사 완료!");
     } catch (e) {
-      showToast("길게 눌러서 복사해 주세요");
+      showToast("복사 실패 — 미리보기에서 복사해 주세요");
     }
     document.body.removeChild(ta);
   }
 
   let payload = null;
   let currentLang = "ja";
+  let peekOpen = false;
 
   function parseHash() {
     const raw = String(window.location.hash || "").replace(/^#/, "");
@@ -459,28 +479,35 @@
     const data = buildMeta(payload, currentLang);
     const modeLabel = payload.m === "top3" ? "3종목 TOP 3" : (payload.m === "mon" ? "월요 주간리포트" : ("$" + (payload.b || "ALT") + " 포착영상"));
 
-    document.getElementById("hdr-title").textContent = "🌍 " + modeLabel + " · " + spec.label;
+    document.getElementById("hdr-title").textContent = "🌍 " + modeLabel + " · " + spec.full;
     document.getElementById("lang-badge").textContent = spec.code;
 
     const dir = spec.rtl ? "rtl" : "ltr";
     const boxTitle = document.getElementById("box-title");
-    const boxDesc = document.getElementById("box-desc");
-    const boxTags = document.getElementById("box-tags");
     boxTitle.dir = dir;
-    boxDesc.dir = dir;
-    boxTags.dir = dir;
-
     boxTitle.textContent = data.title;
-    boxDesc.textContent = data.desc;
-    boxTags.textContent = data.tags;
 
     const cnt = document.getElementById("title-cnt");
     cnt.textContent = data.title.length + " / 100자";
     cnt.className = "char-cnt" + (data.title.length > 95 ? " warn" : "");
 
-    document.getElementById("btn-copy-title").onclick = () => copyText(data.title, spec.label + " 제목");
-    document.getElementById("btn-copy-desc").onclick = () => copyText(data.desc, spec.label + " 본문 설명");
-    document.getElementById("btn-copy-tags").onclick = () => copyText(data.tags, spec.label + " 태그");
+    document.getElementById("desc-meta").textContent = data.desc.length + "자 · 탭하여 복사";
+    document.getElementById("tags-meta").textContent = data.tagCount + "개 · 탭하여 복사";
+
+    const peekBox = document.getElementById("peek-box");
+    const peekBtn = document.getElementById("btn-peek");
+    peekBox.dir = dir;
+    peekBox.textContent = "[DESCRIPTION]\n" + data.desc + "\n\n[TAGS]\n" + data.tags;
+    peekBox.className = "peek-box" + (peekOpen ? " open" : "");
+    peekBtn.textContent = peekOpen ? "본문 · 태그 미리보기 닫기 ▴" : "본문 · 태그 내용 미리보기 ▾";
+    peekBtn.onclick = () => {
+      peekOpen = !peekOpen;
+      render();
+    };
+
+    document.getElementById("btn-copy-title").onclick = () => copyText(data.title, spec.full + " 제목");
+    document.getElementById("btn-copy-desc").onclick = () => copyText(data.desc, spec.full + " 본문 설명");
+    document.getElementById("btn-copy-tags").onclick = () => copyText(data.tags, spec.full + " 태그");
   }
 
   window.addEventListener("hashchange", () => { parseHash(); render(); });

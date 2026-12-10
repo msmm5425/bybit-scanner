@@ -392,26 +392,31 @@ def render_mobile_metadata_html(meta_dict, title_label="B.C.S 다국어 1탭 복
 <title>{html.escape(title_label)}</title>
 <style>
 *{{box-sizing:border-box;margin:0;padding:0}}
-body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans KR',sans-serif;background:#070d1a;color:#f1f5f9;padding:14px 14px 44px;line-height:1.5}}
-.wrap{{max-width:760px;margin:0 auto}}
-.hdr{{padding:12px 14px;border-radius:14px;background:#0f172a;border:1px solid #23324d;margin-bottom:12px}}
-.hdr h1{{font-size:16px;font-weight:900;color:#e0f2fe}}
-.hdr p{{font-size:12px;color:#94a3b8;margin-top:2px}}
-.tabs{{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:12px}}
-.tab{{border:1px solid #23324d;background:#0f172a;color:#cbd5e1;border-radius:10px;padding:9px 8px;font-size:13px;font-weight:800;cursor:pointer}}
+body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans KR',sans-serif;background:#070d1a;color:#f1f5f9;padding:12px 12px 28px;line-height:1.45}}
+.wrap{{max-width:680px;margin:0 auto}}
+.hdr{{padding:10px 12px;border-radius:12px;background:#0f172a;border:1px solid #23324d;margin-bottom:10px}}
+.hdr h1{{font-size:15px;font-weight:900;color:#e0f2fe}}
+.tabs{{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}}
+.tab{{border:1px solid #23324d;background:#0f172a;color:#cbd5e1;border-radius:10px;padding:8px 2px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;overflow:hidden}}
 .tab.active{{background:#0ea5e9;border-color:#7dd3fc;color:#fff}}
-.card{{background:#0f172a;border:1px solid #23324d;border-radius:14px;padding:14px;margin-bottom:10px}}
+.card{{background:#0f172a;border:1px solid #23324d;border-radius:13px;padding:12px;margin-bottom:10px}}
 .top{{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}}
 .lbl{{font-size:13.5px;font-weight:900}}
-.btn{{border:none;border-radius:9px;padding:8px 13px;font-size:13px;font-weight:900;background:#10b981;color:#04101f;cursor:pointer}}
-.box{{background:#060b16;border:1px solid #1e2d48;border-radius:10px;padding:11px;font-size:13.5px;white-space:pre-wrap;word-break:break-word;user-select:all;-webkit-user-select:all}}
+.btn{{border:none;border-radius:10px;padding:8px 13px;font-size:13px;font-weight:900;background:#10b981;color:#04101f;cursor:pointer}}
+.box{{background:#060b16;border:1px solid #1e2d48;border-radius:9px;padding:10px;font-size:14px;white-space:pre-wrap;word-break:break-word;user-select:all;-webkit-user-select:all}}
+.stack{{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}}
+.big{{width:100%;border:none;border-radius:12px;padding:14px 16px;font-size:15px;font-weight:900;cursor:pointer;display:flex;align-items:center;justify-content:space-between;text-decoration:none}}
+.big-d{{background:#38bdf8;color:#04101f}}.big-g{{background:#a78bfa;color:#04101f}}.big-y{{background:#dc2626;color:#fff;justify-content:center}}
 .toast{{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#10b981;color:#04101f;font-weight:900;font-size:13.5px;padding:10px 20px;border-radius:999px;display:none}}
 </style></head><body><div class="wrap">
-<div class="hdr"><h1>🌍 {html.escape(title_label)}</h1><p>오프라인 모바일 전용 (UTF-8 깨짐 방지 · 8개국 외국어 1탭 복사)</p></div>
+<div class="hdr"><h1>🌍 {html.escape(title_label)}</h1></div>
 <div class="tabs" id="tabs"></div>
 <div class="card"><div class="top"><span class="lbl" id="t-lbl">1) 제목</span><button class="btn" id="cp-t" type="button">📋 제목 복사</button></div><div class="box" id="b-t"></div></div>
-<div class="card"><div class="top"><span class="lbl">2) 본문 설명</span><button class="btn" id="cp-d" type="button" style="background:#38bdf8">📋 설명 복사</button></div><div class="box" id="b-d"></div></div>
-<div class="card"><div class="top"><span class="lbl">3) 태그</span><button class="btn" id="cp-g" type="button" style="background:#a78bfa">📋 태그 복사</button></div><div class="box" id="b-g"></div></div>
+<div class="stack">
+<button class="big big-d" id="cp-d" type="button"><span>📋 2) 본문 설명 복사</span><span id="m-d" style="font-size:12px;opacity:0.75"></span></button>
+<button class="big big-g" id="cp-g" type="button"><span>📋 3) 태그 복사</span><span id="m-g" style="font-size:12px;opacity:0.75"></span></button>
+</div>
+<a class="big big-y" href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">▶️ YouTube 스튜디오 열기 (브라우저)</a>
 </div><div class="toast" id="toast">✓ 복사 완료!</div>
 <script>
 const ITEMS={data_json};let idx=0;
@@ -420,13 +425,13 @@ function cp(t,l){{if(navigator.clipboard&&navigator.clipboard.writeText){{naviga
 function fb(t,l){{const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.top='-999px';document.body.appendChild(a);a.select();try{{document.execCommand('copy');toast('✓ '+l+' 복사 완료!');}}catch(e){{}}document.body.removeChild(a);}}
 function render(){{
   const tabs=document.getElementById('tabs');tabs.innerHTML='';
-  ITEMS.forEach((it,i)=>{{const b=document.createElement('button');b.type='button';b.className='tab'+(i===idx?' active':'');b.textContent=it.label;b.onclick=()=>{{idx=i;render();}};tabs.appendChild(b);}});
+  ITEMS.forEach((it,i)=>{{const b=document.createElement('button');b.type='button';b.className='tab'+(i===idx?' active':'');b.textContent=it.label.split(' ')[0];b.onclick=()=>{{idx=i;render();}};tabs.appendChild(b);}});
   const cur=ITEMS[idx];if(!cur)return;const d=cur.rtl?'rtl':'ltr';
   document.getElementById('t-lbl').textContent='1) 제목 ('+cur.title.length+'/100자)';
-  ['b-t','b-d','b-g'].forEach(id=>document.getElementById(id).dir=d);
+  document.getElementById('b-t').dir=d;
   document.getElementById('b-t').textContent=cur.title;
-  document.getElementById('b-d').textContent=cur.desc;
-  document.getElementById('b-g').textContent=cur.tags;
+  document.getElementById('m-d').textContent=cur.desc.length+'자';
+  document.getElementById('m-g').textContent=(cur.tags?cur.tags.split(',').length:0)+'개';
   document.getElementById('cp-t').onclick=()=>cp(cur.title,cur.label+' 제목');
   document.getElementById('cp-d').onclick=()=>cp(cur.desc,cur.label+' 설명');
   document.getElementById('cp-g').onclick=()=>cp(cur.tags,cur.label+' 태그');
@@ -534,15 +539,15 @@ def write_multilang_srt_files(segments, out_dir, langs=SIGNAL_YOUTUBE_ACTIVE_LAN
     return srt_files
 
 
-def build_mla_pack_zip_bytes(pack_res, zip_name=""):
-    """다국어 8종 더빙 MP3 + 9종 SRT 자막(영문 유지) + 8개 외국어 메타 TXT(UTF-8 BOM) & 모바일 HTML을 인메모리 ZIP으로 패키징"""
+def build_mla_pack_zip_bytes(pack_res, zip_name="", include_meta=False):
+    """다국어 8종 더빙 MP3 + 9종 SRT 자막(영문 유지 · UTF-8 BOM)을 인메모리 경량 ZIP으로 패키징 (제목·설명은 PC/모바일 공용 복사 페이지 제공)"""
     if not isinstance(pack_res, dict):
         return b"", "", {}
     audio_files = dict(pack_res.get("audio_files") or {})
     srt_files = dict(pack_res.get("srt_files") or {})
-    meta_txt = str(pack_res.get("meta_txt_path") or "")
-    meta_html = str(pack_res.get("meta_html_path") or "")
-    if not meta_html and meta_txt:
+    meta_txt = str(pack_res.get("meta_txt_path") or "") if include_meta else ""
+    meta_html = str(pack_res.get("meta_html_path") or "") if include_meta else ""
+    if include_meta and not meta_html and meta_txt:
         cand_html = os.path.join(os.path.dirname(os.path.abspath(meta_txt)), "youtube_metadata_mobile.html")
         if os.path.exists(cand_html):
             meta_html = cand_html
@@ -558,10 +563,10 @@ def build_mla_pack_zip_bytes(pack_res, zip_name=""):
             if p and os.path.exists(p):
                 zf.write(p, arcname=f"subtitles/sub_{lg}.srt", compress_type=zipfile.ZIP_DEFLATED)
                 srt_cnt += 1
-        if meta_txt and os.path.exists(meta_txt):
+        if include_meta and meta_txt and os.path.exists(meta_txt):
             zf.write(meta_txt, arcname="youtube_meta_i18n.txt", compress_type=zipfile.ZIP_DEFLATED)
             has_meta = True
-        if meta_html and os.path.exists(meta_html):
+        if include_meta and meta_html and os.path.exists(meta_html):
             zf.write(meta_html, arcname="youtube_metadata_mobile.html", compress_type=zipfile.ZIP_DEFLATED)
             has_html = True
 
@@ -575,7 +580,7 @@ def build_mla_pack_zip_bytes(pack_res, zip_name=""):
 
 
 def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_mod=None, is_test=False):
-    """8개국 더빙(.mp3) + 9개국 자막(.srt · 영문 유지) + 8개 외국어 메타(.txt UTF-8 BOM + 모바일 복사 .html) 통합 ZIP 전송"""
+    """8개국 더빙(.mp3) + 9개국 자막(.srt · 영문 유지 · UTF-8 BOM) 통합 ZIP 전송 (메타는 PC/모바일 복사 페이지 전용)"""
     ntf = notif_mod or notifier
     zip_bytes, zname, counts = build_mla_pack_zip_bytes(pack_res, zip_name=zip_name)
     if not zip_bytes:
@@ -589,8 +594,8 @@ def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_
     cap = (
         f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
         f"• 🎙️ 더빙 오디오({counts['audio']}개국·한국어 제외): {audio_langs}\n"
-        f"• 💬 자막({counts['srt']}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
-        f"• 📱 8개 외국어 메타(영문 제외): youtube_meta_i18n.txt + youtube_metadata_mobile.html"
+        f"• 💬 자막 파일({counts['srt']}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
+        f"• 📋 8개국 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
     )
     return bool(send_doc(zip_bytes, filename=zname, caption_text=cap, mime_type="application/zip"))
 
