@@ -3617,6 +3617,21 @@ class TestOfflineIntegrity(unittest.TestCase):
             finally:
                 os.remove(tmp_js)
 
+            bgm_html = REPO_ROOT / "docs" / "bgm-preview.html"
+            if bgm_html.exists():
+                bgm_txt = bgm_html.read_text(encoding="utf-8")
+                copy_master.assert_zero_tip_text(bgm_txt)
+                m_bgm = re.search(r"<script>\s*(.*?)\s*</script>", bgm_txt, flags=re.DOTALL)
+                self.assertIsNotNone(m_bgm)
+                with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf2:
+                    tf2.write(m_bgm.group(1))
+                    tmp_bgm = tf2.name
+                try:
+                    chk3 = subprocess.run([node_bin, "--check", tmp_bgm], capture_output=True, text=True)
+                    self.assertEqual(chk3.returncode, 0, f"bgm-preview.html JS syntax error: {chk3.stderr}")
+                finally:
+                    os.remove(tmp_bgm)
+
 
 if __name__ == "__main__":
     unittest.main()

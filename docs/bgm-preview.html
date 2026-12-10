@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B.C.S 라이브 무료 BGM 5종 미리듣기 (저작권 0%)</title>
+<style>
+  :root {
+    --bg: #040b18;
+    --card: #0a162d;
+    --border: rgba(0, 229, 255, 0.28);
+    --cyan: #00e5ff;
+    --mint: #00ff9d;
+    --gold: #ffd166;
+    --text: #f1f5f9;
+    --dim: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at 50% 0%, #0d2144 0%, #040b18 65%);
+    color: var(--text);
+    font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Segoe UI', system-ui, sans-serif;
+    min-height: 100vh;
+    padding: 18px 14px 36px;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .hero {
+    background: linear-gradient(135deg, rgba(10, 28, 58, 0.94), rgba(6, 16, 36, 0.96));
+    border: 1.5px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    color: #031122;
+    background: linear-gradient(90deg, #00e5ff, #00ff9d);
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  h1 { font-size: 20px; font-weight: 900; margin-bottom: 6px; }
+  .desc { font-size: 13px; color: var(--dim); line-height: 1.55; }
+  .player-bar {
+    background: rgba(6, 16, 36, 0.95);
+    border: 1.4px solid rgba(0, 255, 157, 0.36);
+    border-radius: 14px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: sticky;
+    top: 10px;
+    z-index: 20;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  }
+  .bar-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .now-playing { font-size: 14px; font-weight: 800; color: var(--mint); }
+  .bar-actions { display: flex; align-items: center; gap: 8px; }
+  .btn-sm {
+    cursor: pointer;
+    border: 1px solid rgba(0, 229, 255, 0.45);
+    background: rgba(0, 229, 255, 0.14);
+    color: #e0f2fe;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 7px 12px;
+    border-radius: 8px;
+  }
+  .btn-sm:hover { background: rgba(0, 229, 255, 0.28); }
+  .btn-stop { border-color: rgba(255, 77, 109, 0.5); background: rgba(255, 77, 109, 0.15); color: #fda4af; }
+  .vol-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--dim); }
+  input[type="range"] { flex: 1; accent-color: #00e5ff; cursor: pointer; }
+  #viz { width: 100%; height: 54px; border-radius: 8px; background: rgba(2, 8, 20, 0.85); display: block; }
+  .list { display: flex; flex-direction: column; gap: 11px; }
+  .track-card {
+    background: var(--card);
+    border: 1.4px solid rgba(148, 163, 184, 0.22);
+    border-radius: 14px;
+    padding: 15px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .track-card.playing {
+    border-color: #00ff9d;
+    box-shadow: 0 0 22px rgba(0, 255, 157, 0.18);
+    background: linear-gradient(135deg, rgba(8, 30, 56, 0.96), rgba(6, 20, 42, 0.96));
+  }
+  .t-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .t-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .t-num {
+    font-size: 11px; font-weight: 900; color: #031122;
+    background: var(--gold); padding: 2px 8px; border-radius: 6px;
+  }
+  .t-title { font-size: 16px; font-weight: 900; color: #fff; }
+  .t-bpm {
+    font-size: 11px; font-weight: 800; color: #67e8f9;
+    background: rgba(0, 229, 255, 0.12); border: 1px solid rgba(0, 229, 255, 0.35);
+    padding: 2px 7px; border-radius: 6px;
+  }
+  .t-desc { font-size: 12.5px; color: #cbd5e1; line-height: 1.45; }
+  .t-fit { font-size: 11.5px; color: #7dd3fc; font-weight: 700; }
+  .play-btn {
+    cursor: pointer;
+    flex: 0 0 auto;
+    min-width: 96px;
+    padding: 11px 15px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(0, 229, 255, 0.55);
+    background: linear-gradient(90deg, rgba(2, 132, 199, 0.32), rgba(0, 229, 255, 0.22));
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 900;
+  }
+  .track-card.playing .play-btn {
+    border-color: #00ff9d;
+    background: linear-gradient(90deg, #059669, #00ff9d);
+    color: #031122;
+  }
+  .note {
+    font-size: 12px; color: var(--dim); line-height: 1.55;
+    background: rgba(10, 22, 46, 0.72); border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 12px; padding: 13px 15px;
+  }
+  .note strong { color: #fde68a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <span class="badge">100% 자체 실시간 생성 · X · YouTube · Rumble 저작권 클레임 0%</span>
+    <h1>B.C.S 24/7 라이브 방송용 무료 BGM 5종 미리듣기</h1>
+    <p class="desc">
+      외부 음원 파일 없이 브라우저 오디오 신디사이저(Web Audio API)가 실시간으로 연주하므로
+      <b>유튜브 Content ID · X DMCA 저작권 문제가 0%</b>이며, 365일 끊김 없이 무한 재생됩니다.
+      5가지 분위기를 직접 들어보시고 마음에 드는 번호(또는 2~3개 자동 순환 조합)를 골라주세요!
+    </p>
+  </div>
+
+  <div class="player-bar">
+    <div class="bar-top">
+      <div class="now-playing" id="now-playing">▶ 아래 트랙의 [미리듣기] 버튼을 눌러주세요</div>
+      <div class="bar-actions">
+        <button class="btn-sm" id="btn-chime">🔔 포착 알람음 겹쳐듣기</button>
+        <button class="btn-sm btn-stop" id="btn-stop">■ 정지</button>
+      </div>
+    </div>
+    <div class="vol-row">
+      <span>BGM 볼륨</span>
+      <input type="range" id="vol-slider" min="0" max="100" value="60">
+      <span id="vol-pct" style="min-width:36px;text-align:right;color:#fff;font-weight:800">60%</span>
+    </div>
+    <canvas id="viz" width="720" height="54"></canvas>
+  </div>
+
+  <div class="list" id="track-list"></div>
+
+  <div class="note">
+    <strong>💡 OBS 라이브 팁:</strong> 실제 포착 알람음(🔔)이 울릴 때는 BGM 볼륨이 자동으로 0.2초 만에 절반으로 부드럽게 줄어들었다가(Auto-Ducking) 다시 올라오도록 설계해 두었습니다. 위 <b>[포착 알람음 겹쳐듣기]</b> 버튼으로 함께 테스트해 보세요!
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const TRACKS = [
+    {
+      id: 1,
+      name: 'Cyber Night Synthwave',
+      ko: '1번 · 사이버 나이트 신스웨이브',
+      bpm: 104,
+      desc: '미래형 AI 트레이딩 터미널 느낌의 세련된 신스 베이스 + 아날로그 패드 + 영롱한 아르페지오.',
+      fit: '추천 용도: 3D 사이버 황소 · AI 레이더 분위기와 가장 찰떡궁합'
+    },
+    {
+      id: 2,
+      name: 'Midnight Lo-Fi Chillhop',
+      ko: '2번 · 미드나잇 로파이 칠합',
+      bpm: 82,
+      desc: '따뜻한 일렉트릭 피아노 재즈 코드 + 부드러운 로파이 드럼 그루브. 오래 틀어놔도 귀가 가장 편안합니다.',
+      fit: '추천 용도: 24시간 내내 틀어두는 장시간 시청자 체류형 방송'
+    },
+    {
+      id: 3,
+      name: 'Deep Space Quant Ambient',
+      ko: '3번 · 딥 스페이스 퀀트 앰비언트',
+      bpm: 74,
+      desc: '드럼 없이 깊은 우주 패드와 잔잔한 크리스탈 하모닉스만 흐르는 차분하고 고급스러운 기관 퀀트 무드.',
+      fit: '추천 용도: 차분하고 전문적인 터미널 느낌 · 포착 알람음 강조'
+    },
+    {
+      id: 4,
+      name: 'Neon Tokyo Future Groove',
+      ko: '4번 · 네온 도쿄 퓨처 그루브',
+      bpm: 112,
+      desc: '경쾌하고 리드미컬한 바운스 코드 + 산뜻한 플럭 멜로디 + 탄탄한 현대식 비트. 지루할 틈 없는 텐션.',
+      fit: '추천 용도: 횡보장에서도 지루하지 않게 활기찬 방송 분위기 유지'
+    },
+    {
+      id: 5,
+      name: 'Wall Street Pulse Downtempo',
+      ko: '5번 · 월스트리트 펄스 다운템포',
+      bpm: 96,
+      desc: '블룸버그·금융 뉴스룸 스타일의 깔끔한 마림바 펄스 + 안정적인 딥 베이스 + 미니멀 퍼커션.',
+      fit: '추천 용도: 실시간 시황 · 뉴스 브리핑 느낌의 신뢰감 있는 방송'
+    }
+  ];
+
+  let ctx = null;
+  let masterGain = null;
+  let musicGain = null;
+  let delayNode = null;
+  let delayWet = null;
+  let analyser = null;
+  let noiseBuf = null;
+  let activeTrackId = 0;
+  let stepTimer = null;
+  let stepIdx = 0;
+  let nextNoteTime = 0;
+  let userVol = 0.60;
+
+  function midiToHz(m) {
+    return 440 * Math.pow(2, (m - 69) / 12);
+  }
+
+  function ensureAudio() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -16;
+      comp.knee.value = 18;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.008;
+      comp.release.value = 0.18;
+
+      const warmth = ctx.createBiquadFilter();
+      warmth.type = 'lowpass';
+      warmth.frequency.value = 8800;
+
+      masterGain = ctx.createGain();
+      masterGain.gain.value = 0.92;
+
+      musicGain = ctx.createGain();
+      musicGain.gain.value = userVol * 0.55;
+
+      // Studio stereo-feel echo send
+      delayNode = ctx.createDelay(1.0);
+      delayNode.delayTime.value = 0.34;
+      const delayFb = ctx.createGain();
+      delayFb.gain.value = 0.28;
+      const delayFilter = ctx.createBiquadFilter();
+      delayFilter.type = 'lowpass';
+      delayFilter.frequency.value = 2200;
+      delayWet = ctx.createGain();
+      delayWet.gain.value = 0.26;
+
+      delayNode.connect(delayFilter);
+      delayFilter.connect(delayFb);
+      delayFb.connect(delayNode);
+      delayFilter.connect(delayWet);
+      delayWet.connect(musicGain);
+
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+
+      musicGain.connect(warmth);
+      warmth.connect(comp);
+      comp.connect(masterGain);
+      masterGain.connect(analyser);
+      analyser.connect(ctx.destination);
+
+      // Shared white-noise buffer for clean drums
+      const len = ctx.sampleRate * 1.0;
+      noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state !== 'running') {
+      ctx.resume().catch(function () {});
+    }
+    return ctx;
+  }
+
+  /* ---- Instrument Building Blocks ---- */
+  function trigKick(t, gainAmt) {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(132, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.095);
+    g.gain.setValueAtTime(gainAmt, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    osc.connect(g);
+    g.connect(musicGain);
+    osc.start(t);
+    osc.stop(t + 0.30);
+  }
+
+  function trigSnare(t, gainAmt, bright) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.value = bright ? 2100 : 1450;
+    flt.Q.value = 1.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gainAmt, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(musicGain);
+    src.start(t);
+    src.stop(t + 0.16);
+
+    const body = ctx.createOscillator();
+    const bg = ctx.createGain();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(195, t);
+    body.frequency.exponentialRampToValueAtTime(110, t + 0.06);
+    bg.gain.setValueAtTime(gainAmt * 0.45, t);
+    bg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    body.connect(bg);
+    bg.connect(musicGain);
+    body.start(t);
+    body.stop(t + 0.09);
+  }
+
+  function trigHat(t, gainAmt, open) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'highpass';
+    flt.frequency.value = 7200;
+    const g = ctx.createGain();
+    const dur = open ? 0.13 : 0.036;
+    g.gain.setValueAtTime(gainAmt, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(musicGain);
+    src.start(t);
+    src.stop(t + dur + 0.02);
+  }
+
+  function trigBass(t, midi, dur, gainAmt, cutoff) {
+    const osc = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    const flt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    const hz = midiToHz(midi);
+    osc.type = 'sawtooth';
+    sub.type = 'sine';
+    osc.frequency.setValueAtTime(hz, t);
+    sub.frequency.setValueAtTime(hz * 0.5, t);
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(cutoff || 460, t);
+    flt.frequency.exponentialRampToValueAtTime(Math.max(180, (cutoff || 460) * 0.45), t + dur);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(gainAmt, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(flt);
+    sub.connect(flt);
+    flt.connect(g);
+    g.connect(musicGain);
+    osc.start(t);
+    sub.start(t);
+    osc.stop(t + dur + 0.03);
+    sub.stop(t + dur + 0.03);
+  }
+
+  function trigPadChord(t, midis, dur, gainAmt, cutoff, waveType) {
+    const perNote = gainAmt / Math.max(1, midis.length);
+    midis.forEach(function (m) {
+      [-5, 5].forEach(function (det) {
+        const osc = ctx.createOscillator();
+        const flt = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        osc.type = waveType || 'triangle';
+        osc.frequency.setValueAtTime(midiToHz(m), t);
+        osc.detune.value = det;
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(cutoff || 1400, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(perNote * 0.5, t + Math.min(0.28, dur * 0.25));
+        g.gain.setValueAtTime(perNote * 0.45, t + dur * 0.72);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(flt);
+        flt.connect(g);
+        g.connect(musicGain);
+        g.connect(delayNode);
+        osc.start(t);
+        osc.stop(t + dur + 0.05);
+      });
+    });
+  }
+
+  function trigPluck(t, midi, dur, gainAmt, waveType, useEcho) {
+    const osc = ctx.createOscillator();
+    const flt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = waveType || 'triangle';
+    osc.frequency.setValueAtTime(midiToHz(midi), t);
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(3200, t);
+    flt.frequency.exponentialRampToValueAtTime(750, t + dur);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(gainAmt, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(flt);
+    flt.connect(g);
+    g.connect(musicGain);
+    if (useEcho) g.connect(delayNode);
+    osc.start(t);
+    osc.stop(t + dur + 0.04);
+  }
+
+  function trigRhodesChord(t, midis, dur, gainAmt) {
+    const per = gainAmt / Math.max(1, midis.length);
+    midis.forEach(function (m, idx) {
+      const start = t + idx * 0.018;
+      const osc = ctx.createOscillator();
+      const bell = ctx.createOscillator();
+      const g = ctx.createGain();
+      const bg = ctx.createGain();
+      osc.type = 'sine';
+      bell.type = 'triangle';
+      const hz = midiToHz(m);
+      osc.frequency.setValueAtTime(hz, start);
+      bell.frequency.setValueAtTime(hz * 2, start);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(per, start + 0.016);
+      g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      bg.gain.setValueAtTime(per * 0.22, start);
+      bg.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
+      osc.connect(g);
+      bell.connect(bg);
+      bg.connect(g);
+      g.connect(musicGain);
+      g.connect(delayNode);
+      osc.start(start);
+      bell.start(start);
+      osc.stop(start + dur + 0.04);
+      bell.stop(start + 0.16);
+    });
+  }
+
+  /* ---- 5 Distinct Broadcast Track Sequencers (16th-note step engine) ---- */
+  function scheduleStep(trackId, step, t, stepDur) {
+    const bar = Math.floor(step / 16) % 4;
+    const s = step % 16;
+
+    if (trackId === 1) {
+      // 1) Cyber Night Synthwave (104 BPM: Am9 - Fmaj7 - Cmaj9 - G6)
+      const chords = [[57, 60, 64, 67, 71], [53, 57, 60, 64, 69], [60, 64, 67, 71, 74], [55, 59, 62, 64, 67]];
+      const roots = [45, 41, 48, 43];
+      const ch = chords[bar];
+      if (s === 0) trigPadChord(t, ch, stepDur * 15.5, 0.24, 1350, 'sawtooth');
+      if (s % 2 === 0) trigBass(t, roots[bar], stepDur * 1.8, 0.22, (s % 4 === 0) ? 580 : 360);
+      if (s % 4 === 0) trigKick(t, 0.34);
+      if (s === 4 || s === 12) trigSnare(t, 0.16, true);
+      if (s % 2 === 1) trigHat(t, 0.055, s === 14);
+      // Crystalline cyber arpeggio
+      const arpNote = ch[(s + bar) % ch.length] + (s % 8 >= 4 ? 12 : 0);
+      if (s % 2 === 0 || s === 15) trigPluck(t, arpNote, stepDur * 1.7, 0.095, 'triangle', true);
+    } else if (trackId === 2) {
+      // 2) Midnight Lo-Fi Chillhop (82 BPM: Dm9 - G13 - Cmaj9 - A7)
+      const chords = [[50, 53, 57, 60, 64], [55, 59, 62, 64, 69], [48, 52, 55, 59, 62], [45, 49, 55, 57, 60]];
+      const roots = [38, 43, 36, 45];
+      const ch = chords[bar];
+      if (s === 0 || s === 10) trigRhodesChord(t, ch, stepDur * (s === 0 ? 9.5 : 5.5), 0.30);
+      if (s === 0 || s === 6 || s === 10) trigBass(t, roots[bar], stepDur * 3.5, 0.24, 280);
+      if (s === 0 || s === 10) trigKick(t, 0.30);
+      if (s === 4 || s === 12) trigSnare(t, 0.13, false);
+      if (s % 2 === 0) trigHat(t, s % 4 === 2 ? 0.045 : 0.024, false);
+      // Warm sparse lo-fi melody
+      const melMap = { 2: 4, 7: 3, 14: 2 };
+      if (melMap[s] !== undefined) trigPluck(t, ch[melMap[s]] + 12, stepDur * 3.2, 0.075, 'sine', true);
+    } else if (trackId === 3) {
+      // 3) Deep Space Quant Ambient (74 BPM: Em9 - Cmaj7#11 - Gmaj9 - D6/9, zero drums)
+      const chords = [[52, 55, 59, 62, 66], [48, 52, 55, 59, 66], [55, 59, 62, 66, 69], [50, 54, 57, 61, 64]];
+      const roots = [40, 36, 43, 38];
+      const ch = chords[bar];
+      if (s === 0) {
+        trigPadChord(t, ch, stepDur * 16.5, 0.30, 1050, 'sine');
+        trigBass(t, roots[bar], stepDur * 15.0, 0.22, 220);
+      }
+      if (s === 0 || s === 5 || s === 10 || s === 13) {
+        const note = ch[(s + bar) % ch.length] + 12;
+        trigPluck(t, note, stepDur * 4.5, 0.085, 'sine', true);
+      }
+    } else if (trackId === 4) {
+      // 4) Neon Tokyo Future Groove (112 BPM: Fm9 - DbMaj7 - Eb6 - Cm7)
+      const chords = [[53, 56, 60, 63, 67], [49, 53, 56, 60, 65], [51, 55, 58, 60, 63], [48, 51, 55, 58, 62]];
+      const roots = [41, 37, 39, 36];
+      const ch = chords[bar];
+      if (s === 0 || s === 6 || s === 12) trigPadChord(t, ch, stepDur * 4.8, 0.25, 1950, 'triangle');
+      if (s === 0 || s === 3 || s === 6 || s === 10 || s === 14) trigBass(t, roots[bar], stepDur * 2.0, 0.24, 540);
+      if (s === 0 || s === 6 || s === 8) trigKick(t, 0.36);
+      if (s === 4 || s === 12) trigSnare(t, 0.17, true);
+      trigHat(t, s % 2 === 1 ? 0.05 : 0.022, s === 14);
+      const melody = [0, 2, 4, 3, 2, 4, 1, 3];
+      if (s % 2 === 0) {
+        const n = ch[melody[(s / 2 + bar) % melody.length]] + 12;
+        trigPluck(t, n, stepDur * 1.6, 0.11, 'triangle', true);
+      }
+    } else if (trackId === 5) {
+      // 5) Wall Street Pulse Downtempo (96 BPM: Cm9 - AbMaj7 - EbMaj7 - Bb6)
+      const chords = [[48, 51, 55, 58, 62], [56, 60, 63, 67, 70], [51, 55, 58, 62, 65], [58, 62, 65, 67, 70]];
+      const roots = [36, 44, 39, 46];
+      const ch = chords[bar];
+      if (s === 0) trigPadChord(t, ch, stepDur * 14.0, 0.20, 1200, 'sine');
+      if (s === 0 || s === 8) trigBass(t, roots[bar], stepDur * 7.0, 0.25, 360);
+      if (s === 0 || s === 8 || s === 14) trigKick(t, 0.26);
+      if (s === 4 || s === 12) trigSnare(t, 0.10, false);
+      if (s % 2 === 0) trigHat(t, 0.032, false);
+      // Clean broadcast marimba pulse
+      const pIdx = (s + bar * 2) % ch.length;
+      if (s % 2 === 0 || s === 7 || s === 15) {
+        trigPluck(t, ch[pIdx] + (s % 4 === 0 ? 12 : 0), stepDur * 1.4, 0.11, 'sine', true);
+      }
+    }
+  }
+
+  function stopTrack() {
+    if (stepTimer) { clearInterval(stepTimer); stepTimer = null; }
+    activeTrackId = 0;
+    document.getElementById('now-playing').textContent = '■ 재생 정지됨 · 다른 트랙을 선택해 들어보세요';
+    renderCards();
+  }
+
+  function startTrack(id) {
+    const tr = TRACKS.find(function (x) { return x.id === id; });
+    if (!tr) return;
+    if (activeTrackId === id) { stopTrack(); return; }
+
+    ensureAudio();
+    if (stepTimer) { clearInterval(stepTimer); stepTimer = null; }
+    activeTrackId = id;
+    stepIdx = 0;
+    nextNoteTime = ctx.currentTime + 0.05;
+    const stepDur = (60 / tr.bpm) / 4; // 16th note
+
+    // Sync echo delay musically to track tempo (dotted 8th)
+    if (delayNode) delayNode.delayTime.setValueAtTime(stepDur * 3, ctx.currentTime);
+
+    stepTimer = setInterval(function () {
+      if (!ctx || activeTrackId !== id) return;
+      while (nextNoteTime < ctx.currentTime + 0.14) {
+        scheduleStep(id, stepIdx, nextNoteTime, stepDur);
+        nextNoteTime += stepDur;
+        stepIdx++;
+      }
+    }, 30);
+
+    document.getElementById('now-playing').textContent = '♪ 재생 중: ' + tr.ko + ' (' + tr.bpm + ' BPM)';
+    renderCards();
+  }
+
+  function playAlertWithDucking() {
+    ensureAudio();
+    const now = ctx.currentTime + 0.02;
+    // Smooth auto-ducking of BGM while alert chime rings
+    if (musicGain) {
+      const baseVol = userVol * 0.55;
+      musicGain.gain.cancelScheduledValues(now);
+      musicGain.gain.setValueAtTime(musicGain.gain.value, now);
+      musicGain.gain.linearRampToValueAtTime(baseVol * 0.35, now + 0.12);
+      musicGain.gain.setValueAtTime(baseVol * 0.35, now + 0.85);
+      musicGain.gain.linearRampToValueAtTime(baseVol, now + 1.50);
+    }
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(380, now);
+    osc.frequency.exponentialRampToValueAtTime(1040, now + 0.24);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.35);
+
+    [0.24, 0.38].forEach(function (off, idx) {
+      const pOsc = ctx.createOscillator();
+      const pG = ctx.createGain();
+      pOsc.type = 'triangle';
+      pOsc.frequency.setValueAtTime(idx === 0 ? 1318.5 : 1760.0, now + off);
+      pG.gain.setValueAtTime(0.001, now + off);
+      pG.gain.linearRampToValueAtTime(0.26, now + off + 0.015);
+      pG.gain.exponentialRampToValueAtTime(0.001, now + off + 0.30);
+      pOsc.connect(pG);
+      pG.connect(masterGain);
+      pOsc.start(now + off);
+      pOsc.stop(now + off + 0.32);
+    });
+  }
+
+  /* ---- UI Rendering & Spectrum Visualizer ---- */
+  function renderCards() {
+    const wrap = document.getElementById('track-list');
+    wrap.innerHTML = TRACKS.map(function (tr) {
+      const isPlay = activeTrackId === tr.id;
+      return (
+        '<div class="track-card' + (isPlay ? ' playing' : '') + '">' +
+          '<div class="t-info">' +
+            '<div class="t-head">' +
+              '<span class="t-num">#' + tr.id + '</span>' +
+              '<span class="t-title">' + tr.ko + '</span>' +
+              '<span class="t-bpm">' + tr.bpm + ' BPM</span>' +
+            '</div>' +
+            '<div class="t-desc">' + tr.desc + '</div>' +
+            '<div class="t-fit">' + tr.fit + '</div>' +
+          '</div>' +
+          '<button class="play-btn" data-id="' + tr.id + '">' + (isPlay ? '■ 정지' : '▶ 미리듣기') + '</button>' +
+        '</div>'
+      );
+    }).join('');
+
+    Array.from(wrap.querySelectorAll('.play-btn')).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        startTrack(Number(btn.getAttribute('data-id')));
+      });
+    });
+  }
+
+  document.getElementById('btn-stop').addEventListener('click', stopTrack);
+  document.getElementById('btn-chime').addEventListener('click', playAlertWithDucking);
+  document.getElementById('vol-slider').addEventListener('input', function (ev) {
+    userVol = Number(ev.target.value) / 100;
+    document.getElementById('vol-pct').textContent = Math.round(userVol * 100) + '%';
+    if (musicGain && ctx) {
+      musicGain.gain.setTargetAtTime(userVol * 0.55, ctx.currentTime, 0.04);
+    }
+  });
+
+  // Live FFT spectrum visualizer
+  const vizCv = document.getElementById('viz');
+  const vizCtx = vizCv.getContext('2d');
+  const freqBins = new Uint8Array(64);
+  function drawViz() {
+    requestAnimationFrame(drawViz);
+    const W = vizCv.width, H = vizCv.height;
+    vizCtx.clearRect(0, 0, W, H);
+    if (analyser && activeTrackId) {
+      analyser.getByteFrequencyData(freqBins);
+    } else {
+      freqBins.fill(4);
+    }
+    const bars = 48;
+    const bw = (W - 20) / bars;
+    for (let i = 0; i < bars; i++) {
+      const v = freqBins[i] / 255;
+      const bh = Math.max(3, v * (H - 10));
+      const g = vizCtx.createLinearGradient(0, H, 0, H - bh);
+      g.addColorStop(0, '#00e5ff');
+      g.addColorStop(1, '#00ff9d');
+      vizCtx.fillStyle = g;
+      vizCtx.fillRect(10 + i * bw, H - bh - 4, bw - 3, bh);
+    }
+  }
+
+  renderCards();
+  drawViz();
+})();
+</script>
+</body>
+</html>
