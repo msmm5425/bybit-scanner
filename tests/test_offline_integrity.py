@@ -3564,6 +3564,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertIn("id=\"btn-bgm\"", live_txt)
         self.assertIn("scheduleBgmTrack10Step", live_txt)
         self.assertIn("duckBgmForAlert", live_txt)
+        self.assertNotIn("Number(QP.get('bgmVol'))", live_txt, "Number(null)===0 bug must never mute default BGM")
         self.assertIn("id=\"brand-handle-big\"", live_txt)
         self.assertIn("social-logos-row", live_txt)
         self.assertNotIn('<div class="handle-tag">', live_txt)

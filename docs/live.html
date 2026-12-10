@@ -1515,7 +1515,8 @@
 
   let soundEnabled = (QP.get('sound') || 'on').toLowerCase() !== 'off';
   let bgmEnabled = soundEnabled && (QP.get('bgm') || 'on').toLowerCase() !== 'off';
-  const bgmVolParam = Number(QP.get('bgmVol'));
+  const bgmVolRaw = QP.get('bgmVol');
+  const bgmVolParam = (bgmVolRaw !== null && bgmVolRaw.trim() !== '') ? Number(bgmVolRaw) : NaN;
   const bgmUserVol = (isFinite(bgmVolParam) && bgmVolParam >= 0 && bgmVolParam <= 100) ? (bgmVolParam / 100) : 0.62;
   const ambientEnabled = (QP.get('ambient') || 'on').toLowerCase() !== 'off';
   let scanPaused = false;
