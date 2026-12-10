@@ -71,6 +71,7 @@ from copy_master import (
     ALL_KNOWN_LOCALE_KEYS,
     _weekly_multi_tts_fill,
     build_report_x_copy_v2,
+    build_report_unified_copy_v2,
     build_report_rumble_copy_v2,
     build_report_youtube_copy_v2,
 )
@@ -89,9 +90,10 @@ import notifier
 
 REPORT_IN_FPS = 6
 REPORT_OUT_FPS = 30
-TOP3_TOTAL_SEC = 210.0
-MONDAY_TOTAL_SEC = 240.0
-REPORT_BULL_SNORT_AT_SEC = 0.40
+REPORT_THUMB_INTRO_SEC = 2.0  # X 자동재생 대응: 0.0~2.0초 하트황소 썸네일 고정 인트로
+TOP3_TOTAL_SEC = 212.0  # 2.0초 썸네일 인트로 + 210.0초 본편
+MONDAY_TOTAL_SEC = 242.0  # 2.0초 썸네일 인트로 + 240.0초 본편
+REPORT_BULL_SNORT_AT_SEC = 2.40  # 썸네일 인트로(2.0s) 직후 오프닝 0.40s 시점
 WEEKLY_OUTPUTS_DIR = "weekly_outputs"
 TELEGRAM_SAFE_MAX_BYTES = 48 * 1024 * 1024
 
@@ -473,7 +475,7 @@ def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14)
     cutoff_sec = now_sec - (window_days * 86400.0)
     wm = state.get("weekly_meta") or {}
     published_keys = {str(k) for k in (wm.get("top3_published_keys") or []) if str(k)}
-    last_sent_at = float(to_float(wm.get("top3_last_sent_at"), 0.0))
+    baseline_ts = float(to_float(wm.get("top3_baseline_ts"), 0.0))
 
     best_by_sym = {}
     for rec in _collect_state_records(state):
@@ -506,6 +508,8 @@ def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14)
             norm["created_at"],
         )
         if win_ts < cutoff_sec:
+            continue
+        if baseline_ts > 0 and win_ts <= baseline_ts:
             continue
 
         norm["episode_key"] = ep_key
@@ -896,23 +900,25 @@ def _encode_snapshot_b64(snap_path):
     return ""
 
 
-def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=None):
+def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=None, intro_sec=REPORT_THUMB_INTRO_SEC):
     """
-    --mode top3 (210s) / --mode monday (240s) 5개국어 내레이션·SFX 스케줄·챕터 번들 생성.
-    - 오프닝 0.40s bull_snort 훅 포함
+    --mode top3 (212s = 2s 커버 + 210s 본편) / --mode monday (242s = 2s 커버 + 240s 본편) 다국어 내레이션·SFX·챕터 번들 생성.
+    - 0.0~2.0s 하트황소 썸네일 커버 인트로 + 오프닝 2.40s bull_snort 훅 포함
     - Before -> Replay -> TP3 스캐너 조건 최초 공개(및 Regret 사후부검 교훈)
     - 팁/후원 0%, zh_tw 순수 번체
     """
     m = str(mode or "top3").strip().lower()
     meta_map = coin_meta_map or {}
     date_str = str(selection.get("date_str") or datetime.now(KST).strftime("%Y-%m-%d"))
+    intro_s = max(0.0, float(intro_sec or 0.0))
 
     segments = []
     chapters = []
-    sfx_schedule = [{"key": "bull_snort", "at": REPORT_BULL_SNORT_AT_SEC, "vol": 0.78}]
+    sfx_schedule = [{"key": "bull_snort", "at": 0.40, "vol": 0.78}]
 
     if m == "top3":
-        tot = float(total_sec or TOP3_TOTAL_SEC)
+        body_tot = float((total_sec - intro_s) if total_sec else (TOP3_TOTAL_SEC - REPORT_THUMB_INTRO_SEC))
+        tot = body_tot
         picks = list(selection.get("picks") or [])[:3]
         syms_en = ", ".join(p["base_coin"] for p in picks) or "Altcoins"
         chapters = [
@@ -1006,7 +1012,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             "tts_zh_tw": "以上就是本次 TOP 3 實戰精選與偵測條件公開。追蹤本頻道與開啟小鈴鐺，掌握下一次爆發！",
         }, "top3", date_str=date_str))
     else:
-        tot = float(total_sec or MONDAY_TOTAL_SEC)
+        body_tot = float((total_sec - intro_s) if total_sec else (MONDAY_TOTAL_SEC - REPORT_THUMB_INTRO_SEC))
+        tot = body_tot
         top2 = list(selection.get("top2") or [])[:2]
         missed2 = list(selection.get("missed2") or [])[:2]
         stats = dict(selection.get("stats") or {})
@@ -1168,11 +1175,25 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
         if contains_simplified_cn(sg.get("tts_zh_tw", "")):
             raise ValueError(f"Simplified CN detected in zh_tw segment {sg.get('key')}: {sg.get('tts_zh_tw')}")
 
+    # X 자동재생 대응: 0.0~intro_s(2.0초) 하트황소 썸네일 커버에 맞춰 모든 챕터·세그먼트·SFX를 +intro_s 동기 이동
+    if intro_s > 0:
+        for sg in segments:
+            sg["t0"] = round(float(sg["t0"]) + intro_s, 2)
+            sg["t1"] = round(float(sg["t1"]) + intro_s, 2)
+        for sfx_it in sfx_schedule:
+            sfx_it["at"] = round(float(sfx_it["at"]) + intro_s, 2)
+        cover_lbl = "Cover · TOP 3 PEAK Winners" if m == "top3" else "Cover · Weekly Review"
+        chapters = [{"t": 0.0, "label_en": cover_lbl}] + [
+            {"t": round(float(c["t"]) + intro_s, 1), "label_en": c["label_en"]} for c in chapters
+        ]
+        tot = round(float(tot) + intro_s, 1)
+
     out = {
         "mode": m,
         "date_str": date_str,
         "total_sec": float(tot),
-        "bull_snort_at": REPORT_BULL_SNORT_AT_SEC,
+        "intro_sec": float(intro_s),
+        "bull_snort_at": round(0.40 + intro_s, 2),
         "chapters": chapters,
         "sfx_schedule": sfx_schedule,
         "segments": segments,
@@ -1465,6 +1486,7 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
             "isEn": is_en,
             "dateStr": _ascii_clean(bundle["date_str"], ""),
             "totalSec": total_sec,
+            "introSec": float(bundle.get("intro_sec", 0.0)),
             "fps": REPORT_IN_FPS,
             "stats": bundle.get("stats") or {},
             "items": localized_items,
@@ -2122,13 +2144,15 @@ function showFullscreen(kind, t){{
 }}
 
 window.__renderFrame = function(frameIdx){{
-  const t = frameIdx / CFG.fps;
+  const tAbs = frameIdx / CFG.fps;
+  const introSec = CFG.introSec || 0.0;
+  const t = Math.max(0.0, tAbs - introSec);
   let subTxt = CFG.ui.defaultSub;
   for(const sg of CFG.segments){{
-    if(t >= sg.t0 && t <= sg.t1){{ subTxt = sg.sub; break; }}
+    if(tAbs >= sg.t0 && tAbs <= sg.t1){{ subTxt = sg.sub; break; }}
   }}
   document.getElementById('sub-box').textContent = subTxt;
-  document.getElementById('clock-lbl').textContent = fmtClock(t) + ' / ' + fmtClock(CFG.totalSec);
+  document.getElementById('clock-lbl').textContent = fmtClock(tAbs) + ' / ' + fmtClock(CFG.totalSec);
 
   const isTop3 = (CFG.mode === 'top3');
   const introEnd = isTop3 ? 15.0 : 20.0;
@@ -2209,7 +2233,7 @@ window.__renderFrame = function(frameIdx){{
   try {{
     window.renderCyberBull3D('bot-bull-cv', t, bullMode, {{ phase: 0.0, showRing: true, steamBoost: (phase === 'reveal' || phase === 'lesson') }});
   }} catch(e){{}}
-  const speaking = CFG.segments.some(sg => t >= sg.t0 && t <= sg.t1);
+  const speaking = CFG.segments.some(sg => tAbs >= sg.t0 && tAbs <= sg.t1);
   document.querySelectorAll('.wbar').forEach((bar, i)=>{{
     bar.style.height = (speaking ? (6 + Math.abs(Math.sin(t*14+i))*13) : (4 + Math.abs(Math.sin(t*2.5+i))*3)).toFixed(1) + 'px';
   }});
@@ -2300,8 +2324,7 @@ def _dispatch_report_to_telegram(res):
     thumb_path = res.get("thumb_path", "")
     dur_s = int(round(to_float(res.get("total_sec"), 210)))
     x_copy = res.get("x_copy") or {}
-    rumble_copy = res.get("rumble_copy") or {}
-    youtube_copy = res.get("youtube_copy") or build_report_youtube_copy_v2(
+    unified_copy = res.get("unified_copy") or build_report_unified_copy_v2(
         mode,
         res.get("bundle") or {},
         meta_i18n=(res.get("mla") or {}).get("meta_i18n"),
@@ -2325,8 +2348,8 @@ def _dispatch_report_to_telegram(res):
                     ve.read(),
                     caption_text=(
                         f"🎬 [B.C.S {mode_kor} · 공용 영문차트 마스터] ({dur_s}s · {sz_en / (1024*1024):.1f} MB)\n"
-                        f"• 공용 사용처: X / Rumble / YouTube 원본 (en-US 영어 음성)\n"
-                        f"• 유튜브 다국어 오디오(8종) · 메타(9종) 동시 생성 완료"
+                        f"• 공용 사용처: X / Rumble / YouTube 원본 (썸네일 2초 인트로 · en-US)\n"
+                        f"• 유튜브 다국어 오디오(8종) · 자막(9종) · 8개국 1탭 복사 지원"
                     ),
                     filename=os.path.basename(en_mp4),
                     width=VIDEO_W_16X9,
@@ -2341,10 +2364,12 @@ def _dispatch_report_to_telegram(res):
             if markup:
                 notifier.send_telegram_single(f"📲 [{mode_kor}] X 포스팅 바로가기", reply_markup=markup)
 
-    if rumble_copy.get("telegram_html"):
-        notifier.send_telegram_single(rumble_copy["telegram_html"], parse_mode="HTML")
-    if youtube_copy.get("telegram_html"):
-        notifier.send_telegram_single(youtube_copy["telegram_html"], parse_mode="HTML")
+    if unified_copy.get("telegram_html"):
+        notifier.send_telegram_single(
+            unified_copy["telegram_html"],
+            reply_markup=unified_copy.get("reply_markup"),
+            parse_mode="HTML",
+        )
     if isinstance(res.get("mla"), dict):
         status["zip_sent"] = bool(send_mla_pack_zip_to_telegram(
             res["mla"],
@@ -2468,9 +2493,10 @@ def generate_weekly_report(
 
     thumb_name = "top3_thumb.png" if m == "top3" else "monday_weekly_thumb.png"
     thumb_path = os.path.join(out_dir, thumb_name)
+    intro_thumb_jpg = os.path.join(out_dir, "intro_thumb.jpg")
     en_thumb_html = render_report_thumbnail_html(bundle, mode=m, lang="en")
     if render_video:
-        render_thumbnail_png_from_html(en_thumb_html, thumb_path)
+        render_thumbnail_png_from_html(en_thumb_html, thumb_path, also_jpg_path=intro_thumb_jpg)
 
     bed_wav_path = os.path.join(out_dir, "sfx_bgm_bed.wav")
     video_name_en = "top3_peak_video.mp4" if m == "top3" else "monday_weekly_video.mp4"
@@ -2536,13 +2562,24 @@ def generate_weekly_report(
 
                 frame_dir = os.path.join(tmpdir, f"frames_{rlang}")
                 os.makedirs(frame_dir, exist_ok=True)
+                intro_sec_eff = float(bundle.get("intro_sec", REPORT_THUMB_INTRO_SEC))
+                intro_frames = max(0, min(total_frames - 1, int(round(intro_sec_eff * REPORT_IN_FPS))))
+                intro_src_img = intro_thumb_jpg if (intro_thumb_jpg and os.path.exists(intro_thumb_jpg)) else (
+                    thumb_path if (thumb_path and os.path.exists(thumb_path)) else ""
+                )
+                chart_start_fi = 0
+                if intro_frames > 0 and intro_src_img:
+                    for fi_i in range(intro_frames):
+                        shutil.copyfile(intro_src_img, os.path.join(frame_dir, f"rf_{fi_i:04d}.jpg"))
+                    chart_start_fi = intro_frames
+
                 with sync_playwright() as p:
                     browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
                     try:
                         page = browser.new_page(viewport={"width": VIDEO_W_16X9, "height": VIDEO_H_16X9}, device_scale_factor=1.0)
                         page.goto(Path(html_path).resolve().as_uri(), wait_until="load", timeout=30000)
                         page.wait_for_function("window.__REPORT_READY === true", timeout=15000)
-                        for fi in range(total_frames):
+                        for fi in range(chart_start_fi, total_frames):
                             page.evaluate(f"window.__renderFrame({fi})")
                             page.screenshot(path=os.path.join(frame_dir, f"rf_{fi:04d}.jpg"), type="jpeg", quality=88)
                     finally:
@@ -2580,8 +2617,9 @@ def generate_weekly_report(
 
     up_path = _write_upload_texts(out_dir, m, bundle, mla_res.get("meta_i18n"))
     x_copy = _build_report_x_copy(m, bundle)
-    rumble_copy = build_report_rumble_copy_v2(m, bundle)
-    youtube_copy = build_report_youtube_copy_v2(m, bundle, meta_i18n=mla_res.get("meta_i18n"))
+    unified_copy = build_report_unified_copy_v2(m, bundle, meta_i18n=mla_res.get("meta_i18n"))
+    rumble_copy = unified_copy
+    youtube_copy = unified_copy
     result = {
         "mode": m,
         "lang": lang_arg,
@@ -2599,6 +2637,7 @@ def generate_weekly_report(
         "teaser_ko_jp_path": teaser_ko_jp_path,
         "upload_texts_path": up_path,
         "x_copy": x_copy,
+        "unified_copy": unified_copy,
         "rumble_copy": rumble_copy,
         "youtube_copy": youtube_copy,
         "mla": mla_res,

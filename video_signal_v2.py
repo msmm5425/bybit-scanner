@@ -57,7 +57,8 @@ from voice_bull_v2 import (
 
 V2_IN_FPS = 8
 V2_OUT_FPS = 30
-V2_TOTAL_SEC = 102.0  # 최소 100.0s+ 엄격 보장 (1.1배속 발화 길이에 따라 동적 확장)
+V2_THUMB_INTRO_SEC = 2.0  # X 자동재생 대응: 맨 앞 0.0~2.0초 하트황소 썸네일 고정 인트로
+V2_TOTAL_SEC = 102.0  # 차트 본편 최소 100.0s+ 보장 (썸네일 2.0초 인트로 포함 최종 >= 104.0s)
 V2_BULL_SNORT_AT_SEC = 1.05
 V2_VOICE_TEMPO = 1.10  # 요청사항 #4: 생동감 있는 균일 1.1배속
 V2_AI_PRE_DETECT_SEC = 3.00  # 요청사항 #6: AI 블러 퇴장 완료 = 감지 3초 전
@@ -168,9 +169,10 @@ def _default_duration_estimate(text, lang="en"):
     return round(max(4.2, (len(s) / 5.2 + 0.8) / V2_VOICE_TEMPO), 2)
 
 
-def _build_v2_signal_narration_spec(res, coin_meta, display_tps, total_sec=V2_TOTAL_SEC, measured_durs=None):
+def _build_v2_signal_narration_spec(res, coin_meta, display_tps, total_sec=V2_TOTAL_SEC, measured_durs=None, intro_sec=V2_THUMB_INTRO_SEC):
     """
-    스포일러 제로 + 무중첩 + 1.1배속 타임라인 플래너:
+    스포일러 제로 + 무중첩 + 1.1배속 + 2초 하트황소 썸네일 인트로 타임라인 플래너:
+    0) 0.0 ~ intro_sec (2.0s): 하트황소 썸네일 고정 커버 (X 자동재생 대응)
     1) hook / profile: 15분봉 실시간 캔들 전개 (감지선·SL·TP 가로선·우측 TP 수치 모두 미표기!)
     2) aiStart ~ aiEnd: v1 동일 10종 수치 AI 화면 + 황소 콧김 + 마지막 블러 페이드아웃 (감지 정확히 3초 전 종료!)
     3) aiEnd ~ detectAt (3.0s): 나머지 캔들 전개 후 detectAt 시점에 감지구간·SL 라인 점등 + zone 음성
@@ -205,8 +207,9 @@ def _build_v2_signal_narration_spec(res, coin_meta, display_tps, total_sec=V2_TO
     tp_timings = {}
     sfx_schedule = []
 
-    cursor = 0.65  # 0s부터 15m 캔들 스캔 시작
-    phase_bounds = {"candleStart": 0.0}
+    intro_s = max(0.0, float(intro_sec or 0.0))
+    cursor = round(intro_s + 0.65, 2)  # 썸네일 인트로 직후 15m 캔들 스캔 시작
+    phase_bounds = {"introEnd": intro_s, "candleStart": intro_s}
 
     for item in raw_items:
         key = item["key"]
@@ -273,20 +276,24 @@ def _build_v2_signal_narration_spec(res, coin_meta, display_tps, total_sec=V2_TO
         seg_out["t1"] = t1
         segments.append(seg_out)
 
-    final_total = max(float(total_sec or V2_TOTAL_SEC), round(cursor + 1.3, 1), 102.0)
+    final_total = max(float(total_sec or V2_TOTAL_SEC) + intro_s, round(cursor + 1.3, 1), 102.0 + intro_s)
 
-    chapters = [
-        {"t": 0.0, "label_en": f"15m Live Candle Scan · ${base}"},
+    chapters = []
+    if intro_s > 0:
+        chapters.append({"t": 0.0, "label_en": f"Cover · ${base}"})
+    chapters.extend([
+        {"t": round(intro_s, 1), "label_en": f"15m Live Candle Scan · ${base}"},
         {"t": round(phase_bounds["aiStart"], 1), "label_en": "AI Neural Engine & 10-Node Telemetry"},
         {"t": round(phase_bounds["detectAt"], 1), "label_en": "Detection Zone & Strategy Invalidation"},
         {"t": round(tp_timings[1]["drawStart"], 1), "label_en": "TP1-TP5 Arrival & Reason Breakdown"},
         {"t": round(phase_bounds["summaryStart"], 1), "label_en": "Full Map & Secret Reveal Teaser"},
-    ]
+    ])
 
     return {
         "total_sec": float(final_total),
+        "intro_sec": float(intro_s),
         "bull_snort_at": float(round(phase_bounds["aiStart"] + 0.08, 2)),
-        "snapshot_at": float(phase_bounds.get("snapshotAt", V2_SNAPSHOT_AT_SEC)),
+        "snapshot_at": float(phase_bounds.get("snapshotAt", V2_SNAPSHOT_AT_SEC + intro_s)),
         "phase_bounds": phase_bounds,
         "tp_timings": tp_timings,
         "chapters": chapters,
@@ -1024,9 +1031,10 @@ window.__renderFrame = function(fi){{
   document.getElementById('clock-lbl').textContent = fmtClock(t) + ' / ' + fmtClock(C.totalSec);
 
   const pb = C.phaseBounds;
-  const aiStart = pb.aiStart || 16.0;
-  const aiEnd = pb.aiEnd || 18.6;
-  const detectAt = pb.detectAt || 21.6;
+  const candleStart = pb.candleStart || 0.0;
+  const aiStart = pb.aiStart || 18.0;
+  const aiEnd = pb.aiEnd || 20.6;
+  const detectAt = pb.detectAt || 23.6;
 
   // 도달 단계에 맞춰 15m -> 4H (TP4부터) -> 1D (TP5) 상위 타임프레임 전환
   let drawMax = 0, arrMax = 0;
@@ -1045,7 +1053,7 @@ window.__renderFrame = function(fi){{
     if(activeFrameKey === '4h' || activeFrameKey === '1d'){{
       showBarCount = nCand;
     }} else if(t < aiStart){{
-      const u = Math.max(0.0, Math.min(1.0, t / Math.max(1.0, aiStart)));
+      const u = Math.max(0.0, Math.min(1.0, (t - candleStart) / Math.max(1.0, aiStart - candleStart)));
       showBarCount = Math.max(24, Math.floor(nCand * 0.62 + (freezeCount - nCand * 0.62) * u));
     }} else if(t < aiEnd){{
       showBarCount = freezeCount;
@@ -1605,6 +1613,8 @@ def generate_signal_chart_video_bytes_v2(
             hf.write(html_doc)
 
         total_frames = int(round(total_sec * V2_IN_FPS))
+        intro_sec_eff = float(narration_spec.get("intro_sec", V2_THUMB_INTRO_SEC))
+        intro_frames = max(0, min(total_frames - 1, int(round(intro_sec_eff * V2_IN_FPS))))
         snap_fi = min(total_frames - 1, int(round(narration_spec["snapshot_at"] * V2_IN_FPS)))
         flame_fi = -1
         flame_snap_path = ""
@@ -1613,16 +1623,56 @@ def generate_signal_chart_video_bytes_v2(
             flame_t = float(tp3_tm["drawStart"]) + (float(tp3_tm["arrivedAt"]) - float(tp3_tm["drawStart"])) * 0.55
             flame_fi = min(total_frames - 1, max(0, int(round(flame_t * V2_IN_FPS))))
             flame_snap_path = os.path.join(snap_dir, f"{symbol}_{ts_tag}_flame_preview.png")
+
+        thumb_bytes = b""
+        intro_thumb_jpg = ""
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"])
             try:
+                # 0.0~2.0초 X 자동재생용 하트황소 썸네일 인트로 + 텔레그램 공용 PNG를 동일 브라우저에서 1회 캡처
+                if intro_frames > 0:
+                    try:
+                        from mla_audio_builder import render_signal_thumbnail_html
+
+                        thumb_html_doc = render_signal_thumbnail_html(
+                            symbol, base, display_tps, coin_meta, icon_b64=icon_b64, lang="en"
+                        )
+                        thumb_html_p = os.path.join(tmpdir, "intro_thumb.html")
+                        with open(thumb_html_p, "w", encoding="utf-8") as thf:
+                            thf.write(thumb_html_doc)
+                        t_png = os.path.join(tmpdir, "intro_thumb.png")
+                        t_jpg = os.path.join(tmpdir, "intro_thumb.jpg")
+                        tpage = browser.new_page(viewport={"width": VIDEO_W_16X9, "height": VIDEO_H_16X9}, device_scale_factor=1.0)
+                        try:
+                            tpage.goto(Path(thumb_html_p).resolve().as_uri(), wait_until="load", timeout=25000)
+                            tpage.wait_for_function("window.__THUMB_READY === true", timeout=10000)
+                            tpage.wait_for_timeout(120)
+                            tpage.screenshot(path=t_png, type="png")
+                            tpage.screenshot(path=t_jpg, type="jpeg", quality=92)
+                        finally:
+                            if hasattr(tpage, "close"):
+                                tpage.close()
+                        if os.path.exists(t_png) and os.path.getsize(t_png) > 0:
+                            with open(t_png, "rb") as tf_in:
+                                thumb_bytes = tf_in.read()
+                        if os.path.exists(t_jpg) and os.path.getsize(t_jpg) > 0:
+                            intro_thumb_jpg = t_jpg
+                    except Exception as intro_ex:
+                        print(f"[V2 2초 썸네일 인트로 경고] {symbol}: {intro_ex}")
+
+                chart_start_fi = 0
+                if intro_frames > 0 and intro_thumb_jpg and os.path.exists(intro_thumb_jpg):
+                    for fi_i in range(intro_frames):
+                        shutil.copyfile(intro_thumb_jpg, os.path.join(tmpdir, f"vf_{fi_i:04d}.jpg"))
+                    chart_start_fi = intro_frames
+
                 page = browser.new_page(viewport={"width": VIDEO_W_16X9, "height": VIDEO_H_16X9}, device_scale_factor=1.0)
                 page.goto(Path(html_path).resolve().as_uri(), wait_until="load", timeout=30000)
                 page.wait_for_function("window.__V2_READY === true", timeout=15000)
                 page.wait_for_timeout(120)
-                for fi in range(total_frames):
+                for fi in range(chart_start_fi, total_frames):
                     page.evaluate(f"window.__renderFrame({fi})")
                     frame_p = os.path.join(tmpdir, f"vf_{fi:04d}.jpg")
                     page.screenshot(path=frame_p, type="jpeg", quality=90)
@@ -1650,6 +1700,8 @@ def generate_signal_chart_video_bytes_v2(
 
     return {
         "video": video_bytes,
+        "thumb_bytes": thumb_bytes,
+        "intro_sec": intro_sec_eff,
         "lang": canon,
         "unified_platforms": ["x", "rumble", "youtube"] if is_en else [canon],
         "width": VIDEO_W_16X9,
@@ -1726,17 +1778,22 @@ def render_v2_signal_thumbnail_png(eff_res, out_res, out_png_path, rec_meta=None
 
 
 def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="", rec_meta=None, notif_mod=None, is_test=False):
-    """V2 포착영상 텔레그램 발송: X 버튼 전용(텍스트 X) + Rumble 1탭 복사 + YouTube 1탭 복사."""
+    """V2 포착영상 텔레그램 발송: 갤러리 저장용 썸네일 + X 버튼 영상 + Rumble·YouTube 통합 영문 복사(하단 8개국 버튼) + 다국어 ZIP."""
     import notifier as _notif_default
 
     ntf = notif_mod or _notif_default
     test_tag = "🧪 [테스트] " if is_test else ""
+    thumb_bytes_send = b""
     if thumb_png and os.path.exists(thumb_png):
         with open(thumb_png, "rb") as tf:
-            ntf.send_telegram_photo_with_caption(
-                tf.read(),
-                caption_text=f"{test_tag}🖼️ [${base_lbl} 공용 영문 포착 썸네일] X·럼블·유튜브 전 국가 공용 (하트 황소봇)",
-            )
+            thumb_bytes_send = tf.read()
+    elif out.get("thumb_bytes"):
+        thumb_bytes_send = out["thumb_bytes"]
+    if thumb_bytes_send:
+        ntf.send_telegram_photo_with_caption(
+            thumb_bytes_send,
+            caption_text=f"{test_tag}🖼️ [${base_lbl} 공용 영문 포착 썸네일] X·럼블·유튜브 전 국가 공용 (하트 황소봇)",
+        )
     tg_bundle = build_v2_telegram_signal_bundle(
         eff_res,
         duration_sec=out["duration"],
@@ -1758,9 +1815,12 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
         reply_markup=x_markup,
     )
     vid_ok = True if vid_res is None else bool(vid_res)
-    # X는 영상 하단 인라인 버튼으로만 제공 (별도 X 텍스트 복사본 미발송), Rumble + YouTube는 1탭 제목/본문 복사 발송
-    ntf.send_telegram_single(tg_bundle["rumble_guide_ko_html"], parse_mode="HTML")
-    ntf.send_telegram_single(tg_bundle["youtube_guide_ko_html"], parse_mode="HTML")
+    # X는 영상 하단 인라인 버튼으로만 제공, Rumble·YouTube는 1개 통합 영문 복사 + 하단 8개국 개별 버튼 발송
+    ntf.send_telegram_single(
+        tg_bundle["unified_guide_ko_html"],
+        reply_markup=tg_bundle.get("multilang_reply_markup"),
+        parse_mode="HTML",
+    )
     mla_zip = out.get("mla_zip_bytes")
     if mla_zip:
         send_doc = getattr(ntf, "send_telegram_document", None) or getattr(_notif_default, "send_telegram_document", None)
@@ -1772,8 +1832,8 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
             zcap = (
                 f"{test_tag}🌍 [${base_lbl} 포착영상 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
                 f"• 🎙️ 더빙 오디오({counts.get('audio', 0)}개국·한국어 제외): {langs_txt}\n"
-                f"• 💬 자막 파일({counts.get('srt', 0)}개국 .srt) + 다국어 제목/설명(youtube_meta_i18n.txt)\n"
-                f"• 전송 후 서버 임시파일 즉시 삭제 (Git/Artifact 미저장)"
+                f"• 💬 자막({counts.get('srt', 0)}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
+                f"• 📱 8개 외국어 메타(영문 제외): youtube_meta_i18n.txt + youtube_metadata_mobile.html"
             )
             send_doc(mla_zip, filename=zname, caption_text=zcap, mime_type="application/zip")
     tg_bundle["_video_sent"] = vid_ok
@@ -1806,7 +1866,12 @@ if __name__ == "__main__":
                 rec_meta = json.load(rf)
         os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
         cand_thumb = os.path.join(SNAPSHOTS_DIR, f"{eff_res.get('symbol', 'SIG').lower()}_thumb_en.png")
-        thumb_png = cand_thumb if render_v2_signal_thumbnail_png(eff_res, out, cand_thumb, rec_meta=rec_meta) else ""
+        if out.get("thumb_bytes"):
+            with open(cand_thumb, "wb") as tf_out:
+                tf_out.write(out["thumb_bytes"])
+            thumb_png = cand_thumb
+        else:
+            thumb_png = cand_thumb if render_v2_signal_thumbnail_png(eff_res, out, cand_thumb, rec_meta=rec_meta) else ""
         tg_bundle = _dispatch_v2_signal_to_telegram(
             out, eff_res, base_lbl, lg=lg, thumb_png=thumb_png, rec_meta=rec_meta, is_test=bool(args.test)
         )

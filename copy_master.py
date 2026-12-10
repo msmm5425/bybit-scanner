@@ -10,12 +10,30 @@ B.C.S 중앙 문구 · 로케일 마스터 사전 (Single Source of Truth).
 3. 팁/후원/Rumble Wallet 문구 0% 원칙 및 zh-TW 간체자 혼입 금지 원칙을 자동 검증합니다.
 """
 
+import base64
 import html
 import json
+import os
 import re
 
 from config import FIXED_SL_PCT, LONGTERM_SL_PCT, to_float
 from video_assets_3d import BRAND_FULL, BRAND_NAME, WATERMARK_HANDLE
+
+UPLOAD_TITLE_MAX_LEN = 100
+COPY_PAGE_BASE_URL = (
+    os.getenv("BCS_COPY_PAGE_URL", "").strip()
+    or "https://msmm5425.github.io/bybit-scanner/copy.html"
+)
+COUNTRY_BUTTON_LABELS = {
+    "ja": "🇯🇵 일본어",
+    "de": "🇩🇪 독일어",
+    "zh_tw": "🇹🇼 대만(번체)",
+    "es": "🇪🇸 스페인어",
+    "ar": "🇸🇦 아랍어",
+    "fr": "🇫🇷 프랑스어",
+    "ru": "🇷🇺 러시아어",
+    "pt_br": "🇧🇷 포르투갈어",
+}
 
 
 # =============================================================================
@@ -239,9 +257,128 @@ RUMBLE_DISCLAIMER_EN_COPY = (
 )
 
 X_DISCLAIMER_EN_COPY = (
-    "Simulation of algorithmic scanner outputs only. Not financial advice (NFA). "
-    "Crypto carries high risk; all decisions are your own."
+    "Algorithmic scanner outputs only — not investment advice or return guarantee (NFA). DYOR."
 )
+
+
+def clamp_upload_title(title, max_len=UPLOAD_TITLE_MAX_LEN):
+    """Rumble / YouTube 제목 100자 하드 캡 보장 (브랜드 꼬리표 | B.C.S 보존 우선 압축)."""
+    s = re.sub(r"\s+", " ", str(title or "")).strip()
+    limit = max(20, int(max_len or UPLOAD_TITLE_MAX_LEN))
+    if len(s) <= limit:
+        return s
+
+    # 1단계: 의미 보존 축약 (핵심 키워드 First Revealed 최대한 유지)
+    for old, new in (
+        (f" | {BRAND_FULL}", f" | {BRAND_NAME}"),
+        (f" {BRAND_FULL} ", " "),
+        ("Winners (", "("),
+        (" | $", ", $"),
+        (" · Scanner Conditions First Revealed", " · Conditions First Revealed"),
+        (" & 2 Regret Stops ", " & 2 Regret SL "),
+        (" & 2 Regret SL ", " & 2 SL "),
+        (" · Conditions First Revealed", " · Conditions Revealed"),
+    ):
+        if len(s) <= limit:
+            break
+        s = s.replace(old, new)
+
+    # 2단계: 소수점 % 정수화 (+48.2% -> +48%)
+    if len(s) > limit:
+        s = re.sub(r"([+-]\d+)\.\d%", r"\1%", s)
+
+    # 3단계: 날짜 연도 축약 (2026-12-10 -> 12-10)
+    if len(s) > limit:
+        s = re.sub(r"\(20\d{2}-(\d{2}-\d{2})\)", r"(\1)", s)
+
+    if len(s) <= limit:
+        return s
+
+    # 4단계: 최종 하드 클램핑 (| B.C.S 꼬리 유지)
+    suffix = f" | {BRAND_NAME}"
+    if s.endswith(suffix) and limit > len(suffix) + 6:
+        head = s[: -len(suffix)][: limit - len(suffix) - 1].rstrip(" ·|-,(/")
+        return f"{head}…{suffix}"
+    return s[: limit - 1].rstrip(" ·|-,(/") + "…"
+
+
+def encode_copy_page_payload(payload_dict):
+    """GitHub Pages 정적 다국어 복사 페이지용 초경량 Base64URL 해시 인코더."""
+    raw = json.dumps(payload_dict or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def build_multilang_copy_reply_markup(payload_dict, langs=SIGNAL_MLA_DUB_LANGS, base_url=None):
+    """텔레그램 통합 영문 복사 메시지 하단에 붙는 8개국 개별 1탭 복사 버튼 (2열 × 4행)."""
+    url_base = str(base_url or COPY_PAGE_BASE_URL or "").strip()
+    if not url_base:
+        return None
+    encoded = encode_copy_page_payload(payload_dict)
+    rows = []
+    cur_row = []
+    for lg in langs or SIGNAL_MLA_DUB_LANGS:
+        lbl = COUNTRY_BUTTON_LABELS.get(lg, lg.upper())
+        btn = {"text": lbl, "url": f"{url_base}#{lg}.{encoded}"}
+        cur_row.append(btn)
+        if len(cur_row) == 2:
+            rows.append(cur_row)
+            cur_row = []
+    if cur_row:
+        rows.append(cur_row)
+    return {"inline_keyboard": rows} if rows else None
+
+
+def build_signal_copy_payload(res, display_tps=None, chapters=None):
+    """포착영상 V2용 GitHub Pages 8개국 복사 페이지 경량 페이로드 생성."""
+    base = _base_coin(res.get("base_coin") or res.get("base") or res.get("symbol"))
+    symbol = str(res.get("symbol") or f"{base}USDT").upper()
+    is_long = bool(res.get("is_long_term") or str(res.get("track_type", "")).upper() == "TRACK_D")
+    price = to_float(res.get("price"), 1.0)
+    e_low = to_float(res.get("entry_low"), price * 0.9970)
+    e_high = to_float(res.get("entry_high"), price * 1.0015)
+    tp5_pct, tp5_px_str = _resolve_tp5_summary(res, display_tps=display_tps)
+    ch_compact = [
+        [int(round(to_float(c.get("t"), 0.0))), str(c.get("label_en") or "")[:64]]
+        for c in (chapters or [])
+        if isinstance(c, dict)
+    ]
+    return {
+        "m": "sig",
+        "s": symbol,
+        "b": base,
+        "lt": 1 if is_long else 0,
+        "el": _fmt_price_local(e_low),
+        "eh": _fmt_price_local(e_high),
+        "t5": round(float(tp5_pct), 1),
+        "t5p": str(tp5_px_str),
+        "c": ch_compact,
+    }
+
+
+def build_report_copy_payload(mode, bundle):
+    """TOP 3 / 월요 주간리포트용 GitHub Pages 8개국 복사 페이지 경량 페이로드 생성."""
+    m = str(mode or (bundle or {}).get("mode") or "top3").strip().lower()
+    date_str = str((bundle or {}).get("date_str") or "")
+    ch_compact = [
+        [int(round(to_float(c.get("t"), 0.0))), str(c.get("label_en") or "")[:64]]
+        for c in ((bundle or {}).get("chapters") or [])
+        if isinstance(c, dict)
+    ]
+    if m == "top3":
+        picks = [
+            [_base_coin(p.get("base_coin") or p.get("symbol")), round(to_float(p.get("peak_pct", p.get("max_favorable_pct")), 0.0), 1)]
+            for p in ((bundle or {}).get("picks") or [])[:3]
+        ]
+        return {"m": "top3", "d": date_str, "p": picks, "c": ch_compact}
+    t2 = [
+        [_base_coin(p.get("base_coin") or p.get("symbol")), round(to_float(p.get("peak_pct", p.get("max_favorable_pct")), 0.0), 1)]
+        for p in ((bundle or {}).get("top2") or [])[:2]
+    ]
+    m2 = [
+        [_base_coin(p.get("base_coin") or p.get("symbol")), round(to_float(p.get("sl_pct", p.get("actual_sl_pct")), -6.0), 1)]
+        for p in ((bundle or {}).get("missed2") or [])[:2]
+    ]
+    return {"m": "mon", "d": date_str, "t2": t2, "m2": m2, "c": ch_compact}
 
 
 def assert_zero_tip_text(text):
@@ -585,56 +722,15 @@ def build_v2_x_post_message(res, display_tps=None):
     return msg
 
 
-def build_v2_rumble_signal_post_message(res, display_tps=None):
-    """
-    [V2 Rumble 영문 업로드 복사 양식 — A3 통일안 & 한국어 대조]
-    - 감지가격 + 최대 결과값 TP5(%) + 영상 확인 유도 + 순수 영어 + 팁 0%
-    """
-    base = _base_coin(res.get("base_coin") or res.get("base") or res.get("symbol"))
-    symbol = str(res.get("symbol") or f"{base}USDT").upper()
-    is_long = bool(res.get("is_long_term") or str(res.get("track_type", "")).upper() == "TRACK_D")
-    price = to_float(res.get("price"))
-    e_low = to_float(res.get("entry_low"), price * 0.9970)
-    e_high = to_float(res.get("entry_high"), price * 1.0015)
-    tp5_pct, tp5_px_str = _resolve_tp5_summary(res, display_tps=display_tps)
-
-    title_prefix = "[Long-Term] " if is_long else ""
-    long_prefix = "[Long-Term Strategy Detected]\n" if is_long else ""
-    rumble_title = f"{title_prefix}${base} ({symbol}) {BRAND_FULL} Live Detection | Max TP5 +{tp5_pct:.1f}% Result Map"
-    hashtags_en = f"#{base} #Crypto #Altcoin #Bybit #CryptoScanner #ChartAnalysis #BCS"
-    rumble_desc = (
-        f"{long_prefix}"
-        f"🔺 Detected on the {BRAND_FULL} ({BRAND_NAME})\n\n"
-        f"${base} ({symbol})\n"
-        f"- Detected Price: {_fmt_price_local(e_low)} ~ {_fmt_price_local(e_high)} USDT\n"
-        f"- Max Reference Result (TP5): +{tp5_pct:.1f}% ({tp5_px_str})\n\n"
-        "Check the full details in this video!\n"
-        "Did you find these scanner outputs helpful?\n\n"
-        f"{hashtags_en}\n\n"
-        f"{RUMBLE_DISCLAIMER_EN_COPY}"
-    )
-    assert_zero_tip_text(rumble_title)
-    assert_zero_tip_text(rumble_desc)
-
-    telegram_html = (
-        f"<b>📺 [Rumble 영문 업로드 1탭 복사 · ${html.escape(base)}]</b>\n"
-        f"• 사용 영상: X·럼블·유튜브 공용 영문차트 마스터 (영어 음성)\n"
-        f"• 업로드 주소: https://rumble.com/upload.php\n\n"
-        f"<b>1) 제목 (터치 복사)</b>\n<code>{html.escape(rumble_title)}</code>\n\n"
-        f"<b>2) 본문 설명 (터치 복사)</b>\n<pre>{html.escape(rumble_desc)}</pre>"
-    )
-    return {
-        "title_en": rumble_title,
-        "description_en": rumble_desc,
-        "telegram_html": telegram_html,
-    }
-
-
-def build_v2_youtube_signal_post_message(res, display_tps=None, recipe_doc=None, chapters=None):
-    """[V2 YouTube 영문 업로드 1탭 복사 양식] Rumble과 동일한 제목(<code>)/본문(<pre>) 복사 지원."""
+def _resolve_signal_meta_inputs(res, display_tps=None, recipe_doc=None, chapters=None):
     rec = dict(recipe_doc) if isinstance(recipe_doc, dict) else {}
     base = _base_coin(rec.get("base_coin") or res.get("base_coin") or res.get("base") or res.get("symbol"))
     symbol = str(rec.get("symbol") or res.get("symbol") or f"{base}USDT").upper()
+    is_long = bool(
+        rec.get("is_long_term")
+        or res.get("is_long_term")
+        or str(rec.get("track_type") or res.get("track_type") or "").upper() == "TRACK_D"
+    )
     price = to_float(rec.get("price") or res.get("price"), 1.0)
     e_low = to_float(rec.get("entry_low") or res.get("entry_low"), price * 0.9970)
     e_high = to_float(rec.get("entry_high") or res.get("entry_high"), price * 1.0015)
@@ -649,47 +745,77 @@ def build_v2_youtube_signal_post_message(res, display_tps=None, recipe_doc=None,
     eff_chapters = list(chapters or rec.get("chapters") or [])
     if not eff_chapters:
         eff_chapters = [
-            {"t": 0.0, "label_en": f"15m Live Candle Scan · ${base}"},
-            {"t": 16.0, "label_en": "AI Neural Engine & 10-Node Telemetry"},
-            {"t": 21.6, "label_en": "Detection Zone & Strategy Invalidation"},
-            {"t": 36.0, "label_en": "TP1-TP5 Arrival & Reason Breakdown"},
-            {"t": 84.0, "label_en": "Full Map & Secret Reveal Teaser"},
+            {"t": 0.0, "label_en": f"Cover · ${base}"},
+            {"t": 2.0, "label_en": f"15m Live Candle Scan · ${base}"},
+            {"t": 18.0, "label_en": "AI Neural Engine & 10-Node Telemetry"},
+            {"t": 23.6, "label_en": "Detection Zone & Strategy Invalidation"},
+            {"t": 38.0, "label_en": "TP1-TP5 Arrival & Reason Breakdown"},
+            {"t": 86.0, "label_en": "Full Map & Secret Reveal Teaser"},
         ]
 
-    meta_in = {
+    return {
         "symbol": symbol,
         "base_coin": base,
+        "is_long_term": is_long,
         "price": price,
         "entry_low": e_low,
         "entry_high": e_high,
         "display_tps": eff_tps,
         "chapters": eff_chapters,
     }
+
+
+def build_v2_unified_signal_post_message(res, display_tps=None, recipe_doc=None, chapters=None):
+    """[V2 Rumble · YouTube 공용 영문 업로드 1탭 복사 양식 + 하단 8개국 복사 버튼]"""
+    meta_in = _resolve_signal_meta_inputs(res, display_tps=display_tps, recipe_doc=recipe_doc, chapters=chapters)
+    base = meta_in["base_coin"]
     en_meta = build_signal_youtube_meta_dict(meta_in, langs=("en",))["en"]
-    yt_title = en_meta["title"]
-    yt_desc = en_meta["description"]
-    assert_zero_tip_text(yt_title)
-    assert_zero_tip_text(yt_desc)
+    uni_title = clamp_upload_title(en_meta["title"], UPLOAD_TITLE_MAX_LEN)
+    uni_desc = en_meta["description"]
+    assert_zero_tip_text(uni_title)
+    assert_zero_tip_text(uni_desc)
+
+    payload = build_signal_copy_payload(meta_in, display_tps=meta_in["display_tps"], chapters=meta_in["chapters"])
+    reply_markup = build_multilang_copy_reply_markup(payload)
 
     telegram_html = (
-        f"<b>▶️ [YouTube 영문 업로드 1탭 복사 · ${html.escape(base)}]</b>\n"
-        f"• 사용 영상: X·럼블·유튜브 공용 영문차트 마스터 (영어 원본 · 9개국 메타 지원)\n"
-        f"• 업로드 주소: https://studio.youtube.com\n\n"
-        f"<b>1) 제목 (터치 복사)</b>\n<code>{html.escape(yt_title)}</code>\n\n"
-        f"<b>2) 본문 설명 (터치 복사)</b>\n<pre>{html.escape(yt_desc[:3000])}</pre>"
+        f"<b>📺▶️ [Rumble · YouTube 공용 영문 업로드 1탭 복사 · ${html.escape(base)}]</b>\n"
+        f"• 공용 영상: X·럼블·유튜브 영문차트 마스터 (제목 {len(uni_title)}/100자)\n"
+        f"• 업로드: https://rumble.com/upload.php · https://studio.youtube.com\n\n"
+        f"<b>1) 공용 제목 (터치 복사)</b>\n<code>{html.escape(uni_title)}</code>\n\n"
+        f"<b>2) 공용 본문 설명 (터치 복사)</b>\n<pre>{html.escape(uni_desc[:2900])}</pre>\n\n"
+        f"👇 <b>8개국 다국어 제목·설명·태그 1탭 복사 (아래 국가 버튼 터치)</b>"
     )
     return {
-        "title_en": yt_title,
-        "description_en": yt_desc,
+        "title_en": uni_title,
+        "description_en": uni_desc,
         "tags": list(en_meta.get("tags") or []),
         "telegram_html": telegram_html,
+        "reply_markup": reply_markup,
+        "copy_payload": payload,
     }
 
 
+def build_v2_rumble_signal_post_message(res, display_tps=None, recipe_doc=None, chapters=None):
+    """[V2 Rumble/YouTube 통합 호환 래퍼] 제목(<=100자)·본문 완전 통합."""
+    uni = build_v2_unified_signal_post_message(res, display_tps=display_tps, recipe_doc=recipe_doc, chapters=chapters)
+    return {
+        "title_en": uni["title_en"],
+        "description_en": uni["description_en"],
+        "telegram_html": uni["telegram_html"],
+        "reply_markup": uni["reply_markup"],
+    }
+
+
+def build_v2_youtube_signal_post_message(res, display_tps=None, recipe_doc=None, chapters=None):
+    """[V2 YouTube/Rumble 통합 호환 래퍼] 제목(<=100자)·본문 완전 통합."""
+    return build_v2_unified_signal_post_message(res, display_tps=display_tps, recipe_doc=recipe_doc, chapters=chapters)
+
+
 def build_v2_telegram_signal_bundle(
-    res, duration_sec=102.0, snapshot_path="", recipe_path="", display_tps=None, recipe_doc=None
+    res, duration_sec=104.0, snapshot_path="", recipe_path="", display_tps=None, recipe_doc=None
 ):
-    """텔레그램 관리자 알림(100% 한국어 안내 + X 버튼 + Rumble/YouTube 1탭 영문 복사) 패키지."""
+    """텔레그램 관리자 알림(100% 한국어 안내 + X 버튼 + Rumble·YouTube 공용 영문 복사 + 8개국 버튼)."""
     rec_loaded = dict(recipe_doc) if isinstance(recipe_doc, dict) else None
     if rec_loaded is None and recipe_path:
         try:
@@ -703,14 +829,13 @@ def build_v2_telegram_signal_bundle(
     base = _base_coin(res.get("base_coin") or res.get("base") or res.get("symbol"))
     symbol = str(res.get("symbol") or f"{base}USDT").upper()
     x_en_text = build_v2_x_post_message(res, display_tps=display_tps)
-    rumble_pack = build_v2_rumble_signal_post_message(res, display_tps=display_tps)
-    youtube_pack = build_v2_youtube_signal_post_message(res, display_tps=display_tps, recipe_doc=rec_loaded)
-    dur_s = round(to_float(duration_sec, 102.0), 1)
+    unified_pack = build_v2_unified_signal_post_message(res, display_tps=display_tps, recipe_doc=rec_loaded)
+    dur_s = round(to_float(duration_sec, 104.0), 1)
     lang_summary = ", ".join(LOCALE_SPEC_BY_KEY[k]["yt_code"] for k in SIGNAL_YOUTUBE_ACTIVE_LANGS)
 
     video_caption_ko = (
         f"🎬 [포착영상 V2 · 공용 영문차트 마스터] ${base} ({symbol})\n"
-        f"• 공용 용도: X / Rumble / YouTube 원본 (1920x1080 · {dur_s:.1f}s · 영어 음성 en-US)\n"
+        f"• 공용 용도: X / Rumble / YouTube 원본 (1920x1080 · {dur_s:.1f}s · 썸네일 2초 인트로 · en-US)\n"
         f"• 유튜브 다국어 오디오/메타(9종): {lang_summary} (썸네일 영문 1종 통일 · 하트 황소봇)"
     )
     x_guide_ko = (
@@ -725,12 +850,16 @@ def build_v2_telegram_signal_bundle(
         "video_caption_ko": video_caption_ko + meta_paths_note,
         "x_post_en": x_en_text,
         "x_guide_ko_html": x_guide_ko,
-        "rumble_title_en": rumble_pack["title_en"],
-        "rumble_description_en": rumble_pack["description_en"],
-        "rumble_guide_ko_html": rumble_pack["telegram_html"],
-        "youtube_title_en": youtube_pack["title_en"],
-        "youtube_description_en": youtube_pack["description_en"],
-        "youtube_guide_ko_html": youtube_pack["telegram_html"],
+        "unified_title_en": unified_pack["title_en"],
+        "unified_description_en": unified_pack["description_en"],
+        "unified_guide_ko_html": unified_pack["telegram_html"],
+        "multilang_reply_markup": unified_pack["reply_markup"],
+        "rumble_title_en": unified_pack["title_en"],
+        "rumble_description_en": unified_pack["description_en"],
+        "rumble_guide_ko_html": unified_pack["telegram_html"],
+        "youtube_title_en": unified_pack["title_en"],
+        "youtube_description_en": unified_pack["description_en"],
+        "youtube_guide_ko_html": unified_pack["telegram_html"],
     }
 
 
@@ -753,9 +882,10 @@ def get_signal_thumbnail_copy(lang_key="en", tp5_pct=0.0):
 
 
 def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS):
-    """포착영상 V2용 다국어 YouTube 메타(A1+A3 통일: 감지가격 + 최대 결과값 TP5% + 조건 추후 공개 + 챕터)."""
+    """포착영상 V2용 Rumble·YouTube 통합 다국어 메타 (사용자 확정 문구 · 제목 <=100자 · 팁 0% · 번체 zh-TW)."""
     base = _base_coin(recipe_doc.get("base_coin") or recipe_doc.get("symbol"))
-    symbol = str(recipe_doc.get("symbol") or f"{base}USDT")
+    symbol = str(recipe_doc.get("symbol") or f"{base}USDT").upper()
+    is_long = bool(recipe_doc.get("is_long_term") or str(recipe_doc.get("track_type", "")).upper() == "TRACK_D")
     price = to_float(recipe_doc.get("price"), 1.0)
     e_low = to_float(recipe_doc.get("entry_low"), price * 0.9970)
     e_high = to_float(recipe_doc.get("entry_high"), price * 1.0015)
@@ -765,36 +895,53 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
     tp5_px_s = str(tps[4].get("price_str") or _fmt_price_local(price * (1.0 + tp5_pct / 100.0))) if len(tps) >= 5 else _fmt_price_local(price)
     chapters = list(recipe_doc.get("chapters") or [])
     ts_lines = "\n".join(f"{_fmt_timestamp(c.get('t', 0))} {c.get('label_en', '')}" for c in chapters)
+    ch_block_en = f"Chapters:\n{ts_lines}\n\n" if ts_lines else ""
+    hashtags_en = f"#{base} #Crypto #Altcoin #Bybit #CryptoScanner #ChartAnalysis #BCS"
+    lt_t_en = "[Long-Term] " if is_long else ""
+    lt_b_en = "[Long-Term Strategy Detected]\n" if is_long else ""
+    lt_t_ja = "[長期] " if is_long else ""
+    lt_t_de = "[Langfrist] " if is_long else ""
+    lt_t_zh = "[長線] " if is_long else ""
+    lt_t_es = "[Largo Plazo] " if is_long else ""
+    lt_t_ar = "[طويل المدى] " if is_long else ""
+    lt_t_fr = "[Long Terme] " if is_long else ""
+    lt_t_ru = "[Долгосрок] " if is_long else ""
+    lt_t_pt = "[Longo Prazo] " if is_long else ""
+    lt_t_ko = "[장기] " if is_long else ""
 
     all_meta = {
         "en": {
             "locale": "en-US",
             "yt_code": "en",
-            "title": f"${base}USDT.P Live Detection · Max Result TP5 (+{tp5_pct:.0f}% Ref) | {BRAND_NAME}",
+            "title": f"{lt_t_en}${base} ({symbol}) Live Detection · Max TP5 +{tp5_pct:.1f}% Result | {BRAND_NAME}",
             "description": (
-                f"Live scanner detection alert on ${base}USDT.P ({symbol}).\n"
+                f"{lt_b_en}🔺 Live Scanner Detection on {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
                 f"- Detected Price: {e_low_s} ~ {e_high_s} USDT\n"
                 f"- Max Reference Result (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"Check the full 15m chart progression inside this video.\n"
-                f"The exact scanner conditions that detected this coin will be revealed in our upcoming result video! Subscribe and turn on notifications.\n\n"
-                f"Chapters:\n{ts_lines}\n\n"
-                f"Scanner data output simulation only. Not financial advice (NFA). Follow {WATERMARK_HANDLE}."
+                f"Check the exact details inside this video!\n"
+                f"- Subscribe and turn on notifications to watch live videos in real time.\n\n"
+                f"{ch_block_en}"
+                f"{hashtags_en}\n\n"
+                f"{RUMBLE_DISCLAIMER_EN_COPY} (NFA) Follow {WATERMARK_HANDLE}."
             ),
             "tags": [base, symbol, "Crypto", "Bybit", "Futures", "Altcoin", "CryptoScanner", BRAND_NAME],
-            "ko_summary": f"${base} 영문 원본 (감지가격 + 최대 결과값 TP5 +{tp5_pct:.0f}% · 조건 추후 공개)",
+            "ko_summary": f"${base} 영문 공용 (감지가격 + 최대 TP5 +{tp5_pct:.1f}% 결과값)",
         },
         "ja": {
             "locale": "ja-JP",
             "yt_code": "ja",
-            "title": f"${base}USDT.P 速報 · 最大目標値 TP5 (+{tp5_pct:.0f}% 参考) | {BRAND_NAME}",
+            "title": f"{lt_t_ja}${base} ({symbol}) スキャナー検出 · 最大TP5 +{tp5_pct:.1f}% 結果値 | {BRAND_NAME}",
             "description": (
-                f"${base}USDT.P ({symbol}) リアルタイム検出アラート。\n"
+                f"🔺 {BRAND_FULL} ({BRAND_NAME}) リアルタイムスキャナー検出\n\n"
+                f"${base} ({symbol})\n"
                 f"- 検出価格帯: {e_low_s} ~ {e_high_s} USDT\n"
                 f"- 最大参考結果値 (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"詳細な15分足チャート推移は動画本編をご確認ください。\n"
-                f"この銘柄がスキャナーに検出された正確な条件は、今後の結果動画で初公開予定です！チャンネル登録と通知オンをお忘れなく。\n\n"
-                f"チャプター:\n{ts_lines}\n\n"
-                f"スキャナーデータのシミュレーションであり投資助言ではありません(NFA)。{WATERMARK_HANDLE}"
+                f"正確な内容は動画本編でご確認ください！\n"
+                f"- チャンネル登録と通知オンでリアルタイム動画をすぐにご覧いただけます。\n\n"
+                + (f"チャプター:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #仮想通貨 #バイビット #アルトコイン #チャート分析 #BCS\n\n"
+                f"本アカウントの検出価格・SL・参考抵抗線(TP)はスキャナーのアルゴリズム出力結果であり、特定資産の売買推奨や収益保証ではありません(NFA)。{WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "仮想通貨", "バイビット", "アルトコイン", "テクニカル分析", BRAND_NAME],
             "ko_summary": f"${base} 일본어 (ja-JP · 1군)",
@@ -802,15 +949,17 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
         "de": {
             "locale": "de-DE",
             "yt_code": "de",
-            "title": f"${base}USDT.P Live-Signal · Maximalwert TP5 (+{tp5_pct:.0f}% Ref.) | {BRAND_NAME}",
+            "title": f"{lt_t_de}${base} ({symbol}) Scanner-Signal · Max TP5 +{tp5_pct:.1f}% Ergebnis | {BRAND_NAME}",
             "description": (
-                f"Live-Scanner-Erkennung für ${base}USDT.P ({symbol}).\n"
+                f"🔺 Live-Scanner-Erkennung auf {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
                 f"- Erkannter Preis: {e_low_s} ~ {e_high_s} USDT\n"
                 f"- Maximaler Referenzwert (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"Sieh dir den vollständigen 15m-Chartverlauf im Video an.\n"
-                f"Die genauen Scanner-Bedingungen werden im kommenden Ergebnisvideo enthüllt! Jetzt abonnieren und Glocke aktivieren.\n\n"
-                f"Kapitel:\n{ts_lines}\n\n"
-                f"Nur Scanner-Datensimulation. Keine Anlageberatung (NFA). {WATERMARK_HANDLE}"
+                f"Sieh dir alle genauen Details direkt im Video an!\n"
+                f"- Abonniere den Kanal und aktiviere die Glocke, um Live-Videos in Echtzeit zu sehen.\n\n"
+                + (f"Kapitel:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Krypto #Altcoin #Bybit #Chartanalyse #BCS\n\n"
+                f"Erkannter Preis, SL und TP-Referenzwerte sind reine Scanner-Datenausgaben und keine Anlageberatung oder Gewinngarantie (NFA). {WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "Krypto", "Bybit", "Futures", "Chartanalyse", "Altcoin", BRAND_NAME],
             "ko_summary": f"${base} 독일어 (de-DE · 1군)",
@@ -818,15 +967,17 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
         "zh_tw": {
             "locale": "zh-TW",
             "yt_code": "zh-TW",
-            "title": f"${base}USDT.P 即時偵測 · 最大參考目標 TP5 (+{tp5_pct:.0f}%) | {BRAND_NAME}",
+            "title": f"{lt_t_zh}${base} ({symbol}) 掃描器即時偵測 · 最大 TP5 +{tp5_pct:.1f}% 結果值 | {BRAND_NAME}",
             "description": (
-                f"${base}USDT.P ({symbol}) 掃描器即時偵測播報。\n"
+                f"🔺 {BRAND_FULL} ({BRAND_NAME}) 即時掃描器偵測\n\n"
+                f"${base} ({symbol})\n"
                 f"- 偵測價位區間：{e_low_s} ~ {e_high_s} USDT\n"
                 f"- 最大參考結果值 (TP5)：+{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"完整 15 分鐘 K 線走勢請見影片內容。\n"
-                f"此幣種被掃描器偵測到的關鍵條件，將於後續成果影片首度公開！歡迎訂閱並開啟通知。\n\n"
-                f"章節時間軸：\n{ts_lines}\n\n"
-                f"純屬量化數據模擬，不構成任何投資建議 (NFA)。{WATERMARK_HANDLE}"
+                f"詳細內容請直接觀看完整影片！\n"
+                f"- 訂閱頻道並開啟小鈴鐺，即可第一時間收看即時影片。\n\n"
+                + (f"章節時間軸：\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #加密貨幣 #Bybit #山寨幣 #技術分析 #BCS\n\n"
+                f"本帳號標示之偵測價、止損與參考阻力位(TP)僅為演算法掃描器輸出結果，不構成任何投資建議或收益保證，數位資產具本金虧損風險，請審慎評估(NFA)。{WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "加密貨幣", "Bybit", "合約交易", "技術分析", "山寨幣", BRAND_NAME],
             "ko_summary": f"${base} 번체 중국어 (zh-TW · 1군 · 간체 금지)",
@@ -834,15 +985,17 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
         "es": {
             "locale": "es-419",
             "yt_code": "es-419",
-            "title": f"Alerta ${base}USDT.P · Resultado Máx. TP5 (+{tp5_pct:.0f}% Ref.) | {BRAND_NAME}",
+            "title": f"{lt_t_es}${base} ({symbol}) Detección en Vivo · Máx TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
             "description": (
-                f"Alerta de detección en tiempo real para ${base}USDT.P ({symbol}).\n"
+                f"🔺 Detección en tiempo real en {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
                 f"- Precio detectado: {e_low_s} ~ {e_high_s} USDT\n"
                 f"- Resultado máximo de referencia (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"Revisa el desarrollo completo del gráfico de 15m en este video.\n"
-                f"¡Las condiciones exactas de detección se revelarán en el próximo video de resultados! Suscríbete y activa las notificaciones.\n\n"
-                f"Capítulos:\n{ts_lines}\n\n"
-                f"Solo simulación de datos del escáner. No es asesoramiento financiero (NFA). {WATERMARK_HANDLE}"
+                f"¡Consulta los detalles exactos dentro de este video!\n"
+                f"- Suscríbete y activa las notificaciones para ver los videos en tiempo real.\n\n"
+                + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Cripto #Altcoin #Bybit #AnalisisTecnico #BCS\n\n"
+                f"El precio detectado, SL y niveles TP son únicamente salidas algorítmicas del escáner y no constituyen asesoramiento financiero ni garantía de rendimientos (NFA). {WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "Cripto", "Bybit", "Futuros", "AnalisisTecnico", "Altcoins", BRAND_NAME],
             "ko_summary": f"${base} 스페인어 (es-419 / es-MX · 2군)",
@@ -850,15 +1003,17 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
         "ar": {
             "locale": "ar-XA",
             "yt_code": "ar",
-            "title": f"رصد ${base}USDT.P · أقصى نتيجة مرجعية TP5 (+{tp5_pct:.0f}%) | {BRAND_NAME}",
+            "title": f"{lt_t_ar}${base} ({symbol}) رصد مباشر · أقصى نتيجة TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
             "description": (
-                f"تنبيه رصد مباشر لعملة ${base}USDT.P ({symbol}).\n"
+                f"🔺 رصد مباشر عبر ماسح {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
                 f"- سعر الرصد: {e_low_s} ~ {e_high_s} USDT\n"
                 f"- أقصى نتيجة مرجعية (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"شاهد تفاصيل حركة شارت 15 دقيقة كاملة داخل الفيديو.\n"
-                f"سيتم الكشف عن شروط الرصد الدقيقة في فيديو النتائج القادم! اشترك وفعّل جرس التنبيهات.\n\n"
-                f"الفصول:\n{ts_lines}\n\n"
-                f"محاكاة بيانات الماسح فقط وليست نصيحة استثمارية (NFA). {WATERMARK_HANDLE}"
+                f"شاهد التفاصيل الدقيقة بالكامل داخل هذا الفيديو!\n"
+                f"- اشترك وفعّل جرس التنبيهات لمشاهدة الفيديوهات المباشرة فور صدورها.\n\n"
+                + (f"الفصول:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #كريبتو #عملات_رقمية #بايبت #تحليل_فني #BCS\n\n"
+                f"أسعار الرصد ووقف الخسارة ومستويات المقاومة المرجعية (TP) هي مخرجات خوارزمية فقط ولا تعد نصيحة استثمارية أو ضماناً للأرباح (NFA). {WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "كريبتو", "عملات_رقمية", "بايبت", "تحليل_فني", BRAND_NAME],
             "ko_summary": f"${base} 아랍어 (ar-XA / ar-SA · 2군)",
@@ -866,15 +1021,17 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
         "fr": {
             "locale": "fr-FR",
             "yt_code": "fr",
-            "title": f"Alerte ${base}USDT.P · Résultat Max TP5 (+{tp5_pct:.0f}% Réf.) | {BRAND_NAME}",
+            "title": f"{lt_t_fr}${base} ({symbol}) Détection Live · Max TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
             "description": (
-                f"Alerte de détection en direct sur ${base}USDT.P ({symbol}).\n"
+                f"🔺 Détection en direct sur {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
                 f"- Prix détecté : {e_low_s} ~ {e_high_s} USDT\n"
                 f"- Résultat maximal de référence (TP5) : +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"Découvrez l'évolution complète du graphique 15m dans cette vidéo.\n"
-                f"Les conditions exactes du scanner seront révélées dans notre prochaine vidéo de résultats ! Abonnez-vous.\n\n"
-                f"Chapitres:\n{ts_lines}\n\n"
-                f"Simulation de données uniquement. Ceci n'est pas un conseil financier (NFA). {WATERMARK_HANDLE}"
+                f"Découvrez tous les détails exacts dans cette vidéo !\n"
+                f"- Abonnez-vous et activez les notifications pour voir les vidéos en temps réel.\n\n"
+                + (f"Chapitres:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Crypto #Altcoin #Bybit #AnalyseTechnique #BCS\n\n"
+                f"Le prix détecté, le SL et les niveaux TP sont uniquement des sorties algorithmiques du scanner et ne constituent ni un conseil financier ni une garantie de gain (NFA). {WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "Crypto", "Bybit", "Futures", "AnalyseTechnique", "Altcoin", BRAND_NAME],
             "ko_summary": f"${base} 프랑스어 (fr-FR · 2군)",
@@ -882,15 +1039,17 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
         "ru": {
             "locale": "ru-RU",
             "yt_code": "ru",
-            "title": f"Сигнал ${base}USDT.P · Макс. результат TP5 (+{tp5_pct:.0f}%) | {BRAND_NAME}",
+            "title": f"{lt_t_ru}${base} ({symbol}) Сигнал сканера · Макс TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
             "description": (
-                f"Живой сигнал сканера по ${base}USDT.P ({symbol}).\n"
+                f"🔺 Живое обнаружение на {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
                 f"- Цена обнаружения: {e_low_s} ~ {e_high_s} USDT\n"
                 f"- Максимальный ориентир (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"Полную динамику 15-минутного графика смотрите в видео.\n"
-                f"Точные условия срабатывания сканера будут раскрыты в следующем итоговом видео! Подпишитесь и включите уведомления.\n\n"
-                f"Таймкоды:\n{ts_lines}\n\n"
-                f"Только симуляция данных сканера. Не является финансовой рекомендацией (NFA). {WATERMARK_HANDLE}"
+                f"Смотрите точные подробности внутри этого видео!\n"
+                f"- Подпишитесь и включите уведомления, чтобы смотреть видео в реальном времени.\n\n"
+                + (f"Таймкоды:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Крипто #Альткоины #Bybit #Теханализ #BCS\n\n"
+                f"Указанные цены обнаружения, SL и уровни TP являются алгоритмическими данными сканера и не являются финансовой рекомендацией или гарантией дохода (NFA). {WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "Крипто", "Bybit", "Фьючерсы", "Теханализ", "Альткоины", BRAND_NAME],
             "ko_summary": f"${base} 러시아어 (ru-RU · 3군)",
@@ -898,15 +1057,17 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
         "pt_br": {
             "locale": "pt-BR",
             "yt_code": "pt-BR",
-            "title": f"Alerta ${base}USDT.P · Resultado Máx. TP5 (+{tp5_pct:.0f}% Ref.) | {BRAND_NAME}",
+            "title": f"{lt_t_pt}${base} ({symbol}) Detecção ao Vivo · Máx TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
             "description": (
-                f"Alerta de detecção ao vivo em ${base}USDT.P ({symbol}).\n"
+                f"🔺 Detecção em tempo real no {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
                 f"- Preço detectado: {e_low_s} ~ {e_high_s} USDT\n"
                 f"- Resultado máximo de referência (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"Confira a evolução completa do gráfico de 15m no vídeo.\n"
-                f"As condições exatas de detecção serão reveladas no próximo vídeo de resultados! Inscreva-se e ative o sininho.\n\n"
-                f"Capítulos:\n{ts_lines}\n\n"
-                f"Apenas simulação de dados do scanner. Não é recomendação financeira (NFA). {WATERMARK_HANDLE}"
+                f"Confira todos os detalhes exatos dentro deste vídeo!\n"
+                f"- Inscreva-se e ative as notificações para assistir aos vídeos em tempo real.\n\n"
+                + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Cripto #Altcoins #Bybit #AnaliseTecnica #BCS\n\n"
+                f"Preço detectado, SL e níveis de resistência (TP) são apenas saídas algorítmicas do scanner e não constituem recomendação de investimento nem garantia de retorno (NFA). {WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "Cripto", "Bybit", "Futuros", "AnaliseTecnica", "Altcoins", BRAND_NAME],
             "ko_summary": f"${base} 포르투갈어 브라질 (pt-BR · 3군)",
@@ -914,15 +1075,17 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
         "ko": {
             "locale": "ko-KR",
             "yt_code": "ko",
-            "title": f"${base}USDT.P 실시간 포착 · 최대 결과값 TP5 (+{tp5_pct:.0f}% 참고) | {BRAND_NAME}",
+            "title": f"{lt_t_ko}${base} ({symbol}) 스캐너 감지 · 최대 TP5 +{tp5_pct:.1f}% 결과값 | {BRAND_NAME}",
             "description": (
-                f"${base}USDT.P ({symbol}) 실시간 스캐너 포착 브리핑입니다.\n"
+                f"🔺 {BRAND_FULL}({BRAND_NAME}) 실시간 스캐너 포착\n\n"
+                f"${base} ({symbol})\n"
                 f"- 감지가격: {e_low_s} ~ {e_high_s} USDT\n"
-                f"- 최대 결과값 (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
-                f"자세한 15분봉 실시간 차트 흐름은 영상에서 확인하시고,\n"
-                f"이 종목이 스캐너에 감지된 정확한 조건은 추후 결과 영상에서 최초 공개 예정입니다! 구독과 알림 설정 부탁드립니다.\n\n"
-                f"타임라인:\n{ts_lines}\n\n"
-                f"본 영상은 투자 권유가 아닌 스캐너 데이터 결과값 시뮬레이션입니다(NFA). {WATERMARK_HANDLE}"
+                f"- 최대 참고 결과값 (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
+                f"영상에서 정확한 내용을 확인하세요!\n"
+                f"- 구독과 알림 설정을 하시면 실시간 영상을 확인할 수 있습니다.\n\n"
+                + (f"타임라인:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #바이비트 #알트코인 #선물차트 #스캐너 #BCS\n\n"
+                f"본 계정의 감지가격·SL·참고 저항선(TP)은 알고리즘 스캐너 출력 결과이며 특정 자산 매매 권유나 수익 보장이 아닙니다(NFA). {WATERMARK_HANDLE}"
             ),
             "tags": [base, symbol, "바이비트", "알트코인", "선물차트", "스캐너", BRAND_NAME],
             "ko_summary": f"${base} 한국어 기준",
@@ -932,6 +1095,7 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
     selected = {}
     for lang_key in langs:
         blk = dict(all_meta.get(lang_key) or all_meta["en"])
+        blk["title"] = clamp_upload_title(blk["title"], UPLOAD_TITLE_MAX_LEN)
         assert_zero_tip_text(blk["title"])
         assert_zero_tip_text(blk["description"])
         if lang_key == "zh_tw" and contains_simplified_cn(blk["title"] + blk["description"]):
@@ -1073,7 +1237,7 @@ def build_report_x_copy_v2(mode, bundle):
         m2 = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} {to_float(p.get('sl_pct')):.1f}%" for p in m2_list)
         x_en = (
             f"📊 Monday Review — TOP 2 ({t2}) & 2 Regret Stops ({m2})\n\n"
-            "Before charts, live candle replay, TP3 condition reveal & 24H postmortem path inside!\n"
+            "Live candle replay, TP3 condition reveal & 24H postmortem path inside!\n"
             "Did you find these scanner outputs helpful?\n\n"
             "#Crypto #Altcoin\n\n"
             f"{X_DISCLAIMER_EN_COPY}"
@@ -1084,74 +1248,49 @@ def build_report_x_copy_v2(mode, bundle):
     return {"en": x_en}
 
 
-def build_report_rumble_copy_v2(mode, bundle):
-    """TOP3 / Monday 공용 Rumble 영어 원문 + 한국어 1탭 복사 헤더."""
-    m = str(mode or "top3").strip().lower()
-    date_str = str(bundle.get("date_str") or "")
-    if m == "top3":
-        picks = list(bundle.get("picks") or [])[:3]
-        syms_str = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} +{to_float(p.get('peak_pct')):.1f}%" for p in picks)
-        title_en = f"TOP 3 PEAK Winners ({syms_str}) | Scanner Conditions Revealed | {BRAND_FULL}"
-        desc_en = (
-            f"🏆 {BRAND_FULL} — Weekly TOP 3 PEAK Showcase ({date_str})\n"
-            f"{syms_str}\n\n"
-            "Watch the Before charts, live Bybit candle replay, and exact scanner condition reveal when each target clears TP3.\n"
-            "Did you find these scanner outputs helpful?\n\n"
-            "#Crypto #Altcoins #Bybit #CryptoScanner #ChartReplay #BCS\n\n"
-            f"{RUMBLE_DISCLAIMER_EN_COPY}"
-        )
-    else:
-        t2 = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} +{to_float(p.get('peak_pct')):.1f}%" for p in (bundle.get("top2") or [])[:2])
-        m2 = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} {to_float(p.get('sl_pct')):.1f}%" for p in (bundle.get("missed2") or [])[:2])
-        title_en = f"Weekly Review ({date_str}): TOP 2 ({t2}) & 2 Missed Stops ({m2}) | {BRAND_FULL}"
-        desc_en = (
-            f"📊 {BRAND_FULL} — Monday Quantitative Review ({date_str})\n"
-            f"▲ TOP 2 PEAK: {t2}\n"
-            f"▼ Regret 2 SL: {m2}\n\n"
-            "Same unified chart replay, TP3 condition unlock, and 24H post-stop path review.\n"
-            "Did you find these scanner outputs helpful?\n\n"
-            "#Crypto #WeeklyReview #Bybit #RiskManagement #Altcoins #BCS\n\n"
-            f"{RUMBLE_DISCLAIMER_EN_COPY}"
-        )
-    assert_zero_tip_text(title_en)
-    assert_zero_tip_text(desc_en)
-    tg_html = (
-        f"<b>📺 [Rumble 영문 업로드 1탭 복사 · {'3종목 TOP 3' if m == 'top3' else '주간 TOP2+아쉬운2'}]</b>\n"
-        f"• 사용 영상: X·럼블·유튜브 공용 영문차트 마스터 (영어 음성)\n"
-        f"• 업로드 주소: https://rumble.com/upload.php\n\n"
-        f"<b>1) 제목 (터치 복사)</b>\n<code>{html.escape(title_en)}</code>\n\n"
-        f"<b>2) 본문 설명 (터치 복사)</b>\n<pre>{html.escape(desc_en)}</pre>"
-    )
-    return {"title_en": title_en, "description_en": desc_en, "telegram_html": tg_html}
-
-
-def build_report_youtube_copy_v2(mode, bundle, meta_i18n=None):
-    """TOP3 / Monday 공용 YouTube 영문 원본 1탭 복사 (Rumble 동일 형식)."""
+def build_report_unified_copy_v2(mode, bundle, meta_i18n=None):
+    """TOP3 / Monday 공용 Rumble · YouTube 통합 영문 복사 + 8개국 개별 버튼."""
     m = str(mode or (bundle or {}).get("mode") or "top3").strip().lower()
     en_meta = dict((meta_i18n or {}).get("en") or {})
     if not en_meta.get("title") or not en_meta.get("description"):
         en_meta = build_report_youtube_meta_dict(bundle or {}, mode=m, langs=("en",))["en"]
-    title_en = str(en_meta.get("title") or "")
+    title_en = clamp_upload_title(str(en_meta.get("title") or ""), UPLOAD_TITLE_MAX_LEN)
     desc_en = str(en_meta.get("description") or "")
     assert_zero_tip_text(title_en)
     assert_zero_tip_text(desc_en)
+    payload = build_report_copy_payload(m, bundle or {})
+    reply_markup = build_multilang_copy_reply_markup(payload)
+    mode_tag = "3종목 TOP 3" if m == "top3" else "주간 TOP2+아쉬운2"
     tg_html = (
-        f"<b>▶️ [YouTube 영문 업로드 1탭 복사 · {'3종목 TOP 3' if m == 'top3' else '주간 TOP2+아쉬운2'}]</b>\n"
-        f"• 사용 영상: X·럼블·유튜브 공용 영문차트 마스터 (영어 원본 · 9개국 메타 지원)\n"
-        f"• 업로드 주소: https://studio.youtube.com\n\n"
-        f"<b>1) 제목 (터치 복사)</b>\n<code>{html.escape(title_en)}</code>\n\n"
-        f"<b>2) 본문 설명 (터치 복사)</b>\n<pre>{html.escape(desc_en[:3000])}</pre>"
+        f"<b>📺▶️ [Rumble · YouTube 공용 영문 업로드 1탭 복사 · {mode_tag}]</b>\n"
+        f"• 공용 영상: X·럼블·유튜브 영문차트 마스터 (제목 {len(title_en)}/100자)\n"
+        f"• 업로드: https://rumble.com/upload.php · https://studio.youtube.com\n\n"
+        f"<b>1) 공용 제목 (터치 복사)</b>\n<code>{html.escape(title_en)}</code>\n\n"
+        f"<b>2) 공용 본문 설명 (터치 복사)</b>\n<pre>{html.escape(desc_en[:2900])}</pre>\n\n"
+        f"👇 <b>8개국 다국어 제목·설명·태그 1탭 복사 (아래 국가 버튼 터치)</b>"
     )
     return {
         "title_en": title_en,
         "description_en": desc_en,
         "tags": list(en_meta.get("tags") or []),
         "telegram_html": tg_html,
+        "reply_markup": reply_markup,
+        "copy_payload": payload,
     }
 
 
+def build_report_rumble_copy_v2(mode, bundle, meta_i18n=None):
+    """TOP3 / Monday 공용 Rumble·YouTube 통합 호환 래퍼."""
+    return build_report_unified_copy_v2(mode, bundle, meta_i18n=meta_i18n)
+
+
+def build_report_youtube_copy_v2(mode, bundle, meta_i18n=None):
+    """TOP3 / Monday 공용 YouTube·Rumble 통합 호환 래퍼."""
+    return build_report_unified_copy_v2(mode, bundle, meta_i18n=meta_i18n)
+
+
 def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUTUBE_ACTIVE_LANGS):
-    """TOP3 / Monday 공용 다국어 9개 활성 로케일(+선택 ko) YouTube 메타 생성 (팁 0% · 번체 zh-TW)."""
+    """TOP3 / Monday 공용 Rumble·YouTube 통합 9개 활성 로케일(+선택 ko) 메타 (제목 <=100자 · 팁 0% · 번체 zh-TW)."""
     m = str(mode or report_bundle.get("mode") or "top3").strip().lower()
     date_str = str(report_bundle.get("date_str") or "")
     chapters = list(report_bundle.get("chapters") or [])
@@ -1159,104 +1298,152 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
 
     if m == "top3":
         picks = list(report_bundle.get("picks") or [])[:3]
-        syms_str = ", ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))}" for p in picks) or "$ALT"
+        syms_pct_int = " | ".join(
+            f"${_base_coin(p.get('base_coin') or p.get('symbol'))} +{to_float(p.get('peak_pct', p.get('max_favorable_pct'))):.0f}%"
+            for p in picks
+        ) or "$ALT"
+        syms_pct_full = " | ".join(
+            f"${_base_coin(p.get('base_coin') or p.get('symbol'))} +{to_float(p.get('peak_pct', p.get('max_favorable_pct'))):.1f}%"
+            for p in picks
+        ) or "$ALT"
         all_meta = {
             "en": {
                 "locale": "en-US", "yt_code": "en",
-                "title": f"TOP 3 PEAK WINNERS ({syms_str}) · Scanner Conditions Revealed | {BRAND_NAME}",
+                "title": f"TOP 3 PEAK Winners ({syms_pct_int}) · Scanner Conditions First Revealed | {BRAND_NAME}",
                 "description": (
-                    f"Realized PEAK showcase ({date_str}): {syms_str}.\n"
-                    f"Watch the Before snapshot, live candle replay past TP1-TP3, and full scanner condition reveal at TP3.\n\n"
-                    f"Chapters:\n{ts_lines}\n\nData review only. Not financial advice (NFA). {WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK Showcase ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"Watch the live Bybit candle replay past TP1-TP3 and the exact scanner conditions unlocked when each target breaks TP3!\n"
+                    f"Subscribe and turn on notifications for the next breakout scan.\n\n"
+                    + (f"Chapters:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Crypto #Altcoins #Bybit #CryptoScanner #ChartReplay #BCS\n\n"
+                    f"{RUMBLE_DISCLAIMER_EN_COPY} (NFA) Follow {WATERMARK_HANDLE}."
                 ),
                 "tags": ["Crypto", "Bybit", "Top3", "Altcoins", "QuantScanner", BRAND_NAME],
             },
             "ko": {
                 "locale": "ko-KR", "yt_code": "ko",
-                "title": f"실전 TOP 3 최고점 달성 ({syms_str}) · 스캐너 포착 조건 공개 | {BRAND_NAME}",
+                "title": f"TOP 3 최고점 달성 ({syms_pct_int}) · 스캐너 감지 조건 최초 공개 | {BRAND_NAME}",
                 "description": (
-                    f"{date_str} 실전 TOP 3 ({syms_str}) 최고점 달성 복기입니다.\n"
-                    f"Before 스냅샷부터 TP1~TP3 실전 리플레이, 스캐너 포착 조건 최초 공개까지 한 번에 확인하세요.\n\n"
-                    f"타임라인:\n{ts_lines}\n\n투자 권유가 아닌 스캐너 데이터 복기입니다(NFA). {WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — 실전 TOP 3 최고점 달성 ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"TP1~TP3 실전 바이비트 캔들 리플레이와 TP3 돌파 시 최초 공개되는 스캐너 감지 조건을 확인하세요!\n"
+                    f"구독과 알림 설정으로 다음 실시간 스캔을 받아보세요.\n\n"
+                    + (f"타임라인:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#바이비트 #알트코인 #TOP3 #퀀트스캐너 #실전복기 #BCS\n\n"
+                    f"본 계정의 감지가격·SL·참고 저항선(TP)은 알고리즘 스캐너 출력 결과이며 투자 권유나 수익 보장이 아닙니다(NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["바이비트", "알트코인", "TOP3", "퀀트스캐너", "실전복기", BRAND_NAME],
             },
             "ja": {
                 "locale": "ja-JP", "yt_code": "ja",
-                "title": f"実績 TOP 3 最高値達成 ({syms_str}) · 検出条件を公開 | {BRAND_NAME}",
+                "title": f"TOP 3 最高値達成 ({syms_pct_int}) · スキャナー検出条件を初公開 | {BRAND_NAME}",
                 "description": (
-                    f"{date_str} 実績ハイライト ({syms_str})。\n"
-                    f"BeforeスナップショットからTP1〜TP3実戦リプレイ、そしてTP3到達時のスキャナー検出条件を公開します。\n\n"
-                    f"チャプター:\n{ts_lines}\n\n投資助言ではありません(NFA)。{WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — 実績 TOP 3 ハイライト ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"TP1〜TP3の実戦バイビット足リプレイと、TP3突破時に初公開されるスキャナー検出条件をご確認ください！\n"
+                    f"チャンネル登録と通知オンで次のブレイクアウト検出をお見逃しなく。\n\n"
+                    + (f"チャプター:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#仮想通貨 #バイビット #アルトコイン #TOP3 #チャート分析 #BCS\n\n"
+                    f"本アカウントの検出価格・SL・参考抵抗線(TP)はアルゴリズム出力データであり投資助言や収益保証ではありません(NFA)。{WATERMARK_HANDLE}"
                 ),
                 "tags": ["仮想通貨", "バイビット", "アルトコイン", "週間レビュー", BRAND_NAME],
             },
             "de": {
                 "locale": "de-DE", "yt_code": "de",
-                "title": f"TOP 3 PEAK-GEWINNER ({syms_str}) · Scanner-Bedingungen enthüllt | {BRAND_NAME}",
+                "title": f"TOP 3 PEAK ({syms_pct_int}) · Scanner-Bedingungen erstmals enthüllt | {BRAND_NAME}",
                 "description": (
-                    f"Performance-Showcase ({date_str}) für {syms_str}: Before-Snapshot, Live-Kerzen-Replay und Bedingungsanalyse bei TP3.\n\n"
-                    f"Kapitel:\n{ts_lines}\n\nKeine Anlageberatung (NFA). {WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK Showcase ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"Sieh dir das Live-Bybit-Kerzen-Replay durch TP1-TP3 und die exakten Scanner-Bedingungen an, die ab TP3 erstmals enthüllt werden!\n"
+                    f"Abonniere und aktiviere die Glocke für den nächsten Breakout-Scan.\n\n"
+                    + (f"Kapitel:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Krypto #Altcoins #Bybit #Top3 #ChartReplay #BCS\n\n"
+                    f"Alle Angaben sind reine Scanner-Datenausgaben und keine Anlageberatung oder Gewinngarantie (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["Krypto", "Bybit", "Top3", "Futures", "Scanner", BRAND_NAME],
             },
             "zh_tw": {
                 "locale": "zh-TW", "yt_code": "zh-TW",
-                "title": f"實戰 TOP 3 飆漲精選 ({syms_str}) · 掃描器偵測條件公開 | {BRAND_NAME}",
+                "title": f"TOP 3 飆漲高點 ({syms_pct_int}) · 掃描器偵測條件首度公開 | {BRAND_NAME}",
                 "description": (
-                    f"{date_str} 實戰精選復盤 ({syms_str})。\n"
-                    f"完整呈現偵測前快照、實戰 K 線回放，以及突破 TP3 時公開的掃描器關鍵條件。\n\n"
-                    f"章節時間軸：\n{ts_lines}\n\n純屬量化數據復盤，不構成任何投資建議 (NFA)。{WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — 實戰 TOP 3 高點精選 ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"完整觀看 Bybit 即時 K 線回放突破 TP1-TP3，以及達成 TP3 時首度公開的掃描器關鍵偵測條件！\n"
+                    f"訂閱頻道並開啟小鈴鐺，第一時間追蹤下次突破掃描。\n\n"
+                    + (f"章節時間軸：\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#加密貨幣 #Bybit #山寨幣 #TOP3 #量化復盤 #BCS\n\n"
+                    f"本帳號標示之偵測價、止損與參考目標僅為演算法輸出數據，不構成任何投資建議或收益保證(NFA)。{WATERMARK_HANDLE}"
                 ),
                 "tags": ["加密貨幣", "Bybit", "山寨幣", "量化復盤", "技術分析", BRAND_NAME],
             },
             "es": {
                 "locale": "es-419", "yt_code": "es-419",
-                "title": f"TOP 3 Máximos ({syms_str}) · Condiciones del Escáner Reveladas | {BRAND_NAME}",
+                "title": f"TOP 3 Máximos ({syms_pct_int}) · Condiciones Reveladas por 1ª Vez | {BRAND_NAME}",
                 "description": (
-                    f"Resumen de los 3 mayores picos reales ({date_str}): {syms_str}.\n"
-                    f"Revisa la captura inicial, el replay de velas TP1-TP3 y las condiciones exactas reveladas.\n\n"
-                    f"Capítulos:\n{ts_lines}\n\nSolo simulación de datos. No es asesoramiento financiero (NFA). {WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"¡Mira el replay real de velas de Bybit superando TP1-TP3 y las condiciones exactas del escáner reveladas por primera vez al romper TP3!\n"
+                    f"Suscríbete y activa las notificaciones para el próximo escaneo.\n\n"
+                    + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Cripto #Altcoins #Bybit #Top3 #ChartReplay #BCS\n\n"
+                    f"Los niveles mostrados son salidas algorítmicas del escáner únicamente y no constituyen asesoramiento financiero ni garantía de retorno (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["Cripto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
             },
             "ar": {
                 "locale": "ar-XA", "yt_code": "ar",
-                "title": f"أفضل 3 عملات ({syms_str}) · الكشف عن شروط الماسح | {BRAND_NAME}",
+                "title": f"أفضل 3 قمم ({syms_pct_int}) · كشف شروط الماسح لأول مرة | {BRAND_NAME}",
                 "description": (
-                    f"استعراض أعلى 3 عملات صعوداً ({date_str}): {syms_str}.\n"
-                    f"شاهد لقطة ما قبل الانطلاق وإعادة عرض الشموع وكشف شروط الرصد عند TP3.\n\n"
-                    f"الفصول:\n{ts_lines}\n\nمراجعة بيانات فقط وليست نصيحة استثمارية (NFA). {WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — استعراض أفضل 3 عملات ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"شاهد إعادة عرض شموع بايبت المباشرة وتجاوز TP1-TP3 مع الكشف لأول مرة عن شروط الماسح الدقيقة عند بلوغ TP3!\n"
+                    f"اشترك وفعّل جرس التنبيهات لمتابعة الاختراق القادم.\n\n"
+                    + (f"الفصول:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#كريبتو #بايبت #عملات_رقمية #BCS\n\n"
+                    f"البيانات المعروضة هي مخرجات خوارزمية للمراجعة فقط وليست نصيحة استثمارية أو ضماناً للأرباح (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["كريبتو", "بايبت", "عملات_رقمية", BRAND_NAME],
             },
             "fr": {
                 "locale": "fr-FR", "yt_code": "fr",
-                "title": f"TOP 3 Sommets ({syms_str}) · Conditions du Scanner Révélées | {BRAND_NAME}",
+                "title": f"TOP 3 Sommets ({syms_pct_int}) · Conditions Révélées en Exclusivité | {BRAND_NAME}",
                 "description": (
-                    f"Sélection TOP 3 ({date_str}) : {syms_str}.\n"
-                    f"Découvrez la capture initiale, le replay réel TP1-TP3 et les conditions du scanner révélées à TP3.\n\n"
-                    f"Chapitres:\n{ts_lines}\n\nRevue de données uniquement. Ceci n'est pas un conseil financier (NFA). {WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — Sélection TOP 3 PEAK ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"Regardez le replay réel des bougies Bybit au-delà de TP1-TP3 et les conditions exactes du scanner révélées pour la première fois à TP3 !\n"
+                    f"Abonnez-vous et activez les notifications pour le prochain signal.\n\n"
+                    + (f"Chapitres:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Crypto #Altcoins #Bybit #Top3 #BCS\n\n"
+                    f"Les niveaux affichés sont uniquement des sorties algorithmiques du scanner et ne constituent pas un conseil financier (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["Crypto", "Bybit", "Top3", "Altcoin", BRAND_NAME],
             },
             "ru": {
                 "locale": "ru-RU", "yt_code": "ru",
-                "title": f"Топ-3 роста ({syms_str}) · Раскрытие условий сканера | {BRAND_NAME}",
+                "title": f"Топ-3 роста ({syms_pct_int}) · Условия сканера раскрыты впервые | {BRAND_NAME}",
                 "description": (
-                    f"Разбор топ-3 монет цикла ({date_str}): {syms_str}.\n"
-                    f"Снимок до движения, живой повтор свечей через TP1-TP3 и раскрытие условий поиска.\n\n"
-                    f"Таймкоды:\n{ts_lines}\n\nТолько обзор данных. Не является финансовой рекомендацией (NFA). {WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — Разбор Топ-3 монет ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"Смотрите реальный повтор свечей Bybit через TP1-TP3 и точные условия сканера, впервые раскрытые при пробое TP3!\n"
+                    f"Подпишитесь и включите уведомления перед следующим сигналом.\n\n"
+                    + (f"Таймкоды:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Крипто #Альткоины #Bybit #Топ3 #BCS\n\n"
+                    f"Данные являются алгоритмическими результатами сканера и не являются финансовой рекомендацией или гарантией прибыли (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["Крипто", "Bybit", "Топ3", "Альткоины", BRAND_NAME],
             },
             "pt_br": {
                 "locale": "pt-BR", "yt_code": "pt-BR",
-                "title": f"TOP 3 Maiores Altas ({syms_str}) · Condições do Scanner Reveladas | {BRAND_NAME}",
+                "title": f"TOP 3 Altas ({syms_pct_int}) · Condições Reveladas pela 1ª Vez | {BRAND_NAME}",
                 "description": (
-                    f"Destaques TOP 3 ({date_str}): {syms_str}.\n"
-                    f"Veja o gráfico Before, o replay real de candles até TP3 e a revelação das condições do scanner.\n\n"
-                    f"Capítulos:\n{ts_lines}\n\nApenas análise de dados. Não é recomendação financeira (NFA). {WATERMARK_HANDLE}"
+                    f"🏆 {BRAND_FULL} — Destaques TOP 3 PEAK ({date_str})\n"
+                    f"{syms_pct_full}\n\n"
+                    f"Assista ao replay real dos candles na Bybit rompendo TP1-TP3 e às condições exatas do scanner reveladas pela primeira vez no TP3!\n"
+                    f"Inscreva-se e ative as notificações para o próximo rompimento.\n\n"
+                    + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Cripto #Altcoins #Bybit #Top3 #BCS\n\n"
+                    f"Os níveis exibidos são apenas saídas algorítmicas do scanner e não constituem recomendação financeira nem garantia de lucro (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["Cripto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
             },
@@ -1264,97 +1451,158 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
     else:
         top2 = list(report_bundle.get("top2") or [])[:2]
         missed2 = list(report_bundle.get("missed2") or [])[:2]
-        w_str = ", ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))}" for p in top2) or "TOP2"
-        m_str = ", ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))}" for p in missed2) or "MISSED2"
+        t2_int = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} +{to_float(p.get('peak_pct', p.get('max_favorable_pct'))):.0f}%" for p in top2) or "TOP2"
+        m2_int = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} {to_float(p.get('sl_pct', p.get('actual_sl_pct'))):.0f}%" for p in missed2) or "SL2"
+        t2_full = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} +{to_float(p.get('peak_pct', p.get('max_favorable_pct'))):.1f}%" for p in top2) or "TOP2"
+        m2_full = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} {to_float(p.get('sl_pct', p.get('actual_sl_pct'))):.1f}%" for p in missed2) or "SL2"
         all_meta = {
             "en": {
                 "locale": "en-US", "yt_code": "en",
-                "title": f"Weekly Review ({date_str}): TOP 2 ({w_str}) & 2 Missed Stops ({m_str}) | {BRAND_NAME}",
+                "title": f"Weekly Review ({date_str}): TOP 2 ({t2_int}) & 2 Regret Stops ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"Weekly quantitative postmortem ({date_str}): TOP 2 PEAK ({w_str}) & 2 missed invalidations ({m_str}).\n"
-                    f"Full chart replay, TP3 condition reveal, and 24H post-SL lessons.\n\n"
-                    f"Chapters:\n{ts_lines}\n\nData review only. Not financial advice (NFA). {WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — Monday Quantitative Review ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n"
+                    f"▼ Regret 2 SL: {m2_full}\n\n"
+                    f"Full live candle replay, TP3 scanner condition reveal, and 24H post-stop path lessons inside!\n"
+                    f"Subscribe and turn on notifications for next week's scan.\n\n"
+                    + (f"Chapters:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Crypto #WeeklyReview #Bybit #RiskManagement #Altcoins #BCS\n\n"
+                    f"{RUMBLE_DISCLAIMER_EN_COPY} (NFA) Follow {WATERMARK_HANDLE}."
                 ),
                 "tags": ["Crypto", "WeeklyReview", "Bybit", "Postmortem", "RiskManagement", BRAND_NAME],
             },
             "ko": {
                 "locale": "ko-KR", "yt_code": "ko",
-                "title": f"주간 복기 ({date_str}): TOP 2 ({w_str}) & 아쉬운 손절 2선 ({m_str}) | {BRAND_NAME}",
+                "title": f"주간 복기 ({date_str}): TOP 2 ({t2_int}) & 아쉬운 손절 2종 ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"{date_str} 주간 정량 리포트입니다. 최고 수익 TOP 2 ({w_str}) 및 아쉬운 손절 2선 ({m_str}) 사후 부검 교훈을 정리합니다.\n\n"
-                    f"타임라인:\n{ts_lines}\n\n본 영상은 투자 권유가 아닌 데이터 복기입니다(NFA). {WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — 월요 주간 정량 복기 ({date_str})\n"
+                    f"▲ TOP 2 최고점: {t2_full}\n"
+                    f"▼ 아쉬운 손절 2종: {m2_full}\n\n"
+                    f"실전 캔들 리플레이, TP3 스캐너 감지 조건 공개, 손절 후 24시간 경로 교훈을 모두 확인하세요!\n"
+                    f"구독과 알림 설정으로 다음 주 실시간 스캔을 받아보세요.\n\n"
+                    + (f"타임라인:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#주간리포트 #사후부검 #바이비트 #리스크관리 #BCS\n\n"
+                    f"본 계정의 감지가격·SL·참고 저항선(TP)은 알고리즘 스캐너 출력 결과이며 투자 권유나 수익 보장이 아닙니다(NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["주간리포트", "사후부검", "바이비트", "리스크관리", BRAND_NAME],
             },
             "ja": {
                 "locale": "ja-JP", "yt_code": "ja",
-                "title": f"週間振り返り ({date_str}): TOP 2 ({w_str}) & 惜敗 2銘柄 ({m_str}) | {BRAND_NAME}",
+                "title": f"週間復習 ({date_str}): TOP 2 ({t2_int}) & 惜敗2銘柄 ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"{date_str} 週間定量レビュー：TOP 2 急騰銘柄 ({w_str}) と損切り後24H推移の惜敗2銘柄 ({m_str})。\n\n"
-                    f"チャプター:\n{ts_lines}\n\n投資助言ではありません(NFA)。{WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — 月曜定量レビュー ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n"
+                    f"▼ 惜敗 2 SL: {m2_full}\n\n"
+                    f"実戦足リプレイ・TP3検出条件公開・損切り後24時間の推移と教訓をすべて収録！\n"
+                    f"チャンネル登録と通知オンで来週のスキャンをお見逃しなく。\n\n"
+                    + (f"チャプター:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#週間レビュー #仮想通貨 #バイビット #リスク管理 #BCS\n\n"
+                    f"本アカウントの出力はアルゴリズムデータであり投資助言や収益保証ではありません(NFA)。{WATERMARK_HANDLE}"
                 ),
                 "tags": ["週間レビュー", "仮想通貨", "バイビット", "リスク管理", BRAND_NAME],
             },
             "de": {
                 "locale": "de-DE", "yt_code": "de",
-                "title": f"Wochenrückblick ({date_str}): TOP 2 ({w_str}) & 2 Lektionen ({m_str}) | {BRAND_NAME}",
+                "title": f"Wochenrückblick ({date_str}): TOP 2 ({t2_int}) & 2 Stops ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"Wöchentliche Quant-Analyse ({date_str}): Die besten 2 Gewinner ({w_str}) und 2 schmerzhafte Stops ({m_str}) im Detail.\n\n"
-                    f"Kapitel:\n{ts_lines}\n\nKeine Anlageberatung (NFA). {WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — Quantitativer Montagsrückblick ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n"
+                    f"▼ 2 Stop-Lektionen: {m2_full}\n\n"
+                    f"Vollständiges Live-Kerzen-Replay, TP3-Scanner-Bedingungen und 24h-Post-Stop-Lektionen!\n"
+                    f"Abonniere und aktiviere die Glocke für den Scan der nächsten Woche.\n\n"
+                    + (f"Kapitel:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Wochenrückblick #Krypto #Bybit #Risikomanagement #BCS\n\n"
+                    f"Nur algorithmische Scanner-Datenausgaben. Keine Anlageberatung oder Gewinngarantie (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["Wochenrückblick", "Krypto", "Bybit", "Risikomanagement", BRAND_NAME],
             },
             "zh_tw": {
                 "locale": "zh-TW", "yt_code": "zh-TW",
-                "title": f"每週復盤 ({date_str})：TOP 2 ({w_str}) 與 2 檔遺憾止損教訓 ({m_str}) | {BRAND_NAME}",
+                "title": f"每週復盤 ({date_str})：TOP 2 ({t2_int}) 與 2 檔止損 ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"{date_str} 每週量化復盤：解析本週最佳 2 檔強勢幣種 ({w_str})，以及 2 檔遺憾止損 ({m_str}) 的後續走勢與風控教訓。\n\n"
-                    f"章節時間軸：\n{ts_lines}\n\n純屬量化數據復盤，不構成任何投資建議 (NFA)。{WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — 週一量化復盤 ({date_str})\n"
+                    f"▲ TOP 2 高點：{t2_full}\n"
+                    f"▼ 遺憾止損 2 檔：{m2_full}\n\n"
+                    f"完整呈現實戰 K 線回放、TP3 掃描器條件公開，以及止損後 24 小時走勢教訓！\n"
+                    f"訂閱頻道並開啟小鈴鐺，追蹤下週即時掃描。\n\n"
+                    + (f"章節時間軸：\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#每週復盤 #加密貨幣 #Bybit #風險控管 #山寨幣 #BCS\n\n"
+                    f"本帳號資料僅為演算法掃描器輸出結果，不構成任何投資建議或收益保證(NFA)。{WATERMARK_HANDLE}"
                 ),
                 "tags": ["每週復盤", "加密貨幣", "Bybit", "風險控管", "山寨幣", BRAND_NAME],
             },
             "es": {
                 "locale": "es-419", "yt_code": "es-419",
-                "title": f"Resumen Semanal ({date_str}): TOP 2 ({w_str}) y 2 Stops ({m_str}) | {BRAND_NAME}",
+                "title": f"Resumen Semanal ({date_str}): TOP 2 ({t2_int}) y 2 Stops ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"Revisión semanal ({date_str}): TOP 2 ganadores ({w_str}) y 2 stops lamentados ({m_str}) con su ruta de 24H.\n\n"
-                    f"Capítulos:\n{ts_lines}\n\nSolo revisión de datos. No es asesoramiento financiero (NFA). {WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — Revisión Cuantitativa del Lunes ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n"
+                    f"▼ 2 Stops Lamentados: {m2_full}\n\n"
+                    f"¡Replay completo de velas, revelación de condiciones en TP3 y lecciones de 24H tras el stop!\n"
+                    f"Suscríbete y activa las notificaciones para el escaneo de la próxima semana.\n\n"
+                    + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#ResumenSemanal #Cripto #Bybit #Altcoins #BCS\n\n"
+                    f"Solo salidas algorítmicas del escáner. No es asesoramiento financiero ni garantía de retorno (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["ResumenSemanal", "Cripto", "Bybit", BRAND_NAME],
             },
             "ar": {
                 "locale": "ar-XA", "yt_code": "ar",
-                "title": f"التقرير الأسبوعي ({date_str}): أفضل 2 ({w_str}) و2 إغلاق خسارة ({m_str}) | {BRAND_NAME}",
+                "title": f"التقرير الأسبوعي ({date_str}): TOP 2 ({t2_int}) و2 SL ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"مراجعة أسبوعية ({date_str}): أفضل عملتين ({w_str}) ومراجعة درسين لوقف الخسارة ({m_str}).\n\n"
-                    f"الفصول:\n{ts_lines}\n\nمراجعة بيانات فقط وليست نصيحة استثمارية (NFA). {WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — المراجعة الكمية الأسبوعية ({date_str})\n"
+                    f"▲ أفضل 2: {t2_full}\n"
+                    f"▼ درسان لوقف الخسارة: {m2_full}\n\n"
+                    f"إعادة عرض كاملة للشموع الحية، وكشف شروط الماسح عند TP3، ودروس مسار 24 ساعة بعد وقف الخسارة!\n"
+                    f"اشترك وفعّل التنبيهات لمتابعة المسح الأسبوع القادم.\n\n"
+                    + (f"الفصول:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#تقرير_اسبوعي #كريبتو #بايبت #BCS\n\n"
+                    f"البيانات المعروضة مخرجات خوارزمية فقط وليست نصيحة استثمارية (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["تقرير_اسبوعي", "كريبتو", "بايبت", BRAND_NAME],
             },
             "fr": {
                 "locale": "fr-FR", "yt_code": "fr",
-                "title": f"Bilan Hebdo ({date_str}) : TOP 2 ({w_str}) & 2 Stops Manqués ({m_str}) | {BRAND_NAME}",
+                "title": f"Bilan Hebdo ({date_str}) : TOP 2 ({t2_int}) & 2 SL ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"Revue hebdomadaire ({date_str}) : TOP 2 ({w_str}) et 2 leçons d'invalidation ({m_str}) sur 24 heures.\n\n"
-                    f"Chapitres:\n{ts_lines}\n\nRevue de données uniquement. Ceci n'est pas un conseil financier (NFA). {WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — Bilan Quantitatif du Lundi ({date_str})\n"
+                    f"▲ TOP 2 PEAK : {t2_full}\n"
+                    f"▼ 2 Stops Manqués : {m2_full}\n\n"
+                    f"Replay complet des bougies, révélation des conditions TP3 et leçons sur 24 heures post-stop !\n"
+                    f"Abonnez-vous et activez les notifications pour les scans de la semaine prochaine.\n\n"
+                    + (f"Chapitres:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#BilanHebdo #Crypto #Bybit #Altcoins #BCS\n\n"
+                    f"Sorties algorithmiques uniquement. Ceci n'est pas un conseil financier (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["BilanHebdo", "Crypto", "Bybit", BRAND_NAME],
             },
             "ru": {
                 "locale": "ru-RU", "yt_code": "ru",
-                "title": f"Недельный обзор ({date_str}): Топ-2 ({w_str}) и 2 стопа ({m_str}) | {BRAND_NAME}",
+                "title": f"Обзор недели ({date_str}): Топ-2 ({t2_int}) и 2 SL ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"Недельный отчёт ({date_str}): 2 лучших роста ({w_str}) и разбор 2 стоп-лоссов ({m_str}) за 24 часа.\n\n"
-                    f"Таймкоды:\n{ts_lines}\n\nТолько обзор данных. Не является финансовой рекомендацией (NFA). {WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — Количественный обзор недели ({date_str})\n"
+                    f"▲ Топ-2 роста: {t2_full}\n"
+                    f"▼ 2 разбора SL: {m2_full}\n\n"
+                    f"Полный повтор свечей, раскрытие условий на TP3 и уроки 24-часового движения после стопа!\n"
+                    f"Подпишитесь и включите уведомления перед сигналами следующей недели.\n\n"
+                    + (f"Таймкоды:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#НедельныйОбзор #Крипто #Bybit #Альткоины #BCS\n\n"
+                    f"Только алгоритмические данные сканера. Не является финансовой рекомендацией (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["НедельныйОбзор", "Крипто", "Bybit", BRAND_NAME],
             },
             "pt_br": {
                 "locale": "pt-BR", "yt_code": "pt-BR",
-                "title": f"Resumo Semanal ({date_str}): TOP 2 ({w_str}) e 2 Stops ({m_str}) | {BRAND_NAME}",
+                "title": f"Resumo Semanal ({date_str}): TOP 2 ({t2_int}) e 2 SL ({m2_int}) | {BRAND_NAME}",
                 "description": (
-                    f"Revisão semanal ({date_str}): TOP 2 altas ({w_str}) e 2 lições de stop ({m_str}) em 24 horas.\n\n"
-                    f"Capítulos:\n{ts_lines}\n\nApenas análise de dados. Não é recomendação financeira (NFA). {WATERMARK_HANDLE}"
+                    f"📊 {BRAND_FULL} — Revisão Quantitativa de Segunda ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n"
+                    f"▼ 2 Stops Lamentados: {m2_full}\n\n"
+                    f"Replay completo de candles, revelação das condições no TP3 e lições da rota de 24H pós-stop!\n"
+                    f"Inscreva-se e ative as notificações para o escaneamento da próxima semana.\n\n"
+                    + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#ResumoSemanal #Cripto #Bybit #Altcoins #BCS\n\n"
+                    f"Apenas saídas algorítmicas do scanner. Não é recomendação financeira (NFA). {WATERMARK_HANDLE}"
                 ),
                 "tags": ["ResumoSemanal", "Cripto", "Bybit", BRAND_NAME],
             },
@@ -1363,6 +1611,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
     selected = {}
     for lang_key in langs:
         blk = dict(all_meta.get(lang_key) or all_meta["en"])
+        blk["title"] = clamp_upload_title(blk["title"], UPLOAD_TITLE_MAX_LEN)
         assert_zero_tip_text(blk["title"])
         assert_zero_tip_text(blk["description"])
         if lang_key == "zh_tw" and contains_simplified_cn(blk["title"] + blk["description"]):

@@ -435,6 +435,10 @@ def _merge_state_dicts(base_state, incoming_state):
                     merged_w = dict(prev_w)
                     merged_w.update(copy.deepcopy(wk_v))
                     cur_wm[wk_k] = merged_w
+            elif isinstance(wk_v, list) and isinstance(prev_w, list):
+                # 리스트형 메타(top3_published_keys 등)는 원격 구버전으로 덮어쓰지 않고 무손실 합집합 병합
+                merged_list = list(dict.fromkeys(list(prev_w) + list(wk_v)))
+                cur_wm[wk_k] = merged_list[-300:]
             elif isinstance(wk_v, (int, float)) and not isinstance(wk_v, bool) and isinstance(prev_w, (int, float)) and not isinstance(prev_w, bool):
                 cur_wm[wk_k] = max(prev_w, wk_v)
             elif wk_v is not None and (prev_w is None or wk_v):

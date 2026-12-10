@@ -342,14 +342,42 @@ def send_telegram_single(text, reply_markup=None, parse_mode=None):
 
 
 def send_telegram_photo_with_caption(photo_bytes, caption_text="", reply_markup=None):
-    """초고화질 무손실 PNG 원본 전송 (sendDocument)"""
+    """썸네일·차트 PNG 전송 (9.5MB 이하 sendPhoto 우선 -> 모바일 갤러리 1탭/자동 저장 지원, 실패·대용량 시 sendDocument 폴백)"""
     token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
     chat_id = (TELEGRAM_CHAT_ID or os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
     if not photo_bytes or not token or not chat_id:
         return False
     if len(photo_bytes) >= 49 * 1024 * 1024:
-        print(f"[sendDocument(HD차트) 용량초과 스킵] {len(photo_bytes) / (1024*1024):.1f}MB")
+        print(f"[sendPhoto/HD차트 용량초과 스킵] {len(photo_bytes) / (1024*1024):.1f}MB")
         return False
+
+    # 9.5MB 이하는 sendPhoto 우선 전송 (모바일 텔레그램 갤러리 바로 저장 & 자동 저장 호환)
+    if len(photo_bytes) < int(9.5 * 1024 * 1024):
+        photo_url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendPhoto")
+        for attempt in range(3):
+            try:
+                files = {"photo": ("bcs_thumb_hd.png", photo_bytes, "image/png")}
+                data = {"chat_id": chat_id}
+                if caption_text:
+                    data["caption"] = str(caption_text)[:1000]
+                if reply_markup:
+                    data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False) if isinstance(reply_markup, dict) else str(reply_markup)
+                resp = requests.post(photo_url, data=data, files=files, timeout=25)
+                if resp.status_code == 200:
+                    time.sleep(0.7)
+                    return True
+                if resp.status_code == 429:
+                    time.sleep(min(_safe_retry_after(resp, 3), 30) + 0.5)
+                    continue
+                print(f"[sendPhoto 오류 {attempt + 1}/3] HTTP {resp.status_code}: {sanitize_public_log(resp.text)[:160]}")
+                if resp.status_code in (400, 413):
+                    break  # 비율/크기 제한 시 무손실 sendDocument 폴백
+                if resp.status_code in (401, 403):
+                    return False
+            except Exception as e:
+                print(f"[sendPhoto 예외 {attempt + 1}/3] {sanitize_public_log(e)[:180]}")
+            time.sleep(1.2)
+
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendDocument")
     for attempt in range(3):
         try:

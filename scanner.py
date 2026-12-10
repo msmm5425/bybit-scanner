@@ -711,7 +711,7 @@ def _send_signal_media_and_forms(res, is_test=False):
                             rec_meta = {}
 
                     thumb_png = ""
-                    if callable(render_v2_signal_thumbnail_png):
+                    if (not v2_out.get("thumb_bytes")) and callable(render_v2_signal_thumbnail_png):
                         cand_thumb = os.path.join(tmp_v2_dir, f"{base_lbl.lower()}_thumb_en.png")
                         if render_v2_signal_thumbnail_png(eff_res, v2_out, cand_thumb, rec_meta=rec_meta):
                             thumb_png = cand_thumb
@@ -833,8 +833,16 @@ def _maybe_auto_send_top3_video(state, now_ts):
         return False
 
     wm = state.setdefault("weekly_meta", {})
+    min_gap_sec = int(getattr(cfg, "AUTO_TOP3_MIN_COOLDOWN_SEC", 3600))
+    last_sent_at = int(to_float(wm.get("top3_last_sent_at"), 0))
+    last_attempt_at = int(to_float(wm.get("top3_last_attempt_at"), 0))
+    if last_sent_at > 0 and (int(now_ts) - last_sent_at) < min_gap_sec:
+        return False
+    if last_attempt_at > 0 and (int(now_ts) - last_attempt_at) < 1800:
+        return False
+
     prev_keys = list(wm.get("top3_published_keys") or [])
-    merged_keys = list(dict.fromkeys(prev_keys + list(batch_keys)))[-120:]
+    merged_keys = list(dict.fromkeys(prev_keys + list(batch_keys)))[-300:]
 
     syms_str = ", ".join(p["symbol"] for p in batch_picks)
     print(f"[3종 익절 누적 자동발송 시작] 대상: {syms_str}")
@@ -854,7 +862,7 @@ def _maybe_auto_send_top3_video(state, now_ts):
             if isinstance(res_top3, dict):
                 disp_info = res_top3.get("dispatch_ok")
                 if isinstance(disp_info, dict):
-                    ok_v = bool(disp_info.get("video_sent"))
+                    ok_v = bool(disp_info.get("video_sent") or disp_info.get("zip_sent"))
                 else:
                     ok_v = bool(res_top3.get("video_path") or res_top3.get("videos"))
             else:
@@ -862,12 +870,17 @@ def _maybe_auto_send_top3_video(state, now_ts):
             if ok_v:
                 wm["top3_published_keys"] = merged_keys
                 wm["top3_last_sent_at"] = int(now_ts)
+                wm.pop("top3_last_attempt_at", None)
                 save_state(state)
                 _ensure_synced_before_alert(state_ref=state)
                 print(f"[3종 익절 누적 자동발송 완료] {syms_str}")
                 return True
-            print(f"[3종 익절 자동발송 미완료] 렌더링/텔레그램 전송 미확인 -> 다음 회차 재시도 ({syms_str})")
+            wm["top3_last_attempt_at"] = int(now_ts)
+            save_state(state)
+            print(f"[3종 익절 자동발송 미완료] 렌더링/텔레그램 전송 미확인 -> 30분 후 재시도 ({syms_str})")
     except Exception as top3_ex:
+        wm["top3_last_attempt_at"] = int(now_ts)
+        save_state(state)
         print(f"[3종 익절 자동발송 예외] {cfg.sanitize_public_log(top3_ex)}")
     return False
 

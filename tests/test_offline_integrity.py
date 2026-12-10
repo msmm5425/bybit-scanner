@@ -1841,22 +1841,28 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertGreaterEqual(copy_master.count_hashtags(x_v2), 1)
                 mla_audio_builder.assert_zero_tip_text(x_v2)
 
-                tg_v2 = post_templates.build_v2_telegram_signal_bundle(probe_coin, duration_sec=102.0)
+                tg_v2 = post_templates.build_v2_telegram_signal_bundle(probe_coin, duration_sec=104.0)
                 self.assertIn("공용 영문차트 마스터", tg_v2["video_caption_ko"])
                 self.assertIn("최대 2개 제한", tg_v2["x_guide_ko_html"])
-                self.assertIn("Rumble 영문 업로드", tg_v2["rumble_guide_ko_html"])
-                self.assertIn("YouTube 영문 업로드 1탭 복사", tg_v2["youtube_guide_ko_html"])
-                self.assertIn("<code>", tg_v2["youtube_guide_ko_html"])
-                self.assertIn("<pre>", tg_v2["youtube_guide_ko_html"])
-                self.assertIn("TP5", tg_v2["rumble_title_en"])
-                self.assertIn("Detected Price:", tg_v2["rumble_description_en"])
-                self.assertIn("Check the full details in this video!", tg_v2["rumble_description_en"])
-                self.assertNotIn("The exact scanner conditions", tg_v2["rumble_description_en"])
-                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_title_en"]))
-                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["rumble_description_en"]))
-                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["youtube_title_en"]))
-                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["youtube_description_en"]))
-                mla_audio_builder.assert_zero_tip_text(tg_v2["youtube_title_en"] + "\n" + tg_v2["youtube_description_en"])
+                self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", tg_v2["unified_guide_ko_html"])
+                self.assertIn("<code>", tg_v2["unified_guide_ko_html"])
+                self.assertIn("<pre>", tg_v2["unified_guide_ko_html"])
+                self.assertEqual(tg_v2["rumble_title_en"], tg_v2["youtube_title_en"])
+                self.assertEqual(tg_v2["rumble_description_en"], tg_v2["youtube_description_en"])
+                self.assertLessEqual(len(tg_v2["unified_title_en"]), 100)
+                self.assertIn("TP5", tg_v2["unified_title_en"])
+                self.assertIn("Result", tg_v2["unified_title_en"])
+                self.assertIn("Detected Price:", tg_v2["unified_description_en"])
+                self.assertIn("Check the exact details inside this video!", tg_v2["unified_description_en"])
+                self.assertIn("Subscribe and turn on notifications to watch live videos in real time.", tg_v2["unified_description_en"])
+                self.assertNotIn("The exact scanner conditions", tg_v2["unified_description_en"])
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["unified_title_en"]))
+                self.assertFalse(video_signal_v2._contains_non_english_cjk(tg_v2["unified_description_en"]))
+                mla_audio_builder.assert_zero_tip_text(tg_v2["unified_title_en"] + "\n" + tg_v2["unified_description_en"])
+                ml_kb = (tg_v2.get("multilang_reply_markup") or {}).get("inline_keyboard") or []
+                ml_btns = [b for row in ml_kb for b in row]
+                self.assertEqual(len(ml_btns), 8)
+                self.assertTrue(all("copy.html#" in b.get("url", "") for b in ml_btns))
 
             import inspect
             import notifier
@@ -2075,7 +2081,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             )
             self.assertTrue(any(x["key"] == "bull_snort" and abs(x["at"] - rec_doc["bull_snort_at"]) < 0.02 for x in rec_doc["sfx_schedule"]))
 
-            # V2 포착 텔레그램 발송 검증: X는 버튼 전용(별도 X 원문 텍스트 미발송), Rumble + YouTube는 1탭 복사 HTML 발송
+            # V2 포착 텔레그램 발송 검증: X는 버튼 전용(별도 X 원문 텍스트 미발송), Rumble·YouTube는 1개 통합 영문 복사 + 8개국 버튼 발송
             sig_vids, sig_texts = [], []
             fake_sig_ntf = mock.Mock()
             fake_sig_ntf.send_telegram_photo_with_caption.return_value = True
@@ -2086,11 +2092,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             )
             self.assertEqual(len(sig_vids), 1)
             self.assertIsNotNone(sig_vids[0].get("reply_markup"))
-            self.assertEqual(len(sig_texts), 2)
-            self.assertIn("Rumble 영문 업로드 1탭 복사", sig_texts[0][0])
-            self.assertIn("YouTube 영문 업로드 1탭 복사", sig_texts[1][0])
+            self.assertEqual(len(sig_texts), 1)
+            self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", sig_texts[0][0])
             self.assertEqual(sig_texts[0][1].get("parse_mode"), "HTML")
-            self.assertEqual(sig_texts[1][1].get("parse_mode"), "HTML")
+            sig_ml_kb = (sig_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
+            self.assertEqual(sum(len(r) for r in sig_ml_kb), 8)
             self.assertFalse(any("X 영문 포스팅 원문" in t[0] for t in sig_texts))
 
     def test_step3_mla_and_weekly_report_builders(self):
@@ -2206,18 +2212,26 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertTrue(os.path.exists(sig_pack["meta_json_path"]))
             with open(sig_pack["meta_json_path"], "r", encoding="utf-8") as mf:
                 meta_j = json.load(mf)
+            # ZIP 메타 파일(txt/json/html)에는 영문(en) 제외 8개 외국어만 수록, SRT 자막은 영문(sub_en.srt) 포함 9개국 유지!
             self.assertEqual(
                 set(meta_j.keys()),
-                {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
+                {"ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
             )
-            with open(sig_pack["meta_txt_path"], "r", encoding="utf-8") as tf:
+            self.assertNotIn("en", meta_j)
+            self.assertIn("en", sig_pack["meta_i18n"])
+            self.assertIn("en", sig_pack["srt_files"])
+            self.assertTrue(Path(sig_pack["meta_txt_path"]).read_bytes().startswith(b"\xef\xbb\xbf"))
+            with open(sig_pack["meta_txt_path"], "r", encoding="utf-8-sig") as tf:
                 meta_txt_blob = tf.read()
+            self.assertNotIn("[EN ·", meta_txt_blob)
             mla_audio_builder.assert_zero_tip_text(meta_txt_blob)
             self.assertFalse(mla_audio_builder.contains_simplified_cn(meta_j["zh_tw"]["title"] + meta_j["zh_tw"]["description"]))
-            self.assertIn("00:00", meta_j["en"]["description"])
-            self.assertIn("Detected Price:", meta_j["en"]["description"])
-            self.assertIn("Max Reference Result (TP5):", meta_j["en"]["description"])
-            self.assertNotIn("ttm", meta_j["en"]["description"].lower())
+            self.assertIn("00:00", sig_pack["meta_i18n"]["en"]["description"])
+            self.assertIn("Detected Price:", sig_pack["meta_i18n"]["en"]["description"])
+            self.assertIn("Max Reference Result (TP5):", sig_pack["meta_i18n"]["en"]["description"])
+            self.assertNotIn("ttm", sig_pack["meta_i18n"]["en"]["description"].lower())
+            for lk_m, blk_m in sig_pack["meta_i18n"].items():
+                self.assertLessEqual(len(blk_m["title"]), 100, f"{lk_m} title > 100 chars: {blk_m['title']}")
 
             for lcode in ("en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"):
                 th_html = mla_audio_builder.render_signal_thumbnail_html(
@@ -2402,7 +2416,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("ma20", syn_c[-1])
             self.assertIn("v", syn_c[-1])
 
-            for r_mode, expected_dur in (("top3", 210.0), ("monday", 240.0)):
+            for r_mode, expected_dur in (("top3", 212.0), ("monday", 242.0)):
                 rep = weekly_report_builder.generate_weekly_report(
                     mode=r_mode,
                     state=synth_state,
@@ -2416,8 +2430,11 @@ class TestOfflineIntegrity(unittest.TestCase):
                 )
                 self.assertEqual(rep["total_sec"], expected_dur)
                 bnd = rep["bundle"]
+                self.assertEqual(bnd["intro_sec"], 2.0)
+                self.assertEqual(bnd["chapters"][0]["t"], 0.0)
+                self.assertEqual(bnd["chapters"][1]["t"], 2.0)
                 self.assertEqual(bnd["sfx_schedule"][0]["key"], "bull_snort")
-                self.assertEqual(bnd["sfx_schedule"][0]["at"], 0.40)
+                self.assertEqual(bnd["sfx_schedule"][0]["at"], 2.40)
                 self.assertTrue(os.path.exists(rep["upload_texts_path"]))
                 with open(rep["upload_texts_path"], "r", encoding="utf-8") as uf:
                     mla_audio_builder.assert_zero_tip_text(uf.read())
@@ -2638,7 +2655,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mock.patch.object(mla_audio_builder, "render_thumbnail_png_from_html", side_effect=_fake_thumb_png),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_video_with_caption", side_effect=lambda *a, **kw: tg_videos.append(kw) or True),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_photo_with_caption", side_effect=lambda *a, **kw: tg_photos.append(kw) or True),
-                mock.patch.object(weekly_report_builder.notifier, "send_telegram_single", side_effect=lambda *a, **kw: tg_texts.append(a) or True),
+                mock.patch.object(weekly_report_builder.notifier, "send_telegram_single", side_effect=lambda *a, **kw: tg_texts.append((a[0], kw)) or True),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_document", side_effect=lambda b, **kw: tg_docs.append((b, kw)) or True),
             ):
                 unified_rep = weekly_report_builder.generate_weekly_report(
@@ -2668,11 +2685,12 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(str(tg_videos[0].get("filename")), "monday_weekly_video.mp4")
             self.assertGreaterEqual(len(tg_photos), 1)
             self.assertIn("공용 영문 썸네일", str(tg_photos[0].get("caption_text")))
-            self.assertEqual(len(tg_texts), 2)
-            self.assertIn("Rumble 영문 업로드 1탭 복사", tg_texts[0][0])
-            self.assertIn("YouTube 영문 업로드 1탭 복사", tg_texts[1][0])
-            self.assertIn("<code>", tg_texts[1][0])
-            self.assertIn("<pre>", tg_texts[1][0])
+            self.assertEqual(len(tg_texts), 1)
+            self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", tg_texts[0][0])
+            self.assertIn("<code>", tg_texts[0][0])
+            self.assertIn("<pre>", tg_texts[0][0])
+            rep_ml_kb = (tg_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
+            self.assertEqual(sum(len(r) for r in rep_ml_kb), 8)
             self.assertFalse(any("=== X (" in t[0] for t in tg_texts))
             self.assertEqual(len(tg_docs), 1)
             self.assertEqual(tg_docs[0][1].get("filename"), "monday_youtube_mla_dub_srt_pack.zip")
@@ -3010,11 +3028,11 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(len(captured_videos), 1)
         self.assertIn("🧪 [테스트]", captured_videos[0][0])
         self.assertIsNotNone(captured_videos[0][1])
-        self.assertEqual(len(captured_texts), 2)
-        self.assertIn("Rumble 영문 업로드 1탭 복사", captured_texts[0][0])
-        self.assertIn("YouTube 영문 업로드 1탭 복사", captured_texts[1][0])
+        self.assertEqual(len(captured_texts), 1)
+        self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", captured_texts[0][0])
         self.assertEqual(captured_texts[0][1].get("parse_mode"), "HTML")
-        self.assertEqual(captured_texts[1][1].get("parse_mode"), "HTML")
+        scn_ml_kb = (captured_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
+        self.assertEqual(sum(len(r) for r in scn_ml_kb), 8)
 
         # 3) V2 예외 발생 시 V1 안전 자동 폴백 검증 (실전 알림 무누락)
         fb_videos = []
@@ -3152,7 +3170,8 @@ class TestOfflineIntegrity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as srt_tmp:
             srts = mla_audio_builder.write_multilang_srt_files(sample_segs, srt_tmp)
             self.assertEqual(set(srts.keys()), {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"})
-            en_srt = Path(srts["en"]).read_text(encoding="utf-8")
+            self.assertTrue(Path(srts["en"]).read_bytes().startswith(b"\xef\xbb\xbf"))
+            en_srt = Path(srts["en"]).read_text(encoding="utf-8-sig")
             self.assertIn("00:00:01,000 --> 00:00:06,500", en_srt)
             self.assertIn("BTC breakout alert", en_srt)
             zbytes, zname, zcnt = mla_audio_builder.build_mla_pack_zip_bytes(
@@ -3347,6 +3366,152 @@ class TestOfflineIntegrity(unittest.TestCase):
         p4, k4 = weekly_report_builder.find_pending_top3_win_batch(four_state, now_ts=now_t, min_count=3)
         self.assertEqual(len(p4), 3)
         self.assertIn(f"DUSDT_{now_t-2000}", k4)
+
+    def test_top3_dedup_merge_unified_copy_100char_mobile_zip_and_2s_intro(self):
+        import io
+        import re
+        import zipfile
+        import copy_master
+        import mla_audio_builder
+        import notifier
+        import scanner
+        import state_manager
+        import video_signal_v2
+        import weekly_report_builder
+
+        # 1) state_manager._merge_state_dicts MUST union top3_published_keys (never overwrite with older remote list!)
+        local_st = {
+            "tracked": {}, "alert_history": {}, "sl_history": {}, "signal_episodes": {},
+            "weekly_meta": {
+                "top3_baseline_ts": 1796875500,
+                "top3_last_sent_at": 1796876000,
+                "top3_published_keys": ["A_1", "B_2", "C_3", "D_4", "E_5", "F_6"],
+            },
+        }
+        old_remote_st = {
+            "tracked": {}, "alert_history": {}, "sl_history": {}, "signal_episodes": {},
+            "weekly_meta": {
+                "top3_last_sent_at": 1796874000,
+                "top3_published_keys": ["A_1", "B_2", "C_3"],
+            },
+        }
+        merged_st = state_manager._merge_state_dicts(local_st, old_remote_st)
+        self.assertEqual(
+            merged_st["weekly_meta"]["top3_published_keys"],
+            ["A_1", "B_2", "C_3", "D_4", "E_5", "F_6"],
+        )
+        self.assertEqual(merged_st["weekly_meta"]["top3_last_sent_at"], 1796876000)
+        self.assertEqual(merged_st["weekly_meta"]["top3_baseline_ts"], 1796875500)
+
+        # 2) top3_baseline_ts blocks old historical backfill while keeping new 4th-win carryover alive
+        now_t = 1800000000
+        hist_st = {
+            "tracked": {},
+            "weekly_meta": {"top3_baseline_ts": now_t - 1000, "top3_published_keys": []},
+            "signal_episodes": {
+                f"OLD1USDT_{now_t - 86400}": {"symbol": "OLD1USDT", "entry_price": 1.0, "created_at": now_t - 86400, "closed_at": now_t - 5000, "max_favorable_pct": 40.0, "tp3_completed": True, "score": 92},
+                f"OLD2USDT_{now_t - 86000}": {"symbol": "OLD2USDT", "entry_price": 1.0, "created_at": now_t - 86000, "closed_at": now_t - 4000, "max_favorable_pct": 35.0, "tp3_completed": True, "score": 91},
+                f"OLD3USDT_{now_t - 85000}": {"symbol": "OLD3USDT", "entry_price": 1.0, "created_at": now_t - 85000, "closed_at": now_t - 3000, "max_favorable_pct": 30.0, "tp3_completed": True, "score": 90},
+            },
+        }
+        p_old, k_old = weekly_report_builder.find_pending_top3_win_batch(hist_st, now_ts=now_t, min_count=3)
+        self.assertEqual(p_old, [])
+        self.assertEqual(k_old, [])
+
+        # scanner cooldown prevents rapid repeat even if new coins exist
+        cool_st = {
+            "tracked": {},
+            "weekly_meta": {"top3_last_sent_at": now_t - 600, "top3_published_keys": []},
+            "signal_episodes": {
+                f"N1USDT_{now_t - 500}": {"symbol": "N1USDT", "entry_price": 1.0, "created_at": now_t - 500, "closed_at": now_t - 100, "max_favorable_pct": 30.0, "tp3_completed": True, "score": 92},
+                f"N2USDT_{now_t - 400}": {"symbol": "N2USDT", "entry_price": 1.0, "created_at": now_t - 400, "closed_at": now_t - 100, "max_favorable_pct": 25.0, "tp3_completed": True, "score": 91},
+                f"N3USDT_{now_t - 300}": {"symbol": "N3USDT", "entry_price": 1.0, "created_at": now_t - 300, "closed_at": now_t - 100, "max_favorable_pct": 20.0, "tp3_completed": True, "score": 90},
+            },
+        }
+        with mock.patch.object(scanner, "generate_weekly_report") as m_gen_rep:
+            self.assertFalse(scanner._maybe_auto_send_top3_video(cool_st, now_t))
+            m_gen_rep.assert_not_called()
+
+        # 3) <= 100 char hard cap across ALL 3 video modes & ALL 9 languages (even with long ticker names)
+        long_bundle_top3 = {
+            "mode": "top3",
+            "date_str": "2026-12-10",
+            "chapters": [{"t": 0.0, "label_en": "Cover"}, {"t": 2.0, "label_en": "Opening"}],
+            "picks": [
+                {"symbol": "BROCCOLIUSDT", "base_coin": "BROCCOLI", "peak_pct": 148.4},
+                {"symbol": "1000BONKUSDT", "base_coin": "1000BONK", "peak_pct": 92.7},
+                {"symbol": "MELANIAUSDT", "base_coin": "MELANIA", "peak_pct": 64.2},
+            ],
+        }
+        top3_meta = copy_master.build_report_youtube_meta_dict(long_bundle_top3, mode="top3")
+        for lk, blk in top3_meta.items():
+            self.assertLessEqual(len(blk["title"]), 100, f"top3 {lk} > 100: {blk['title']}")
+        self.assertIn("First Revealed", top3_meta["en"]["title"])
+
+        long_bundle_mon = {
+            "mode": "monday",
+            "date_str": "2026-12-10",
+            "chapters": [{"t": 0.0, "label_en": "Cover"}, {"t": 2.0, "label_en": "Review"}],
+            "top2": [
+                {"symbol": "BROCCOLIUSDT", "base_coin": "BROCCOLI", "peak_pct": 148.4},
+                {"symbol": "1000BONKUSDT", "base_coin": "1000BONK", "peak_pct": 92.7},
+            ],
+            "missed2": [
+                {"symbol": "MELANIAUSDT", "base_coin": "MELANIA", "sl_pct": -6.5},
+                {"symbol": "FARTCOINUSDT", "base_coin": "FARTCOIN", "sl_pct": -6.3},
+            ],
+        }
+        mon_meta = copy_master.build_report_youtube_meta_dict(long_bundle_mon, mode="monday")
+        for lk, blk in mon_meta.items():
+            self.assertLessEqual(len(blk["title"]), 100, f"monday {lk} > 100: {blk['title']}")
+
+        # 4) docs/copy.html static GitHub Pages copy sheet: UTF-8, 0-tip, 0 simplified CN, all 8 langs
+        copy_html_path = REPO_ROOT / "docs" / "copy.html"
+        self.assertTrue(copy_html_path.exists())
+        copy_html_txt = copy_html_path.read_text(encoding="utf-8")
+        self.assertIn('<meta charset="UTF-8"', copy_html_txt)
+        copy_master.assert_zero_tip_text(copy_html_txt)
+        for lg_k in copy_master.SIGNAL_MLA_DUB_LANGS:
+            self.assertIn(f'key: "{lg_k}"', copy_html_txt)
+        # Ensure zh_tw blocks inside copy.html contain zero Simplified CN forbidden chars
+        for m_zh in re.finditer(r"zh_tw:\s*\{(.*?)\n\s*\},", copy_html_txt, flags=re.DOTALL):
+            self.assertFalse(copy_master.contains_simplified_cn(m_zh.group(1)), f"Simplified CN in copy.html zh_tw: {m_zh.group(1)[:120]}")
+
+        # 5) ZIP has NO English metadata in txt, keeps sub_en.srt, bundles UTF-8 BOM + mobile HTML
+        with tempfile.TemporaryDirectory() as ztd:
+            meta_txt_p, meta_json_p = mla_audio_builder.write_youtube_meta_files(top3_meta, ztd)
+            self.assertTrue(Path(meta_txt_p).read_bytes().startswith(b"\xef\xbb\xbf"))
+            self.assertNotIn("en", json.loads(Path(meta_json_p).read_text(encoding="utf-8")))
+            srts = mla_audio_builder.write_multilang_srt_files([{"t0": 2.5, "t1": 6.0, "sub_en": "Cover done", "tts_ja": "テスト"}], ztd)
+            zb, _, zc = mla_audio_builder.build_mla_pack_zip_bytes({"mode": "top3", "srt_files": srts, "meta_txt_path": meta_txt_p})
+            self.assertTrue(zc["html"])
+            with zipfile.ZipFile(io.BytesIO(zb), "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("subtitles/sub_en.srt", names)
+                self.assertIn("youtube_meta_i18n.txt", names)
+                self.assertIn("youtube_metadata_mobile.html", names)
+                self.assertTrue(zf.read("youtube_meta_i18n.txt").startswith(b"\xef\xbb\xbf"))
+                self.assertTrue(zf.read("subtitles/sub_en.srt").startswith(b"\xef\xbb\xbf"))
+                self.assertNotIn("[EN ·", zf.read("youtube_meta_i18n.txt").decode("utf-8-sig"))
+
+        # 6) notifier.send_telegram_photo_with_caption prefers sendPhoto for gallery save & falls back to sendDocument on 400
+        called_urls = []
+        with (
+            mock.patch.object(notifier, "TELEGRAM_BOT_TOKEN", "tok"),
+            mock.patch.object(notifier, "TELEGRAM_CHAT_ID", "123"),
+            mock.patch.object(
+                notifier.requests,
+                "post",
+                side_effect=lambda u, **kw: called_urls.append(u) or mock.Mock(status_code=200, text="ok"),
+            ),
+            mock.patch.object(notifier.time, "sleep", return_value=None),
+        ):
+            self.assertTrue(notifier.send_telegram_photo_with_caption(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64, caption_text="thumb"))
+        self.assertTrue(called_urls[0].endswith("/sendPhoto"))
+
+        # 7) 2.0s thumbnail intro constants & shifted chapters
+        self.assertEqual(video_signal_v2.V2_THUMB_INTRO_SEC, 2.0)
+        self.assertEqual(weekly_report_builder.REPORT_THUMB_INTRO_SEC, 2.0)
 
 
 if __name__ == "__main__":

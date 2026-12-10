@@ -318,10 +318,12 @@ def render_report_thumbnail_html(report_bundle, mode="top3", lang="en"):
     return html_out
 
 
-def render_thumbnail_png_from_html(html_doc, out_png_path, width=VIDEO_W_16X9, height=VIDEO_H_16X9):
-    """Playwright Chromium으로 1920x1080 무손실 PNG 썸네일 캡처"""
+def render_thumbnail_png_from_html(html_doc, out_png_path, width=VIDEO_W_16X9, height=VIDEO_H_16X9, also_jpg_path=""):
+    """Playwright Chromium으로 1920x1080 무손실 PNG(+선택 2초 인트로용 JPEG) 썸네일 캡처"""
     assert_zero_tip_text(html_doc)
     os.makedirs(os.path.dirname(os.path.abspath(out_png_path)), exist_ok=True)
+    if also_jpg_path:
+        os.makedirs(os.path.dirname(os.path.abspath(also_jpg_path)), exist_ok=True)
     if not _ensure_playwright():
         return False
     tmp_html = None
@@ -339,6 +341,8 @@ def render_thumbnail_png_from_html(html_doc, out_png_path, width=VIDEO_W_16X9, h
                 page.wait_for_function("window.__THUMB_READY === true", timeout=10000)
                 page.wait_for_timeout(120)
                 page.screenshot(path=out_png_path, type="png")
+                if also_jpg_path:
+                    page.screenshot(path=also_jpg_path, type="jpeg", quality=92)
                 return os.path.exists(out_png_path) and os.path.getsize(out_png_path) > 0
             finally:
                 browser.close()
@@ -363,22 +367,98 @@ def build_report_youtube_meta_i18n(report_bundle, mode="top3", langs=SIGNAL_YOUT
     return build_report_youtube_meta_dict(report_bundle, mode=mode, langs=langs)
 
 
-def write_youtube_meta_files(meta_dict, out_dir):
-    """다국어 메타 txt + json 저장 (입력된 딕셔너리 순서·로케일 기준)"""
-    os.makedirs(out_dir, exist_ok=True)
-    json_path = os.path.join(out_dir, "youtube_meta_i18n.json")
-    txt_path = os.path.join(out_dir, "youtube_meta_i18n.txt")
-    with open(json_path, "w", encoding="utf-8") as jf:
-        json.dump(meta_dict, jf, ensure_ascii=False, indent=2)
-
+def render_mobile_metadata_html(meta_dict, title_label="B.C.S 다국어 1탭 복사"):
+    """스마트폰 UTF-8 깨짐 0% 오프라인 모바일 1탭 복사 HTML 생성 (8개 외국어 전용)."""
     ordered_keys = [k for k in ALL_KNOWN_LOCALE_KEYS if k in meta_dict]
     for k in meta_dict:
+        if k not in ordered_keys:
+            ordered_keys.append(k)
+    items_js = []
+    for lang_key in ordered_keys:
+        blk = meta_dict.get(lang_key) or {}
+        spec = LOCALE_SPEC_BY_KEY.get(lang_key, {})
+        items_js.append({
+            "key": lang_key,
+            "label": str(spec.get("name_ko") or lang_key.upper()),
+            "code": str(spec.get("locale") or lang_key),
+            "rtl": bool(spec.get("rtl")),
+            "title": str(blk.get("title") or ""),
+            "desc": str(blk.get("description") or ""),
+            "tags": ", ".join(blk.get("tags") or []),
+        })
+    data_json = json.dumps(items_js, ensure_ascii=False).replace("</", "<\\/")
+    html_out = f"""<!doctype html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(title_label)}</title>
+<style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans KR',sans-serif;background:#070d1a;color:#f1f5f9;padding:14px 14px 44px;line-height:1.5}}
+.wrap{{max-width:760px;margin:0 auto}}
+.hdr{{padding:12px 14px;border-radius:14px;background:#0f172a;border:1px solid #23324d;margin-bottom:12px}}
+.hdr h1{{font-size:16px;font-weight:900;color:#e0f2fe}}
+.hdr p{{font-size:12px;color:#94a3b8;margin-top:2px}}
+.tabs{{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:12px}}
+.tab{{border:1px solid #23324d;background:#0f172a;color:#cbd5e1;border-radius:10px;padding:9px 8px;font-size:13px;font-weight:800;cursor:pointer}}
+.tab.active{{background:#0ea5e9;border-color:#7dd3fc;color:#fff}}
+.card{{background:#0f172a;border:1px solid #23324d;border-radius:14px;padding:14px;margin-bottom:10px}}
+.top{{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}}
+.lbl{{font-size:13.5px;font-weight:900}}
+.btn{{border:none;border-radius:9px;padding:8px 13px;font-size:13px;font-weight:900;background:#10b981;color:#04101f;cursor:pointer}}
+.box{{background:#060b16;border:1px solid #1e2d48;border-radius:10px;padding:11px;font-size:13.5px;white-space:pre-wrap;word-break:break-word;user-select:all;-webkit-user-select:all}}
+.toast{{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#10b981;color:#04101f;font-weight:900;font-size:13.5px;padding:10px 20px;border-radius:999px;display:none}}
+</style></head><body><div class="wrap">
+<div class="hdr"><h1>🌍 {html.escape(title_label)}</h1><p>오프라인 모바일 전용 (UTF-8 깨짐 방지 · 8개국 외국어 1탭 복사)</p></div>
+<div class="tabs" id="tabs"></div>
+<div class="card"><div class="top"><span class="lbl" id="t-lbl">1) 제목</span><button class="btn" id="cp-t" type="button">📋 제목 복사</button></div><div class="box" id="b-t"></div></div>
+<div class="card"><div class="top"><span class="lbl">2) 본문 설명</span><button class="btn" id="cp-d" type="button" style="background:#38bdf8">📋 설명 복사</button></div><div class="box" id="b-d"></div></div>
+<div class="card"><div class="top"><span class="lbl">3) 태그</span><button class="btn" id="cp-g" type="button" style="background:#a78bfa">📋 태그 복사</button></div><div class="box" id="b-g"></div></div>
+</div><div class="toast" id="toast">✓ 복사 완료!</div>
+<script>
+const ITEMS={data_json};let idx=0;
+function toast(m){{const e=document.getElementById('toast');e.textContent=m;e.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>e.style.display='none',1600);}}
+function cp(t,l){{if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(t).then(()=>toast('✓ '+l+' 복사 완료!')).catch(()=>fb(t,l));}}else fb(t,l);}}
+function fb(t,l){{const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.top='-999px';document.body.appendChild(a);a.select();try{{document.execCommand('copy');toast('✓ '+l+' 복사 완료!');}}catch(e){{}}document.body.removeChild(a);}}
+function render(){{
+  const tabs=document.getElementById('tabs');tabs.innerHTML='';
+  ITEMS.forEach((it,i)=>{{const b=document.createElement('button');b.type='button';b.className='tab'+(i===idx?' active':'');b.textContent=it.label;b.onclick=()=>{{idx=i;render();}};tabs.appendChild(b);}});
+  const cur=ITEMS[idx];if(!cur)return;const d=cur.rtl?'rtl':'ltr';
+  document.getElementById('t-lbl').textContent='1) 제목 ('+cur.title.length+'/100자)';
+  ['b-t','b-d','b-g'].forEach(id=>document.getElementById(id).dir=d);
+  document.getElementById('b-t').textContent=cur.title;
+  document.getElementById('b-d').textContent=cur.desc;
+  document.getElementById('b-g').textContent=cur.tags;
+  document.getElementById('cp-t').onclick=()=>cp(cur.title,cur.label+' 제목');
+  document.getElementById('cp-d').onclick=()=>cp(cur.desc,cur.label+' 설명');
+  document.getElementById('cp-g').onclick=()=>cp(cur.tags,cur.label+' 태그');
+}}
+render();
+</script></body></html>"""
+    assert_zero_tip_text(html_out)
+    return html_out
+
+
+def write_youtube_meta_files(meta_dict, out_dir, exclude_langs=("en",)):
+    """다국어 메타 txt(UTF-8 BOM) + json + 오프라인 모바일 1탭 복사 HTML 저장 (기본: 영문 제외 8개국 외국어만 저장)."""
+    os.makedirs(out_dir, exist_ok=True)
+    excl = {str(x) for x in (exclude_langs or ())}
+    filtered_meta = {k: v for k, v in (meta_dict or {}).items() if k not in excl}
+    if not filtered_meta:
+        filtered_meta = dict(meta_dict or {})
+
+    json_path = os.path.join(out_dir, "youtube_meta_i18n.json")
+    txt_path = os.path.join(out_dir, "youtube_meta_i18n.txt")
+    html_path = os.path.join(out_dir, "youtube_metadata_mobile.html")
+    with open(json_path, "w", encoding="utf-8") as jf:
+        json.dump(filtered_meta, jf, ensure_ascii=False, indent=2)
+
+    ordered_keys = [k for k in ALL_KNOWN_LOCALE_KEYS if k in filtered_meta]
+    for k in filtered_meta:
         if k not in ordered_keys:
             ordered_keys.append(k)
 
     blocks = []
     for lang_key in ordered_keys:
-        blk = meta_dict.get(lang_key) or {}
+        blk = filtered_meta.get(lang_key) or {}
         spec = LOCALE_SPEC_BY_KEY.get(lang_key, {})
         hdr = f"{lang_key.upper()} · yt={spec.get('yt_code', lang_key)} · {spec.get('name_ko', lang_key)}"
         tags_str = ", ".join(blk.get("tags") or [])
@@ -390,8 +470,11 @@ def write_youtube_meta_files(meta_dict, out_dir):
         )
     full_txt = "\n".join(blocks)
     assert_zero_tip_text(full_txt)
-    with open(txt_path, "w", encoding="utf-8") as tf:
+    # 스마트폰 기본 텍스트 뷰어 EUC-KR 오인식(글자 깨짐) 방지용 UTF-8 BOM 저장
+    with open(txt_path, "w", encoding="utf-8-sig", newline="\n") as tf:
         tf.write(full_txt)
+    with open(html_path, "w", encoding="utf-8", newline="\n") as hf:
+        hf.write(render_mobile_metadata_html(filtered_meta))
     return txt_path, json_path
 
 
@@ -444,22 +527,28 @@ def write_multilang_srt_files(segments, out_dir, langs=SIGNAL_YOUTUBE_ACTIVE_LAN
         srt_txt = build_srt_text_from_segments(segments, lang=canon)
         if srt_txt:
             out_p = os.path.join(out_dir, f"sub_{canon}.srt")
-            with open(out_p, "w", encoding="utf-8") as sf:
+            # 스마트폰 뷰어·유튜브 모두 깨짐 없이 열리도록 UTF-8 BOM(utf-8-sig) 저장
+            with open(out_p, "w", encoding="utf-8-sig", newline="\n") as sf:
                 sf.write(srt_txt)
             srt_files[canon] = out_p
     return srt_files
 
 
 def build_mla_pack_zip_bytes(pack_res, zip_name=""):
-    """다국어 8종 더빙 MP3 + 9종 SRT 자막 + 9종 메타 TXT를 인메모리 경량 ZIP으로 패키징 (Artifact 미사용)"""
+    """다국어 8종 더빙 MP3 + 9종 SRT 자막(영문 유지) + 8개 외국어 메타 TXT(UTF-8 BOM) & 모바일 HTML을 인메모리 ZIP으로 패키징"""
     if not isinstance(pack_res, dict):
         return b"", "", {}
     audio_files = dict(pack_res.get("audio_files") or {})
     srt_files = dict(pack_res.get("srt_files") or {})
     meta_txt = str(pack_res.get("meta_txt_path") or "")
+    meta_html = str(pack_res.get("meta_html_path") or "")
+    if not meta_html and meta_txt:
+        cand_html = os.path.join(os.path.dirname(os.path.abspath(meta_txt)), "youtube_metadata_mobile.html")
+        if os.path.exists(cand_html):
+            meta_html = cand_html
 
     buf = io.BytesIO()
-    audio_cnt, srt_cnt, has_meta = 0, 0, False
+    audio_cnt, srt_cnt, has_meta, has_html = 0, 0, False, False
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for lg, p in sorted(audio_files.items()):
             if p and os.path.exists(p):
@@ -472,18 +561,21 @@ def build_mla_pack_zip_bytes(pack_res, zip_name=""):
         if meta_txt and os.path.exists(meta_txt):
             zf.write(meta_txt, arcname="youtube_meta_i18n.txt", compress_type=zipfile.ZIP_DEFLATED)
             has_meta = True
+        if meta_html and os.path.exists(meta_html):
+            zf.write(meta_html, arcname="youtube_metadata_mobile.html", compress_type=zipfile.ZIP_DEFLATED)
+            has_html = True
 
-    if audio_cnt == 0 and srt_cnt == 0 and not has_meta:
-        return b"", "", {"audio": 0, "srt": 0, "meta": False}
+    if audio_cnt == 0 and srt_cnt == 0 and not has_meta and not has_html:
+        return b"", "", {"audio": 0, "srt": 0, "meta": False, "html": False}
 
     if not zip_name:
         sym = _base_coin_str(pack_res.get("base_coin") or pack_res.get("symbol") or pack_res.get("mode") or "bcs").lower()
         zip_name = f"{sym}_youtube_mla_dub_srt_pack.zip"
-    return buf.getvalue(), zip_name, {"audio": audio_cnt, "srt": srt_cnt, "meta": has_meta}
+    return buf.getvalue(), zip_name, {"audio": audio_cnt, "srt": srt_cnt, "meta": has_meta, "html": has_html}
 
 
 def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_mod=None, is_test=False):
-    """8개국 더빙(.mp3) + 9개국 자막(.srt) + 9개국 메타(.txt) 통합 ZIP을 텔레그램 sendDocument로 즉시 전송"""
+    """8개국 더빙(.mp3) + 9개국 자막(.srt · 영문 유지) + 8개 외국어 메타(.txt UTF-8 BOM + 모바일 복사 .html) 통합 ZIP 전송"""
     ntf = notif_mod or notifier
     zip_bytes, zname, counts = build_mla_pack_zip_bytes(pack_res, zip_name=zip_name)
     if not zip_bytes:
@@ -497,8 +589,8 @@ def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_
     cap = (
         f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
         f"• 🎙️ 더빙 오디오({counts['audio']}개국·한국어 제외): {audio_langs}\n"
-        f"• 💬 자막 파일({counts['srt']}개국 .srt) + 다국어 제목/설명(youtube_meta_i18n.txt)\n"
-        f"• 전송 후 서버 임시파일 즉시 삭제 (Git/Artifact 미저장)"
+        f"• 💬 자막({counts['srt']}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
+        f"• 📱 8개 외국어 메타(영문 제외): youtube_meta_i18n.txt + youtube_metadata_mobile.html"
     )
     return bool(send_doc(zip_bytes, filename=zname, caption_text=cap, mime_type="application/zip"))
 

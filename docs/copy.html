@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>B.C.S 8개국 다국어 1탭 복사</title>
+  <style>
+    :root {
+      --bg: #070d1a;
+      --card: #0f172a;
+      --border: #23324d;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --purple: #a78bfa;
+      --amber: #facc15;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", "Noto Sans JP", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 14px 14px 48px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .hdr {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 14px; border-radius: 14px;
+      background: linear-gradient(135deg, #0d1b36, #0a1224);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      margin-bottom: 12px;
+    }
+    .hdr-title { font-size: 16px; font-weight: 900; color: #e0f2fe; }
+    .hdr-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .badge {
+      font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: #6ee7b7;
+      white-space: nowrap;
+    }
+    .lang-bar {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 440px) {
+      .lang-bar { grid-template-columns: repeat(2, 1fr); }
+    }
+    .lang-btn {
+      appearance: none; border: 1px solid var(--border); background: var(--card); color: #cbd5e1;
+      border-radius: 10px; padding: 9px 6px; font-size: 13px; font-weight: 800;
+      cursor: pointer; text-align: center; transition: all 0.15s ease;
+    }
+    .lang-btn.active {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      border-color: #7dd3fc; color: #ffffff;
+      box-shadow: 0 0 16px rgba(14, 165, 233, 0.35);
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; margin-bottom: 12px;
+    }
+    .card-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 10px;
+    }
+    .card-label { font-size: 14px; font-weight: 900; color: #e2e8f0; display: flex; align-items: center; gap: 8px; }
+    .char-cnt {
+      font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .char-cnt.warn { background: rgba(250, 204, 21, 0.16); color: #fde047; border-color: rgba(250, 204, 21, 0.45); }
+    .copy-btn {
+      appearance: none; border: none; border-radius: 10px; padding: 9px 15px;
+      font-size: 13.5px; font-weight: 900; color: #04101f; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+      transition: transform 0.1s ease, filter 0.15s ease;
+    }
+    .copy-btn:active { transform: scale(0.97); }
+    .btn-title { background: linear-gradient(135deg, #34d399, #10b981); }
+    .btn-desc { background: linear-gradient(135deg, #38bdf8, #0ea5e9); }
+    .btn-tags { background: linear-gradient(135deg, #c4b5fd, #a78bfa); }
+    .copy-box {
+      width: 100%; background: #060b16; border: 1px solid #1e2d48; border-radius: 10px;
+      padding: 12px; color: #f8fafc; font-size: 14px; font-family: inherit;
+      white-space: pre-wrap; word-break: break-word; user-select: all;
+      -webkit-user-select: all;
+    }
+    .copy-box.desc-box { max-height: 360px; overflow-y: auto; font-size: 13.5px; line-height: 1.55; }
+    .toast {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+      background: #10b981; color: #04101f; font-weight: 900; font-size: 14px;
+      padding: 11px 22px; border-radius: 999px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+      opacity: 0; pointer-events: none; transition: all 0.22s ease; z-index: 999;
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .empty-msg {
+      padding: 28px 16px; text-align: center; color: var(--muted); font-size: 14px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <div class="hdr-title" id="hdr-title">🌍 B.C.S 다국어 1탭 복사 시트</div>
+      <div class="hdr-sub" id="hdr-sub">국가 탭을 누르면 제목(100자 이내) · 본문 설명 · 태그를 바로 복사할 수 있습니다.</div>
+    </div>
+    <span class="badge" id="lang-badge">UTF-8</span>
+  </div>
+
+  <div class="lang-bar" id="lang-bar"></div>
+
+  <div id="content-area">
+    <div class="card">
+      <div class="card-top">
+        <div class="card-label">1) 제목 (Title) <span class="char-cnt" id="title-cnt">0 / 100자</span></div>
+        <button class="copy-btn btn-title" id="btn-copy-title" type="button">📋 제목 복사</button>
+      </div>
+      <div class="copy-box" id="box-title"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-top">
+        <div class="card-label">2) 본문 설명 (Description)</div>
+        <button class="copy-btn btn-desc" id="btn-copy-desc" type="button">📋 설명 복사</button>
+      </div>
+      <div class="copy-box desc-box" id="box-desc"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-top">
+        <div class="card-label">3) 태그 (Tags)</div>
+        <button class="copy-btn btn-tags" id="btn-copy-tags" type="button">📋 태그 복사</button>
+      </div>
+      <div class="copy-box" id="box-tags"></div>
+    </div>
+  </div>
+
+  <div class="empty-msg" id="empty-msg" style="display:none">
+    텔레그램 알림 하단의 국가 버튼을 눌러 열어주세요.<br />
+    (URL 해시 데이터가 전달되면 8개국 제목·설명·태그가 자동으로 표시됩니다.)
+  </div>
+</div>
+
+<div class="toast" id="toast">✓ 복사 완료!</div>
+
+<script>
+(function () {
+  const BRAND_FULL = "Bullish Coin Scanner";
+  const BRAND_NAME = "B.C.S";
+  const HANDLE = "@BCS_scanner";
+  const EN_NFA = "Detected Price, SL, and Reference Resistance (TP) on this account are merely algorithmic scanner outputs based on detected strategy criteria and do not constitute a recommendation to buy or sell any specific asset, nor do they guarantee returns. Digital assets carry risk of principal loss, and you are solely responsible for all investment decisions. (NFA) Follow @BCS_scanner.";
+
+  const LANGS = [
+    { key: "ja", label: "🇯🇵 일본어", code: "ja-JP", rtl: false },
+    { key: "de", label: "🇩🇪 독일어", code: "de-DE", rtl: false },
+    { key: "zh_tw", label: "🇹🇼 대만(번체)", code: "zh-TW", rtl: false },
+    { key: "es", label: "🇪🇸 스페인어", code: "es-419", rtl: false },
+    { key: "ar", label: "🇸🇦 아랍어", code: "ar-XA", rtl: true },
+    { key: "fr", label: "🇫🇷 프랑스어", code: "fr-FR", rtl: false },
+    { key: "ru", label: "🇷🇺 러시아어", code: "ru-RU", rtl: false },
+    { key: "pt_br", label: "🇧🇷 포르투갈어", code: "pt-BR", rtl: false },
+  ];
+
+  function fmtTs(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const mm = String(Math.floor(s / 60)).padStart(2, "0");
+    const ss = String(s % 60).padStart(2, "0");
+    return mm + ":" + ss;
+  }
+
+  function clamp100(raw) {
+    let s = String(raw || "").replace(/\s+/g, " ").trim();
+    if (s.length <= 100) return s;
+    const reps = [
+      [" | " + BRAND_FULL, " | " + BRAND_NAME],
+      [" " + BRAND_FULL + " ", " "],
+      ["Winners (", "("],
+      [" | $", ", $"],
+      [" · Scanner Conditions First Revealed", " · Conditions First Revealed"],
+      [" & 2 Regret Stops ", " & 2 Regret SL "],
+      [" & 2 Regret SL ", " & 2 SL "],
+      [" · Conditions First Revealed", " · Conditions Revealed"],
+    ];
+    for (const [a, b] of reps) {
+      if (s.length <= 100) break;
+      s = s.split(a).join(b);
+    }
+    if (s.length > 100) s = s.replace(/([+-]\d+)\.\d%/g, "$1%");
+    if (s.length > 100) s = s.replace(/\(20\d{2}-(\d{2}-\d{2})\)/g, "($1)");
+    if (s.length <= 100) return s;
+    const tail = " | " + BRAND_NAME;
+    if (s.endsWith(tail)) {
+      const head = s.slice(0, -tail.length).slice(0, 100 - tail.length - 1).replace(/[\s·|\-,(/]+$/, "");
+      return head + "…" + tail;
+    }
+    return s.slice(0, 99).replace(/[\s·|\-,(/]+$/, "") + "…";
+  }
+
+  function decodeB64UrlJson(b64) {
+    let str = String(b64 || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (str.length % 4) str += "=";
+    const bin = atob(str);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder("utf-8").decode(bytes));
+  }
+
+  function buildChapters(chArr) {
+    if (!Array.isArray(chArr) || !chArr.length) return "";
+    return chArr.map(it => fmtTs(it[0]) + " " + String(it[1] || "")).join("\n");
+  }
+
+  function buildMeta(p, lang) {
+    const mode = p.m || "sig";
+    const ts = buildChapters(p.c || []);
+
+    if (mode === "sig") {
+      const base = String(p.b || "ALT").toUpperCase();
+      const sym = String(p.s || (base + "USDT")).toUpperCase();
+      const isLong = !!p.lt;
+      const el = String(p.el || "0");
+      const eh = String(p.eh || "0");
+      const t5 = Number(p.t5 || 0).toFixed(1);
+      const t5p = String(p.t5p || "");
+
+      const map = {
+        ja: {
+          title: (isLong ? "[長期] " : "") + `$${base} (${sym}) スキャナー検出 · 最大TP5 +${t5}% 結果値 | ${BRAND_NAME}`,
+          desc: `🔺 ${BRAND_FULL} (${BRAND_NAME}) リアルタイムスキャナー検出\n\n$${base} (${sym})\n- 検出価格帯: ${el} ~ ${eh} USDT\n- 最大参考結果値 (TP5): +${t5}% (${t5p})\n\n正確な内容は動画本編でご確認ください！\n- チャンネル登録と通知オンでリアルタイム動画をすぐにご覧いただけます。\n\n` + (ts ? `チャプター:\n${ts}\n\n` : "") + `#${base} #仮想通貨 #バイビット #アルトコイン #チャート分析 #BCS\n\n本アカウントの検出価格・SL・参考抵抗線(TP)はスキャナーのアルゴリズム出力結果であり、特定資産の売買推奨や収益保証ではありません(NFA)。${HANDLE}`,
+          tags: [base, sym, "仮想通貨", "バイビット", "アルトコイン", "テクニカル分析", BRAND_NAME],
+        },
+        de: {
+          title: (isLong ? "[Langfrist] " : "") + `$${base} (${sym}) Scanner-Signal · Max TP5 +${t5}% Ergebnis | ${BRAND_NAME}`,
+          desc: `🔺 Live-Scanner-Erkennung auf ${BRAND_FULL} (${BRAND_NAME})\n\n$${base} (${sym})\n- Erkannter Preis: ${el} ~ ${eh} USDT\n- Maximaler Referenzwert (TP5): +${t5}% (${t5p})\n\nSieh dir alle genauen Details direkt im Video an!\n- Abonniere den Kanal und aktiviere die Glocke, um Live-Videos in Echtzeit zu sehen.\n\n` + (ts ? `Kapitel:\n${ts}\n\n` : "") + `#${base} #Krypto #Altcoin #Bybit #Chartanalyse #BCS\n\nErkannter Preis, SL und TP-Referenzwerte sind reine Scanner-Datenausgaben und keine Anlageberatung oder Gewinngarantie (NFA). ${HANDLE}`,
+          tags: [base, sym, "Krypto", "Bybit", "Futures", "Chartanalyse", "Altcoin", BRAND_NAME],
+        },
+        zh_tw: {
+          title: (isLong ? "[長線] " : "") + `$${base} (${sym}) 掃描器即時偵測 · 最大 TP5 +${t5}% 結果值 | ${BRAND_NAME}`,
+          desc: `🔺 ${BRAND_FULL} (${BRAND_NAME}) 即時掃描器偵測\n\n$${base} (${sym})\n- 偵測價位區間：${el} ~ ${eh} USDT\n- 最大參考結果值 (TP5)：+${t5}% (${t5p})\n\n詳細內容請直接觀看完整影片！\n- 訂閱頻道並開啟小鈴鐺，即可第一時間收看即時影片。\n\n` + (ts ? `章節時間軸：\n${ts}\n\n` : "") + `#${base} #加密貨幣 #Bybit #山寨幣 #技術分析 #BCS\n\n本帳號標示之偵測價、止損與參考阻力位(TP)僅為演算法掃描器輸出結果，不構成任何投資建議或收益保證，數位資產具本金虧損風險，請審慎評估(NFA)。${HANDLE}`,
+          tags: [base, sym, "加密貨幣", "Bybit", "合約交易", "技術分析", "山寨幣", BRAND_NAME],
+        },
+        es: {
+          title: (isLong ? "[Largo Plazo] " : "") + `$${base} (${sym}) Detección en Vivo · Máx TP5 +${t5}% | ${BRAND_NAME}`,
+          desc: `🔺 Detección en tiempo real en ${BRAND_FULL} (${BRAND_NAME})\n\n$${base} (${sym})\n- Precio detectado: ${el} ~ ${eh} USDT\n- Resultado máximo de referencia (TP5): +${t5}% (${t5p})\n\n¡Consulta los detalles exactos dentro de este video!\n- Suscríbete y activa las notificaciones para ver los videos en tiempo real.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#${base} #Cripto #Altcoin #Bybit #AnalisisTecnico #BCS\n\nEl precio detectado, SL y niveles TP son únicamente salidas algorítmicas del escáner y no constituyen asesoramiento financiero ni garantía de rendimientos (NFA). ${HANDLE}`,
+          tags: [base, sym, "Cripto", "Bybit", "Futuros", "AnalisisTecnico", "Altcoins", BRAND_NAME],
+        },
+        ar: {
+          title: (isLong ? "[طويل المدى] " : "") + `$${base} (${sym}) رصد مباشر · أقصى نتيجة TP5 +${t5}% | ${BRAND_NAME}`,
+          desc: `🔺 رصد مباشر عبر ماسح ${BRAND_FULL} (${BRAND_NAME})\n\n$${base} (${sym})\n- سعر الرصد: ${el} ~ ${eh} USDT\n- أقصى نتيجة مرجعية (TP5): +${t5}% (${t5p})\n\nشاهد التفاصيل الدقيقة بالكامل داخل هذا الفيديو!\n- اشترك وفعّل جرس التنبيهات لمشاهدة الفيديوهات المباشرة فور صدورها.\n\n` + (ts ? `الفصول:\n${ts}\n\n` : "") + `#${base} #كريبتو #عملات_رقمية #بايبت #تحليل_فني #BCS\n\nأسعار الرصد ووقف الخسارة ومستويات المقاومة المرجعية (TP) هي مخرجات خوارزمية فقط ولا تعد نصيحة استثمارية أو ضماناً للأرباح (NFA). ${HANDLE}`,
+          tags: [base, sym, "كريبتو", "عملات_رقمية", "بايبت", "تحليل_فني", BRAND_NAME],
+        },
+        fr: {
+          title: (isLong ? "[Long Terme] " : "") + `$${base} (${sym}) Détection Live · Max TP5 +${t5}% | ${BRAND_NAME}`,
+          desc: `🔺 Détection en direct sur ${BRAND_FULL} (${BRAND_NAME})\n\n$${base} (${sym})\n- Prix détecté : ${el} ~ ${eh} USDT\n- Résultat maximal de référence (TP5) : +${t5}% (${t5p})\n\nDécouvrez tous les détails exacts dans cette vidéo !\n- Abonnez-vous et activez les notifications pour voir les vidéos en temps réel.\n\n` + (ts ? `Chapitres:\n${ts}\n\n` : "") + `#${base} #Crypto #Altcoin #Bybit #AnalyseTechnique #BCS\n\nLe prix détecté, le SL et les niveaux TP sont uniquement des sorties algorithmiques du scanner et ne constituent ni un conseil financier ni une garantie de gain (NFA). ${HANDLE}`,
+          tags: [base, sym, "Crypto", "Bybit", "Futures", "AnalyseTechnique", "Altcoin", BRAND_NAME],
+        },
+        ru: {
+          title: (isLong ? "[Долгосрок] " : "") + `$${base} (${sym}) Сигнал сканера · Макс TP5 +${t5}% | ${BRAND_NAME}`,
+          desc: `🔺 Живое обнаружение на ${BRAND_FULL} (${BRAND_NAME})\n\n$${base} (${sym})\n- Цена обнаружения: ${el} ~ ${eh} USDT\n- Максимальный ориентир (TP5): +${t5}% (${t5p})\n\nСмотрите точные подробности внутри этого видео!\n- Подпишитесь и включите уведомления, чтобы смотреть видео в реальном времени.\n\n` + (ts ? `Таймкоды:\n${ts}\n\n` : "") + `#${base} #Крипто #Альткоины #Bybit #Теханализ #BCS\n\nУказанные цены обнаружения, SL и уровни TP являются алгоритмическими данными сканера и не являются финансовой рекомендацией или гарантией дохода (NFA). ${HANDLE}`,
+          tags: [base, sym, "Крипто", "Bybit", "Фьючерсы", "Теханализ", "Альткоины", BRAND_NAME],
+        },
+        pt_br: {
+          title: (isLong ? "[Longo Prazo] " : "") + `$${base} (${sym}) Detecção ao Vivo · Máx TP5 +${t5}% | ${BRAND_NAME}`,
+          desc: `🔺 Detecção em tempo real no ${BRAND_FULL} (${BRAND_NAME})\n\n$${base} (${sym})\n- Preço detectado: ${el} ~ ${eh} USDT\n- Resultado máximo de referência (TP5): +${t5}% (${t5p})\n\nConfira todos os detalhes exatos dentro deste vídeo!\n- Inscreva-se e ative as notificações para assistir aos vídeos em tempo real.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#${base} #Cripto #Altcoins #Bybit #AnaliseTecnica #BCS\n\nPreço detectado, SL e níveis de resistência (TP) são apenas saídas algorítmicas do scanner e não constituem recomendação de investimento nem garantia de retorno (NFA). ${HANDLE}`,
+          tags: [base, sym, "Cripto", "Bybit", "Futuros", "AnaliseTecnica", "Altcoins", BRAND_NAME],
+        },
+      };
+      const out = map[lang] || map.ja;
+      return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", ") };
+    }
+
+    const d = String(p.d || "");
+    if (mode === "top3") {
+      const picks = Array.isArray(p.p) ? p.p : [];
+      const sInt = picks.map(x => `$${x[0]} +${Math.round(Number(x[1] || 0))}%`).join(" | ") || "$ALT";
+      const sFull = picks.map(x => `$${x[0]} +${Number(x[1] || 0).toFixed(1)}%`).join(" | ") || "$ALT";
+      const map = {
+        ja: {
+          title: `TOP 3 最高値達成 (${sInt}) · スキャナー検出条件を初公開 | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — 実績 TOP 3 ハイライト (${d})\n${sFull}\n\nTP1〜TP3の実戦バイビット足リプレイと、TP3突破時に初公開されるスキャナー検出条件をご確認ください！\nチャンネル登録と通知オンで次のブレイクアウト検出をお見逃しなく。\n\n` + (ts ? `チャプター:\n${ts}\n\n` : "") + `#仮想通貨 #バイビット #アルトコイン #TOP3 #チャート分析 #BCS\n\n本アカウントの検出価格・SL・参考抵抗線(TP)はアルゴリズム出力データであり投資助言や収益保証ではありません(NFA)。${HANDLE}`,
+          tags: ["仮想通貨", "バイビット", "アルトコイン", "週間レビュー", BRAND_NAME],
+        },
+        de: {
+          title: `TOP 3 PEAK (${sInt}) · Scanner-Bedingungen erstmals enthüllt | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — TOP 3 PEAK Showcase (${d})\n${sFull}\n\nSieh dir das Live-Bybit-Kerzen-Replay durch TP1-TP3 und die exakten Scanner-Bedingungen an, die ab TP3 erstmals enthüllt werden!\nAbonniere und aktiviere die Glocke für den nächsten Breakout-Scan.\n\n` + (ts ? `Kapitel:\n${ts}\n\n` : "") + `#Krypto #Altcoins #Bybit #Top3 #ChartReplay #BCS\n\nAlle Angaben sind reine Scanner-Datenausgaben und keine Anlageberatung oder Gewinngarantie (NFA). ${HANDLE}`,
+          tags: ["Krypto", "Bybit", "Top3", "Futures", "Scanner", BRAND_NAME],
+        },
+        zh_tw: {
+          title: `TOP 3 飆漲高點 (${sInt}) · 掃描器偵測條件首度公開 | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — 實戰 TOP 3 高點精選 (${d})\n${sFull}\n\n完整觀看 Bybit 即時 K 線回放突破 TP1-TP3，以及達成 TP3 時首度公開的掃描器關鍵偵測條件！\n訂閱頻道並開啟小鈴鐺，第一時間追蹤下次突破掃描。\n\n` + (ts ? `章節時間軸：\n${ts}\n\n` : "") + `#加密貨幣 #Bybit #山寨幣 #TOP3 #量化復盤 #BCS\n\n本帳號標示之偵測價、止損與參考目標僅為演算法輸出數據，不構成任何投資建議或收益保證(NFA)。${HANDLE}`,
+          tags: ["加密貨幣", "Bybit", "山寨幣", "量化復盤", "技術分析", BRAND_NAME],
+        },
+        es: {
+          title: `TOP 3 Máximos (${sInt}) · Condiciones Reveladas por 1ª Vez | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — TOP 3 PEAK (${d})\n${sFull}\n\n¡Mira el replay real de velas de Bybit superando TP1-TP3 y las condiciones exactas del escáner reveladas por primera vez al romper TP3!\nSuscríbete y activa las notificaciones para el próximo escaneo.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#Cripto #Altcoins #Bybit #Top3 #ChartReplay #BCS\n\nLos niveles mostrados son salidas algorítmicas del escáner únicamente y no constituyen asesoramiento financiero ni garantía de retorno (NFA). ${HANDLE}`,
+          tags: ["Cripto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
+        },
+        ar: {
+          title: `أفضل 3 قمم (${sInt}) · كشف شروط الماسح لأول مرة | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — استعراض أفضل 3 عملات (${d})\n${sFull}\n\nشاهد إعادة عرض شموع بايبت المباشرة وتجاوز TP1-TP3 مع الكشف لأول مرة عن شروط الماسح الدقيقة عند بلوغ TP3!\nاشترك وفعّل جرس التنبيهات لمتابعة الاختراق القادم.\n\n` + (ts ? `الفصول:\n${ts}\n\n` : "") + `#كريبتو #بايبت #عملات_رقمية #BCS\n\nالبيانات المعروضة هي مخرجات خوارزمية للمراجعة فقط وليست نصيحة استثمارية أو ضماناً للأرباح (NFA). ${HANDLE}`,
+          tags: ["كريبتو", "بايبت", "عملات_رقمية", BRAND_NAME],
+        },
+        fr: {
+          title: `TOP 3 Sommets (${sInt}) · Conditions Révélées en Exclusivité | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — Sélection TOP 3 PEAK (${d})\n${sFull}\n\nRegardez le replay réel des bougies Bybit au-delà de TP1-TP3 et les conditions exactes du scanner révélées pour la première fois à TP3 !\nAbonnez-vous et activez les notifications pour le prochain signal.\n\n` + (ts ? `Chapitres:\n${ts}\n\n` : "") + `#Crypto #Altcoins #Bybit #Top3 #BCS\n\nLes niveaux affichés sont uniquement des sorties algorithmiques du scanner et ne constituent pas un conseil financier (NFA). ${HANDLE}`,
+          tags: ["Crypto", "Bybit", "Top3", "Altcoin", BRAND_NAME],
+        },
+        ru: {
+          title: `Топ-3 роста (${sInt}) · Условия сканера раскрыты впервые | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — Разбор Топ-3 монет (${d})\n${sFull}\n\nСмотрите реальный повтор свечей Bybit через TP1-TP3 и точные условия сканера, впервые раскрытые при пробое TP3!\nПодпишитесь и включите уведомления перед следующим сигналом.\n\n` + (ts ? `Таймкоды:\n${ts}\n\n` : "") + `#Крипто #Альткоины #Bybit #Топ3 #BCS\n\nДанные являются алгоритмическими результатами сканера и не являются финансовой рекомендацией или гарантией прибыли (NFA). ${HANDLE}`,
+          tags: ["Крипто", "Bybit", "Топ3", "Альткоины", BRAND_NAME],
+        },
+        pt_br: {
+          title: `TOP 3 Altas (${sInt}) · Condições Reveladas pela 1ª Vez | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — Destaques TOP 3 PEAK (${d})\n${sFull}\n\nAssista ao replay real dos candles na Bybit rompendo TP1-TP3 e às condições exatas do scanner reveladas pela primeira vez no TP3!\nInscreva-se e ative as notificações para o próximo rompimento.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#Cripto #Altcoins #Bybit #Top3 #BCS\n\nOs níveis exibidos são apenas saídas algorítmicas do scanner e não constituem recomendação financeira nem garantia de lucro (NFA). ${HANDLE}`,
+          tags: ["Cripto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
+        },
+      };
+      const out = map[lang] || map.ja;
+      return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", ") };
+    }
+
+    // monday mode
+    const t2 = Array.isArray(p.t2) ? p.t2 : [];
+    const m2 = Array.isArray(p.m2) ? p.m2 : [];
+    const t2Int = t2.map(x => `$${x[0]} +${Math.round(Number(x[1] || 0))}%`).join(" | ") || "TOP2";
+    const m2Int = m2.map(x => `$${x[0]} ${Math.round(Number(x[1] || -6))}%`).join(" | ") || "SL2";
+    const t2Full = t2.map(x => `$${x[0]} +${Number(x[1] || 0).toFixed(1)}%`).join(" | ") || "TOP2";
+    const m2Full = m2.map(x => `$${x[0]} ${Number(x[1] || -6).toFixed(1)}%`).join(" | ") || "SL2";
+    const map = {
+      ja: {
+        title: `週間復習 (${d}): TOP 2 (${t2Int}) & 惜敗2銘柄 (${m2Int}) | ${BRAND_NAME}`,
+        desc: `📊 ${BRAND_FULL} — 月曜定量レビュー (${d})\n▲ TOP 2 PEAK: ${t2Full}\n▼ 惜敗 2 SL: ${m2Full}\n\n実戦足リプレイ・TP3検出条件公開・損切り後24時間の推移と教訓をすべて収録！\nチャンネル登録と通知オンで来週のスキャンをお見逃しなく。\n\n` + (ts ? `チャプター:\n${ts}\n\n` : "") + `#週間レビュー #仮想通貨 #バイビット #リスク管理 #BCS\n\n本アカウントの出力はアルゴリズムデータであり投資助言や収益保証ではありません(NFA)。${HANDLE}`,
+        tags: ["週間レビュー", "仮想通貨", "バイビット", "リスク管理", BRAND_NAME],
+      },
+      de: {
+        title: `Wochenrückblick (${d}): TOP 2 (${t2Int}) & 2 Stops (${m2Int}) | ${BRAND_NAME}`,
+        desc: `📊 ${BRAND_FULL} — Quantitativer Montagsrückblick (${d})\n▲ TOP 2 PEAK: ${t2Full}\n▼ 2 Stop-Lektionen: ${m2Full}\n\nVollständiges Live-Kerzen-Replay, TP3-Scanner-Bedingungen und 24h-Post-Stop-Lektionen!\nAbonniere und aktiviere die Glocke für den Scan der nächsten Woche.\n\n` + (ts ? `Kapitel:\n${ts}\n\n` : "") + `#Wochenrückblick #Krypto #Bybit #Risikomanagement #BCS\n\nNur algorithmische Scanner-Datenausgaben. Keine Anlageberatung oder Gewinngarantie (NFA). ${HANDLE}`,
+        tags: ["Wochenrückblick", "Krypto", "Bybit", "Risikomanagement", BRAND_NAME],
+      },
+      zh_tw: {
+        title: `每週復盤 (${d})：TOP 2 (${t2Int}) 與 2 檔止損 (${m2Int}) | ${BRAND_NAME}`,
+        desc: `📊 ${BRAND_FULL} — 週一量化復盤 (${d})\n▲ TOP 2 高點：${t2Full}\n▼ 遺憾止損 2 檔：${m2Full}\n\n完整呈現實戰 K 線回放、TP3 掃描器條件公開，以及止損後 24 小時走勢教訓！\n訂閱頻道並開啟小鈴鐺，追蹤下週即時掃描。\n\n` + (ts ? `章節時間軸：\n${ts}\n\n` : "") + `#每週復盤 #加密貨幣 #Bybit #風險控管 #山寨幣 #BCS\n\n本帳號資料僅為演算法掃描器輸出結果，不構成任何投資建議或收益保證(NFA)。${HANDLE}`,
+        tags: ["每週復盤", "加密貨幣", "Bybit", "風險控管", "山寨幣", BRAND_NAME],
+      },
+      es: {
+        title: `Resumen Semanal (${d}): TOP 2 (${t2Int}) y 2 Stops (${m2Int}) | ${BRAND_NAME}`,
+        desc: `📊 ${BRAND_FULL} — Revisión Cuantitativa del Lunes (${d})\n▲ TOP 2 PEAK: ${t2Full}\n▼ 2 Stops Lamentados: ${m2Full}\n\n¡Replay completo de velas, revelación de condiciones en TP3 y lecciones de 24H tras el stop!\nSuscríbete y activa las notificaciones para el escaneo de la próxima semana.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#ResumenSemanal #Cripto #Bybit #Altcoins #BCS\n\nSolo salidas algorítmicas del escáner. No es asesoramiento financiero ni garantía de retorno (NFA). ${HANDLE}`,
+        tags: ["ResumenSemanal", "Cripto", "Bybit", BRAND_NAME],
+      },
+      ar: {
+        title: `التقرير الأسبوعي (${d}): TOP 2 (${t2Int}) و2 SL (${m2Int}) | ${BRAND_NAME}`,
+        desc: `📊 ${BRAND_FULL} — المراجعة الكمية الأسبوعية (${d})\n▲ أفضل 2: ${t2Full}\n▼ درسان لوقف الخسارة: ${m2Full}\n\nإعادة عرض كاملة للشموع الحية، وكشف شروط الماسح عند TP3، ودروس مسار 24 ساعة بعد وقف الخسارة!\nاشترك وفعّل التنبيهات لمتابعة المسح الأسبوع القادم.\n\n` + (ts ? `الفصول:\n${ts}\n\n` : "") + `#تقرير_اسبوعي #كريبتو #بايبت #BCS\n\nالبيانات المعروضة مخرجات خوارزمية فقط وليست نصيحة استثمارية (NFA). ${HANDLE}`,
+        tags: ["تقرير_اسبوعي", "كريبتو", "بايبت", BRAND_NAME],
+      },
+      fr: {
+        title: `Bilan Hebdo (${d}) : TOP 2 (${t2Int}) & 2 SL (${m2Int}) | ${BRAND_NAME}`,
+        desc: `📊 ${BRAND_FULL} — Bilan Quantitatif du Lundi (${d})\n▲ TOP 2 PEAK : ${t2Full}\n▼ 2 Stops Manqués : ${m2Full}\n\nReplay complet des bougies, révélation des conditions TP3 et leçons sur 24 heures post-stop !\nAbonnez-vous et activez les notifications pour les scans de la semaine prochaine.\n\n` + (ts ? `Chapitres:\n${ts}\n\n` : "") + `#BilanHebdo #Crypto #Bybit #Altcoins #BCS\n\nSorties algorithmiques uniquement. Ceci n'est pas un conseil financier (NFA). ${HANDLE}`,
+        tags: ["BilanHebdo", "Crypto", "Bybit", BRAND_NAME],
+      },
+      ru: {
+        title: `Обзор недели (${d}): Топ-2 (${t2Int}) и 2 SL (${m2Int}) | ${BRAND_NAME}`,
+        desc: `📊 ${BRAND_FULL} — Количественный обзор недели (${d})\n▲ Топ-2 роста: ${t2Full}\n▼ 2 разбора SL: ${m2Full}\n\nПолный повтор свечей, раскрытие условий на TP3 и уроки 24-часового движения после стопа!\nПодпишитесь и включите уведомления перед сигналами следующей недели.\n\n` + (ts ? `Таймкоды:\n${ts}\n\n` : "") + `#НедельныйОбзор #Крипто #Bybit #Альткоины #BCS\n\nТолько алгоритмические данные сканера. Не является финансовой рекомендацией (NFA). ${HANDLE}`,
+        tags: ["НедельныйОбзор", "Крипто", "Bybit", BRAND_NAME],
+      },
+      pt_br: {
+        title: `Resumo Semanal (${d}): TOP 2 (${t2Int}) e 2 SL (${m2Int}) | ${BRAND_NAME}`,
+        desc: `📊 ${BRAND_FULL} — Revisão Quantitativa de Segunda (${d})\n▲ TOP 2 PEAK: ${t2Full}\n▼ 2 Stops Lamentados: ${m2Full}\n\nReplay completo de candles, revelação das condições no TP3 e lições da rota de 24H pós-stop!\nInscreva-se e ative as notificações para o escaneamento da próxima semana.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#ResumoSemanal #Cripto #Bybit #Altcoins #BCS\n\nApenas saídas algorítmicas do scanner. Não é recomendação financeira (NFA). ${HANDLE}`,
+        tags: ["ResumoSemanal", "Cripto", "Bybit", BRAND_NAME],
+      },
+    };
+    const out = map[lang] || map.ja;
+    return { title: clamp100(out.title), desc: out.desc, tags: out.tags.join(", ") };
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+  }
+
+  function copyText(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast("✓ " + label + " 복사 완료!")).catch(() => fallbackCopy(text, label));
+    } else {
+      fallbackCopy(text, label);
+    }
+  }
+
+  function fallbackCopy(text, label) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    try {
+      document.execCommand("copy");
+      showToast("✓ " + label + " 복사 완료!");
+    } catch (e) {
+      showToast("길게 눌러서 복사해 주세요");
+    }
+    document.body.removeChild(ta);
+  }
+
+  let payload = null;
+  let currentLang = "ja";
+
+  function parseHash() {
+    const raw = String(window.location.hash || "").replace(/^#/, "");
+    if (!raw) return;
+    const dot = raw.indexOf(".");
+    if (dot > 0) {
+      const lg = raw.slice(0, dot);
+      if (LANGS.some(x => x.key === lg)) currentLang = lg;
+      try {
+        payload = decodeB64UrlJson(raw.slice(dot + 1));
+      } catch (e) {
+        payload = null;
+      }
+    }
+  }
+
+  function render() {
+    const bar = document.getElementById("lang-bar");
+    bar.innerHTML = "";
+    LANGS.forEach(item => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "lang-btn" + (item.key === currentLang ? " active" : "");
+      btn.textContent = item.label;
+      btn.onclick = () => {
+        currentLang = item.key;
+        render();
+      };
+      bar.appendChild(btn);
+    });
+
+    if (!payload) {
+      document.getElementById("content-area").style.display = "none";
+      document.getElementById("empty-msg").style.display = "block";
+      return;
+    }
+
+    document.getElementById("content-area").style.display = "block";
+    document.getElementById("empty-msg").style.display = "none";
+
+    const spec = LANGS.find(x => x.key === currentLang) || LANGS[0];
+    const data = buildMeta(payload, currentLang);
+    const modeLabel = payload.m === "top3" ? "3종목 TOP 3" : (payload.m === "mon" ? "월요 주간리포트" : ("$" + (payload.b || "ALT") + " 포착영상"));
+
+    document.getElementById("hdr-title").textContent = "🌍 " + modeLabel + " · " + spec.label;
+    document.getElementById("lang-badge").textContent = spec.code;
+
+    const dir = spec.rtl ? "rtl" : "ltr";
+    const boxTitle = document.getElementById("box-title");
+    const boxDesc = document.getElementById("box-desc");
+    const boxTags = document.getElementById("box-tags");
+    boxTitle.dir = dir;
+    boxDesc.dir = dir;
+    boxTags.dir = dir;
+
+    boxTitle.textContent = data.title;
+    boxDesc.textContent = data.desc;
+    boxTags.textContent = data.tags;
+
+    const cnt = document.getElementById("title-cnt");
+    cnt.textContent = data.title.length + " / 100자";
+    cnt.className = "char-cnt" + (data.title.length > 95 ? " warn" : "");
+
+    document.getElementById("btn-copy-title").onclick = () => copyText(data.title, spec.label + " 제목");
+    document.getElementById("btn-copy-desc").onclick = () => copyText(data.desc, spec.label + " 본문 설명");
+    document.getElementById("btn-copy-tags").onclick = () => copyText(data.tags, spec.label + " 태그");
+  }
+
+  window.addEventListener("hashchange", () => { parseHash(); render(); });
+  parseHash();
+  render();
+})();
+</script>
+</body>
+</html>
