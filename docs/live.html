@@ -1,0 +1,3148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bullish Coin Scanner (B.C.S) — 24/7 AI Crypto Live Terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
+<script src="bull3d.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"
+        onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js';document.head.appendChild(s);"></script>
+<style>
+  :root {
+    --bg-void: #020611;
+    --bg-panel: rgba(7, 16, 34, 0.90);
+    --bg-panel-hi: rgba(11, 24, 50, 0.94);
+    --border-cyan: rgba(0, 229, 255, 0.30);
+    --border-soft: rgba(148, 163, 184, 0.16);
+    --cyan: #00e5ff;
+    --mint: #00ff9d;
+    --gold: #ffd166;
+    --coral: #ff4d6d;
+    --blue: #38bdf8;
+    --text-hi: #f8fafc;
+    --text-mid: #cbd5e1;
+    --text-dim: #7c8ea6;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-void);
+    color: var(--text-hi);
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #viewport {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 45%, #07142b 0%, #020611 72%);
+  }
+
+  #stage {
+    width: 1920px;
+    height: 1080px;
+    position: relative;
+    overflow: hidden;
+    transform-origin: center center;
+    background:
+      radial-gradient(ellipse 1100px 700px at 34% 48%, rgba(0, 229, 255, 0.08), transparent 68%),
+      radial-gradient(ellipse 700px 600px at 85% 22%, rgba(0, 255, 157, 0.06), transparent 65%),
+      linear-gradient(180deg, #040b1a 0%, #030815 55%, #020510 100%);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Subtle cyber scanline overlay */
+  #stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 90;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+  }
+
+  /* ================= TOP HEADER (68px) ================= */
+  .topbar {
+    height: 68px;
+    flex: 0 0 68px;
+    padding: 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(180deg, rgba(8, 20, 44, 0.96) 0%, rgba(5, 12, 28, 0.92) 100%);
+    border-bottom: 1.5px solid rgba(0, 229, 255, 0.34);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+    z-index: 20;
+  }
+
+  .brand-group {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: linear-gradient(90deg, #dc2626, #ef4444);
+    color: #fff;
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 900;
+    font-size: 13px;
+    letter-spacing: 1.5px;
+    padding: 6px 13px;
+    border-radius: 7px;
+    box-shadow: 0 0 18px rgba(239, 68, 68, 0.55);
+  }
+
+  .live-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #fff;
+    animation: pulseLive 1.25s infinite ease-in-out;
+  }
+
+  @keyframes pulseLive {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.75); }
+  }
+
+  .brand-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 21px;
+    font-weight: 900;
+    letter-spacing: 1.1px;
+    background: linear-gradient(90deg, #ffffff 0%, #7dd3fc 60%, #00ff9d 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--cyan);
+    letter-spacing: 1.8px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(0, 229, 255, 0.10);
+    border: 1px solid rgba(0, 229, 255, 0.36);
+  }
+
+  .macro-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .macro-chip {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: rgba(10, 22, 46, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.20);
+    border-radius: 9px;
+    padding: 7px 13px;
+  }
+
+  .macro-lbl {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+  }
+
+  .macro-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 15px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .macro-chg {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+
+  .chg-up { color: #00ff9d; background: rgba(0, 255, 157, 0.14); }
+  .chg-dn { color: #ff6b86; background: rgba(255, 77, 109, 0.16); }
+  .chg-neu { color: #67e8f9; background: rgba(0, 229, 255, 0.14); }
+
+  .regime-pill {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 1.1px;
+    padding: 7px 13px;
+    border-radius: 9px;
+    border: 1px solid rgba(0, 229, 255, 0.40);
+    background: rgba(0, 229, 255, 0.10);
+    color: #a5f3fc;
+  }
+
+  .regime-bull { border-color: rgba(0, 255, 157, 0.55); background: rgba(0, 255, 157, 0.12); color: #6ee7b7; }
+  .regime-bear { border-color: rgba(255, 209, 102, 0.50); background: rgba(255, 209, 102, 0.12); color: #fde68a; }
+
+  .top-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .clock-box {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 700;
+    color: #e2e8f0;
+    background: rgba(10, 22, 46, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 8px;
+    padding: 7px 12px;
+    letter-spacing: 0.4px;
+  }
+
+  .ctrl-btn {
+    cursor: pointer;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 7px 11px;
+    border-radius: 8px;
+    border: 1px solid rgba(0, 229, 255, 0.38);
+    background: rgba(0, 229, 255, 0.10);
+    color: #a5f3fc;
+    transition: all 0.16s ease;
+  }
+
+  .ctrl-btn:hover {
+    background: rgba(0, 229, 255, 0.22);
+    color: #fff;
+  }
+
+  .ctrl-btn.off {
+    border-color: rgba(148, 163, 184, 0.28);
+    background: rgba(30, 41, 59, 0.55);
+    color: #94a3b8;
+  }
+
+  .handle-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 800;
+    color: #ffd166;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 209, 102, 0.38);
+    background: rgba(255, 209, 102, 0.08);
+  }
+
+  /* ================= MAIN WORKSPACE (958px) ================= */
+  .workspace {
+    height: 958px;
+    flex: 1 1 auto;
+    padding: 12px 16px;
+    display: flex;
+    gap: 14px;
+    position: relative;
+  }
+
+  /* LEFT BROADCAST STAGE (1320 x 934) */
+  .main-stage {
+    width: 1320px;
+    height: 934px;
+    flex: 0 0 1320px;
+    position: relative;
+    border-radius: 16px;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 50%, #0a1c3b 0%, #050f24 62%, #030816 100%);
+    border: 1.5px solid var(--border-cyan);
+    box-shadow: 0 0 38px rgba(0, 229, 255, 0.10), inset 0 0 40px rgba(0, 229, 255, 0.04);
+  }
+
+  .scene {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.55s ease, transform 0.55s ease;
+    transform: scale(1.012);
+  }
+
+  .scene.active {
+    opacity: 1;
+    pointer-events: auto;
+    transform: scale(1);
+    z-index: 4;
+  }
+
+  /* Director Cycle Progress Strip */
+  .director-bar-wrap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    z-index: 30;
+  }
+
+  .director-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #00e5ff, #00ff9d);
+    box-shadow: 0 0 12px rgba(0, 229, 255, 0.75);
+    transition: width 0.25s linear;
+  }
+
+  /* -------- SCENE A: AI NEURAL RADAR -------- */
+  #radar-cv {
+    position: absolute;
+    inset: 0;
+    width: 1320px;
+    height: 934px;
+    display: block;
+  }
+
+  .radar-top-banner {
+    position: absolute;
+    top: 18px;
+    left: 28px;
+    right: 28px;
+    z-index: 8;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .radar-kicker {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 13px;
+    font-weight: 800;
+    color: #67e8f9;
+    letter-spacing: 2.8px;
+  }
+
+  .radar-target-pill {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: rgba(5, 14, 30, 0.90);
+    border: 1.6px solid rgba(0, 229, 255, 0.62);
+    border-radius: 14px;
+    padding: 9px 26px;
+    box-shadow: 0 0 32px rgba(0, 229, 255, 0.24);
+  }
+
+  .radar-sym {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 30px;
+    font-weight: 900;
+    color: #ffffff;
+    letter-spacing: 0.8px;
+    text-shadow: 0 0 18px rgba(0, 229, 255, 0.75);
+  }
+
+  .radar-badge {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 13px;
+    font-weight: 900;
+    padding: 6px 14px;
+    border-radius: 8px;
+    letter-spacing: 1px;
+    background: linear-gradient(90deg, #0284c7, #00e5ff);
+    color: #031020;
+  }
+
+  .radar-hub-core {
+    position: absolute;
+    left: 50%;
+    top: 51.2%;
+    transform: translate(-50%, -50%);
+    z-index: 9;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  #hub-bull-cv {
+    width: 280px;
+    height: 296px;
+    display: block;
+  }
+
+  .radar-hub-pill {
+    margin-top: -12px;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 13px;
+    font-weight: 900;
+    color: #ecfeff;
+    background: rgba(4, 14, 30, 0.94);
+    border: 1.8px solid #00e5ff;
+    padding: 5px 18px;
+    border-radius: 999px;
+    letter-spacing: 1.4px;
+    box-shadow: 0 0 22px rgba(0, 229, 255, 0.55);
+  }
+
+  .radar-console {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9;
+    background: rgba(5, 15, 32, 0.92);
+    border: 1.4px solid rgba(0, 255, 157, 0.48);
+    border-radius: 999px;
+    padding: 8px 26px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: #a7f3d0;
+    letter-spacing: 0.6px;
+    white-space: nowrap;
+    box-shadow: 0 0 22px rgba(0, 255, 157, 0.20);
+  }
+
+  /* -------- SCENE B: LIVE SIGNAL CHART -------- */
+  #scene-chart {
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(180deg, #061227 0%, #040b1b 100%);
+  }
+
+  .chart-header {
+    height: 102px;
+    flex: 0 0 102px;
+    padding: 12px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(90deg, rgba(8, 22, 48, 0.95) 0%, rgba(5, 14, 32, 0.92) 100%);
+    border-bottom: 1px solid rgba(0, 229, 255, 0.24);
+  }
+
+  .chart-id-left {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 680px;
+  }
+
+  .chart-title-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .chart-symbol {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 32px;
+    font-weight: 900;
+    color: #fff;
+    letter-spacing: 0.6px;
+    text-shadow: 0 0 16px rgba(0, 229, 255, 0.45);
+  }
+
+  .tag-pill {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 6px;
+    letter-spacing: 0.8px;
+  }
+
+  .tag-swing { background: rgba(0, 229, 255, 0.16); color: #67e8f9; border: 1px solid rgba(0, 229, 255, 0.45); }
+  .tag-macro { background: rgba(255, 209, 102, 0.16); color: #fde68a; border: 1px solid rgba(255, 209, 102, 0.50); }
+  .tag-hit { background: rgba(0, 255, 157, 0.18); color: #00ff9d; border: 1px solid rgba(0, 255, 157, 0.55); }
+  .tag-watch { background: rgba(56, 189, 248, 0.14); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.40); }
+
+  .chart-context {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-mid);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chart-kpis {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .kpi-box {
+    min-width: 136px;
+    background: rgba(4, 12, 26, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 10px;
+    padding: 8px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .kpi-lbl {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+  }
+
+  .kpi-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 19px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .kpi-val.mint { color: var(--mint); }
+  .kpi-val.coral { color: var(--coral); }
+  .kpi-val.gold { color: var(--gold); }
+  .kpi-val.cyan { color: var(--cyan); }
+
+  .chart-canvas-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    height: 734px;
+    background: #040b18;
+  }
+
+  #tv-chart {
+    width: 1317px;
+    height: 734px;
+  }
+
+  .chart-watermark {
+    position: absolute;
+    top: 12px;
+    left: 16px;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    pointer-events: none;
+  }
+
+  .wm-pill {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #94a3b8;
+    background: rgba(4, 11, 24, 0.80);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 6px;
+    padding: 4px 10px;
+  }
+
+  .wm-ma9 { color: #38bdf8; }
+  .wm-ma20 { color: #fbbf24; }
+
+  .roadmap-bar {
+    height: 94px;
+    flex: 0 0 94px;
+    padding: 10px 18px 14px;
+    background: rgba(5, 13, 28, 0.96);
+    border-top: 1px solid rgba(0, 229, 255, 0.24);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .rm-node {
+    flex: 1 1 0;
+    background: rgba(10, 22, 46, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 9px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .rm-node.sl { border-color: rgba(255, 77, 109, 0.45); background: rgba(255, 77, 109, 0.08); }
+  .rm-node.entry { border-color: rgba(0, 229, 255, 0.55); background: rgba(0, 229, 255, 0.10); }
+  .rm-node.tp { border-color: rgba(0, 255, 157, 0.30); }
+  .rm-node.tp.reached { border-color: #00ff9d; background: rgba(0, 255, 157, 0.16); box-shadow: 0 0 14px rgba(0, 255, 157, 0.22); }
+
+  .rm-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+  }
+
+  .rm-price {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  /* -------- SCENE C: BREAKING ALERT OVERLAY -------- */
+  #scene-alert {
+    z-index: 25;
+    background: radial-gradient(circle at 50% 45%, rgba(6, 32, 62, 0.97) 0%, rgba(3, 10, 24, 0.98) 70%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding: 32px;
+  }
+
+  #scene-alert.tp-theme {
+    background: radial-gradient(circle at 50% 45%, rgba(8, 46, 38, 0.97) 0%, rgba(3, 14, 20, 0.98) 70%);
+  }
+
+  #alert-bg-cv {
+    position: absolute;
+    inset: 0;
+    width: 1320px;
+    height: 934px;
+    pointer-events: none;
+  }
+
+  .alert-ribbon {
+    position: relative;
+    z-index: 4;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 20px;
+    font-weight: 900;
+    letter-spacing: 3px;
+    padding: 10px 30px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #0284c7, #00e5ff, #00ff9d);
+    color: #031122;
+    box-shadow: 0 0 36px rgba(0, 229, 255, 0.65);
+    animation: alertPulse 1.1s infinite ease-in-out;
+  }
+
+  #scene-alert.tp-theme .alert-ribbon {
+    background: linear-gradient(90deg, #059669, #00ff9d, #ffd166);
+    box-shadow: 0 0 36px rgba(0, 255, 157, 0.65);
+  }
+
+  @keyframes alertPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.035); }
+  }
+
+  .alert-center {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 36px;
+  }
+
+  #alert-bull-cv {
+    width: 260px;
+    height: 276px;
+    display: block;
+  }
+
+  .alert-info {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 720px;
+  }
+
+  .alert-sym {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 64px;
+    font-weight: 900;
+    color: #ffffff;
+    line-height: 1.05;
+    text-shadow: 0 0 30px rgba(0, 229, 255, 0.72);
+  }
+
+  #scene-alert.tp-theme .alert-sym {
+    text-shadow: 0 0 30px rgba(0, 255, 157, 0.75);
+  }
+
+  .alert-sub {
+    font-size: 20px;
+    font-weight: 700;
+    color: #bae6fd;
+  }
+
+  .alert-grid {
+    position: relative;
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    width: 1120px;
+  }
+
+  .alert-card {
+    background: rgba(5, 15, 34, 0.90);
+    border: 1.6px solid rgba(0, 229, 255, 0.45);
+    border-radius: 14px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40);
+  }
+
+  .alert-card.sl { border-color: rgba(255, 77, 109, 0.55); }
+  .alert-card.tp { border-color: rgba(0, 255, 157, 0.55); }
+  .alert-card.max { border-color: rgba(255, 209, 102, 0.60); }
+
+  .alert-card-lbl {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--text-dim);
+    letter-spacing: 1.2px;
+  }
+
+  .alert-card-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 26px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .alert-card-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--cyan);
+  }
+
+  .alert-footer-pill {
+    position: relative;
+    z-index: 4;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 800;
+    color: #e2e8f0;
+    background: rgba(4, 12, 28, 0.90);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 999px;
+    padding: 8px 22px;
+  }
+
+  /* ================= RIGHT COMMAND PANEL (554 x 934) ================= */
+  .side-panel {
+    width: 554px;
+    height: 934px;
+    flex: 0 0 554px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .card {
+    background: var(--bg-panel);
+    border: 1.4px solid var(--border-cyan);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  }
+
+  .card-hd {
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(11, 26, 54, 0.85);
+    border-bottom: 1px solid rgba(0, 229, 255, 0.22);
+  }
+
+  .card-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+    color: #e0f2fe;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(0, 229, 255, 0.14);
+    color: #67e8f9;
+    border: 1px solid rgba(0, 229, 255, 0.35);
+  }
+
+  /* 1) AI Agent Mascot Card (218px) */
+  .agent-card {
+    height: 218px;
+    flex: 0 0 218px;
+    flex-direction: row;
+    align-items: center;
+    padding: 10px 14px;
+    gap: 12px;
+    background: linear-gradient(135deg, rgba(10, 26, 54, 0.94) 0%, rgba(5, 14, 32, 0.92) 100%);
+  }
+
+  .agent-bull-wrap {
+    width: 178px;
+    height: 192px;
+    flex: 0 0 178px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    background: radial-gradient(circle at 50% 50%, rgba(0, 229, 255, 0.14), rgba(3, 8, 20, 0.72) 72%);
+    border: 1px solid rgba(0, 229, 255, 0.28);
+  }
+
+  #side-bull-cv {
+    width: 172px;
+    height: 184px;
+    display: block;
+  }
+
+  .agent-meta {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .agent-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .agent-name {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 15px;
+    font-weight: 900;
+    color: #fff;
+    letter-spacing: 0.8px;
+  }
+
+  .online-pill {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #00ff9d;
+    background: rgba(0, 255, 157, 0.14);
+    border: 1px solid rgba(0, 255, 157, 0.45);
+    border-radius: 999px;
+    padding: 3px 9px;
+  }
+
+  .agent-status-line {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #67e8f9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .agent-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+
+  .mini-stat {
+    background: rgba(3, 10, 24, 0.80);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 8px;
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .mini-lbl {
+    font-size: 9.5px;
+    font-weight: 800;
+    color: var(--text-dim);
+    letter-spacing: 0.7px;
+  }
+
+  .mini-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .eq-bars {
+    height: 26px;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(3, 10, 24, 0.75);
+    border: 1px solid rgba(0, 229, 255, 0.18);
+  }
+
+  .eq-bar {
+    flex: 1 1 0;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #00ff9d 0%, #00e5ff 100%);
+    height: 4px;
+    transition: height 0.14s ease;
+  }
+
+  /* 2) Active Detected Signals Watchlist (420px) */
+  .watchlist-card {
+    height: 420px;
+    flex: 0 0 420px;
+  }
+
+  .watch-head-cols {
+    display: grid;
+    grid-template-columns: 144px 118px 110px 92px 62px;
+    padding: 7px 14px;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--text-dim);
+    letter-spacing: 0.8px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    background: rgba(4, 11, 24, 0.65);
+  }
+
+  .watch-list {
+    flex: 1 1 auto;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .watch-row {
+    cursor: pointer;
+    display: grid;
+    grid-template-columns: 144px 118px 110px 92px 62px;
+    align-items: center;
+    padding: 9px 14px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.10);
+    transition: background 0.18s ease, border-color 0.18s ease;
+  }
+
+  .watch-row:hover {
+    background: rgba(0, 229, 255, 0.08);
+  }
+
+  .watch-row.focused {
+    background: linear-gradient(90deg, rgba(0, 229, 255, 0.18) 0%, rgba(0, 255, 157, 0.06) 100%);
+    box-shadow: inset 3px 0 0 #00e5ff;
+  }
+
+  .w-sym-cell {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .w-sym {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    font-weight: 800;
+    color: #fff;
+    white-space: nowrap;
+  }
+
+  .w-hz {
+    font-size: 9px;
+    font-weight: 800;
+    padding: 2px 5px;
+    border-radius: 4px;
+    letter-spacing: 0.5px;
+  }
+
+  .w-hz.sw { background: rgba(0, 229, 255, 0.16); color: #67e8f9; }
+  .w-hz.mc { background: rgba(255, 209, 102, 0.16); color: #fde68a; }
+
+  .w-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-mid);
+  }
+
+  .w-live {
+    color: #fff;
+  }
+
+  .w-pct {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13.5px;
+    font-weight: 800;
+    text-align: right;
+    padding-right: 8px;
+  }
+
+  .w-pips {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .pip {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    font-size: 8.5px;
+    font-weight: 900;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(148, 163, 184, 0.14);
+    color: #64748b;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+  }
+
+  .pip.on {
+    background: rgba(0, 255, 157, 0.24);
+    color: #00ff9d;
+    border-color: #00ff9d;
+    box-shadow: 0 0 8px rgba(0, 255, 157, 0.45);
+  }
+
+  .watch-empty {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-dim);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 20px;
+    text-align: center;
+  }
+
+  /* 3) Verified Peak Winners Leaderboard (272px) */
+  .peaks-card {
+    height: 272px;
+    flex: 1 1 auto;
+  }
+
+  .peaks-list {
+    padding: 8px 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+  }
+
+  .peak-row {
+    display: grid;
+    grid-template-columns: 30px 118px 1fr 94px;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(6, 16, 36, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+  }
+
+  .peak-rank {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 12px;
+    font-weight: 900;
+    color: var(--gold);
+  }
+
+  .peak-sym-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .peak-sym {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .peak-bar-track {
+    height: 9px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+  }
+
+  .peak-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #00e5ff 0%, #00ff9d 65%, #ffd166 100%);
+  }
+
+  .peak-pct {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--mint);
+    text-align: right;
+  }
+
+  /* ================= BOTTOM TICKER & NFA BAR (54px) ================= */
+  .footer-bar {
+    height: 54px;
+    flex: 0 0 54px;
+    display: flex;
+    align-items: center;
+    background: linear-gradient(180deg, rgba(6, 15, 34, 0.96) 0%, rgba(3, 8, 20, 0.98) 100%);
+    border-top: 1.5px solid rgba(0, 229, 255, 0.30);
+    overflow: hidden;
+    z-index: 20;
+  }
+
+  .footer-tag {
+    flex: 0 0 auto;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    padding: 0 18px;
+    background: linear-gradient(90deg, #0284c7, #00e5ff);
+    color: #031122;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 12.5px;
+    font-weight: 900;
+    letter-spacing: 1.2px;
+  }
+
+  .marquee-wrap {
+    flex: 1 1 auto;
+    overflow: hidden;
+    position: relative;
+    height: 100%;
+    display: flex;
+    align-items: center;
+  }
+
+  .marquee-track {
+    display: inline-flex;
+    align-items: center;
+    gap: 32px;
+    white-space: nowrap;
+    padding-left: 100%;
+    animation: marqueeScroll 42s linear infinite;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #e2e8f0;
+  }
+
+  @keyframes marqueeScroll {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-100%); }
+  }
+
+  .mq-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mq-dot {
+    color: var(--cyan);
+  }
+
+  .nfa-pill {
+    flex: 0 0 auto;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    padding: 0 18px;
+    background: rgba(5, 12, 26, 0.98);
+    border-left: 1px solid rgba(148, 163, 184, 0.24);
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #94a3b8;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+  }
+
+  .nfa-pill strong {
+    color: #ffd166;
+    margin-left: 6px;
+  }
+
+  /* Flash tick highlight */
+  @keyframes flashUp {
+    0% { color: #00ff9d; text-shadow: 0 0 12px rgba(0, 255, 157, 0.9); }
+    100% { color: #ffffff; text-shadow: none; }
+  }
+  @keyframes flashDn {
+    0% { color: #ff4d6d; text-shadow: 0 0 12px rgba(255, 77, 109, 0.9); }
+    100% { color: #ffffff; text-shadow: none; }
+  }
+  .tick-up { animation: flashUp 0.65s ease-out; }
+  .tick-dn { animation: flashDn 0.65s ease-out; }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <!-- TOP BROADCAST BAR -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="live-pill"><span class="live-dot"></span>LIVE</div>
+        <div class="brand-title">BULLISH COIN SCANNER</div>
+        <div class="brand-sub">B.C.S · AI NEURAL ENGINE</div>
+      </div>
+
+      <div class="macro-strip">
+        <div class="macro-chip">
+          <span class="macro-lbl">BTC/USDT</span>
+          <span class="macro-val" id="hdr-btc-price">--</span>
+          <span class="macro-chg chg-neu" id="hdr-btc-chg">--</span>
+        </div>
+        <div class="macro-chip">
+          <span class="macro-lbl">ETH/USDT</span>
+          <span class="macro-val" id="hdr-eth-price">--</span>
+          <span class="macro-chg chg-neu" id="hdr-eth-chg">--</span>
+        </div>
+        <div class="regime-pill" id="hdr-regime">MARKET FLOW: SYNCING</div>
+        <div class="macro-chip">
+          <span class="macro-lbl">UNIVERSE</span>
+          <span class="macro-val" id="hdr-pairs">200+</span>
+          <span class="macro-lbl">BYBIT PERP</span>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <div class="clock-box" id="hdr-clock">00:00:00 UTC</div>
+        <button class="ctrl-btn" id="btn-mode" title="Cycle broadcast director mode">DIR: AUTO</button>
+        <button class="ctrl-btn" id="btn-sound" title="Toggle Web Audio sci-fi alert chimes">SFX: ON</button>
+        <div class="handle-tag">@BCS_scanner</div>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT PRIMARY BROADCAST STAGE (1320x934) -->
+      <section class="main-stage">
+        <!-- SCENE A: AI NEURAL SCANNER RADAR -->
+        <div class="scene active" id="scene-radar">
+          <canvas id="radar-cv" width="1320" height="934"></canvas>
+          <div class="radar-top-banner">
+            <div class="radar-kicker">BULLISH COIN SCANNER · REAL-TIME AI NEURAL MATRIX</div>
+            <div class="radar-target-pill">
+              <span class="radar-sym" id="radar-sym">SCANNING BYBIT LINEAR...</span>
+              <span class="radar-badge" id="radar-badge">LIVE TELEMETRY</span>
+            </div>
+          </div>
+          <div class="radar-hub-core">
+            <canvas id="hub-bull-cv" width="560" height="592"></canvas>
+            <span class="radar-hub-pill" id="radar-hub-pill">NEURAL SCANNING...</span>
+          </div>
+          <div class="radar-console" id="radar-console">
+            [BOOT] Connecting to Bybit V5 live market feed &amp; scanner telemetry...
+          </div>
+        </div>
+
+        <!-- SCENE B: LIVE SIGNAL CHART -->
+        <div class="scene" id="scene-chart">
+          <div class="chart-header">
+            <div class="chart-id-left">
+              <div class="chart-title-row">
+                <span class="chart-symbol" id="ch-sym">$APTUSDT</span>
+                <span class="tag-pill tag-swing" id="ch-horizon">SWING 15M</span>
+                <span class="tag-pill tag-watch" id="ch-status">ACTIVE TRACKER</span>
+              </div>
+              <div class="chart-context" id="ch-context">
+                Multi-timeframe momentum &amp; liquidity breakout structure detected
+              </div>
+            </div>
+            <div class="chart-kpis">
+              <div class="kpi-box">
+                <span class="kpi-lbl">DETECTED PRICE</span>
+                <span class="kpi-val cyan" id="ch-entry">--</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-lbl">LIVE PRICE</span>
+                <span class="kpi-val" id="ch-live">--</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-lbl">LIVE MOVE</span>
+                <span class="kpi-val mint" id="ch-move">--</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-lbl">PEAK MOVE</span>
+                <span class="kpi-val gold" id="ch-peak">--</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-canvas-wrap">
+            <div class="chart-watermark">
+              <span class="wm-pill" id="wm-tf">BYBIT PERPETUAL · 15M LIVE</span>
+              <span class="wm-pill wm-ma9">MA 9</span>
+              <span class="wm-pill wm-ma20">MA 20</span>
+              <span class="wm-pill" id="wm-updated">SYNC: LIVE</span>
+            </div>
+            <div id="tv-chart"></div>
+          </div>
+
+          <div class="roadmap-bar" id="ch-roadmap"></div>
+        </div>
+
+        <!-- SCENE C: BREAKING ALERT OVERLAY -->
+        <div class="scene" id="scene-alert">
+          <canvas id="alert-bg-cv" width="1320" height="934"></canvas>
+          <div class="alert-ribbon" id="al-ribbon">NEW AI DETECTION LOCKED</div>
+          <div class="alert-center">
+            <canvas id="alert-bull-cv" width="520" height="552"></canvas>
+            <div class="alert-info">
+              <div class="alert-sym" id="al-sym">$APTUSDT</div>
+              <div class="alert-sub" id="al-sub">Pre-breakout momentum structure detected on Bybit Perpetuals</div>
+            </div>
+          </div>
+          <div class="alert-grid">
+            <div class="alert-card">
+              <span class="alert-card-lbl">DETECTED REFERENCE</span>
+              <span class="alert-card-val" id="al-entry">--</span>
+              <span class="alert-card-meta" id="al-horizon">SWING HORIZON</span>
+            </div>
+            <div class="alert-card sl">
+              <span class="alert-card-lbl">INVALIDATION (SL)</span>
+              <span class="alert-card-val" id="al-sl">--</span>
+              <span class="alert-card-meta" style="color:#ff6b86" id="al-sl-pct">-6.0% REF</span>
+            </div>
+            <div class="alert-card tp">
+              <span class="alert-card-lbl">PRIMARY TARGETS (TP1 / TP2)</span>
+              <span class="alert-card-val" style="color:#00ff9d" id="al-tp12">--</span>
+              <span class="alert-card-meta" style="color:#6ee7b7" id="al-tp12-pct">REFERENCE MAP</span>
+            </div>
+            <div class="alert-card max">
+              <span class="alert-card-lbl">EXTENDED MAP (TP3+)</span>
+              <span class="alert-card-val" style="color:#ffd166" id="al-tpmax">--</span>
+              <span class="alert-card-meta" style="color:#fde68a" id="al-tpmax-pct">MAX REFERENCE</span>
+            </div>
+          </div>
+          <div class="alert-footer-pill" id="al-countdown">SWITCHING TO LIVE CHART IN 15s...</div>
+        </div>
+
+        <div class="director-bar-wrap">
+          <div class="director-bar-fill" id="director-progress"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT COMMAND PANEL (554x934) -->
+      <aside class="side-panel">
+        <!-- 1) AI Agent Live Monitor -->
+        <div class="card agent-card">
+          <div class="agent-bull-wrap">
+            <canvas id="side-bull-cv" width="344" height="368"></canvas>
+          </div>
+          <div class="agent-meta">
+            <div class="agent-top-row">
+              <span class="agent-name">B.C.S AI AGENT</span>
+              <span class="online-pill" id="ws-badge">LIVE WS</span>
+            </div>
+            <div class="agent-status-line" id="agent-mode-txt">MODE: NEURAL RADAR SWEEP</div>
+            <div class="agent-stats">
+              <div class="mini-stat">
+                <span class="mini-lbl">ACTIVE</span>
+                <span class="mini-val" id="st-active">0</span>
+              </div>
+              <div class="mini-stat">
+                <span class="mini-lbl">BREADTH</span>
+                <span class="mini-val" id="st-breadth">--%</span>
+              </div>
+              <div class="mini-stat">
+                <span class="mini-lbl">STATE SYNC</span>
+                <span class="mini-val" id="st-sync">--</span>
+              </div>
+            </div>
+            <div class="eq-bars" id="eq-bars"></div>
+          </div>
+        </div>
+
+        <!-- 2) Active AI Signals Watchlist -->
+        <div class="card watchlist-card">
+          <div class="card-hd">
+            <span class="card-title">ACTIVE AI SIGNALS</span>
+            <span class="card-badge" id="watch-count">0 TRACKED</span>
+          </div>
+          <div class="watch-head-cols">
+            <span>TICKER</span>
+            <span>DETECTED</span>
+            <span>LIVE</span>
+            <span style="text-align:right;padding-right:8px">MOVE %</span>
+            <span style="text-align:right">TP MAP</span>
+          </div>
+          <div class="watch-list" id="watch-list">
+            <div class="watch-empty">Syncing live scanner detections...</div>
+          </div>
+        </div>
+
+        <!-- 3) Verified Peak Winners Leaderboard -->
+        <div class="card peaks-card">
+          <div class="card-hd">
+            <span class="card-title">VERIFIED PEAK MOVES</span>
+            <span class="card-badge" style="color:#00ff9d;border-color:rgba(0,255,157,0.4);background:rgba(0,255,157,0.12)">NON-SL % PEAKS</span>
+          </div>
+          <div class="peaks-list" id="peaks-list">
+            <div class="watch-empty">Loading verified milestone peaks...</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- BOTTOM MARQUEE & NFA BAR -->
+    <footer class="footer-bar">
+      <div class="footer-tag">B.C.S LIVE FEED</div>
+      <div class="marquee-wrap">
+        <div class="marquee-track" id="marquee-track">
+          <span class="mq-item">Bullish Coin Scanner 24/7 AI Perpetual Market Monitor · Connecting to Bybit Live Feed...</span>
+        </div>
+      </div>
+      <div class="nfa-pill">
+        ALGORITHMIC SCANNER OUTPUTS ONLY · NOT FINANCIAL ADVICE (NFA) · DYOR
+        <strong>@BCS_scanner</strong>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================= CONFIG & QUERY PARAMS ================= */
+  const QP = new URLSearchParams(window.location.search);
+  const REPO_RAW = 'https://raw.githubusercontent.com/msmm5425/bybit-scanner/main';
+  const BYBIT_HOSTS = ['https://api.bybit.com', 'https://api.bytick.com'];
+  const BYBIT_WS_URL = 'wss://stream.bybit.com/v5/public/linear';
+
+  const RADAR_DURATION_SEC = Math.max(8, Number(QP.get('radarSec')) || 18);
+  const CHART_DURATION_SEC = Math.max(10, Number(QP.get('chartSec')) || 22);
+  const ALERT_DURATION_SEC = 16;
+
+  let soundEnabled = (QP.get('sound') || 'on').toLowerCase() !== 'off';
+  let modeLock = (QP.get('mode') || 'auto').toLowerCase(); // auto | radar | chart
+  if (!['auto', 'radar', 'chart'].includes(modeLock)) modeLock = 'auto';
+  const pinnedSymbolParam = (QP.get('symbol') || '').toUpperCase().trim();
+  const demoMode = (QP.get('demo') || '').toLowerCase(); // '' | 'alert' | 'tp'
+
+  /* ================= RUNTIME STATE ================= */
+  const state = {
+    activeSignals: [],
+    peakWinners: [],
+    tickerMap: new Map(),
+    radarPool: [],
+    radarCoinIdx: 0,
+    radarLastSwitchMs: 0,
+    scannedPairs: 200,
+    marketBreadthPct: 50,
+    lastStateSyncTs: 0,
+    wsConnected: false,
+    wsSubscribed: new Set(),
+
+    // Director state machine
+    scene: (modeLock === 'chart' || pinnedSymbolParam) ? 'chart' : 'radar',
+    sceneStartMs: Date.now(),
+    chartIdx: 0,
+    currentChartSymbol: pinnedSymbolParam || '',
+    alertActive: null,
+    alertQueue: [],
+    knownSignals: new Map(),
+    liveTpAlerted: new Set(),
+    initialPollDone: false,
+    chimeBoostUntil: 0,
+    klineCache: new Map(),
+    lastKlineFetchMs: 0
+  };
+
+  /* ================= RESPONSIVE 1920x1080 FIT ================= */
+  function resizeStage() {
+    const stage = document.getElementById('stage');
+    if (!stage) return;
+    const sw = window.innerWidth / 1920;
+    const sh = window.innerHeight / 1080;
+    const sc = Math.min(sw, sh);
+    stage.style.transform = 'scale(' + sc.toFixed(4) + ')';
+  }
+  window.addEventListener('resize', resizeStage);
+  resizeStage();
+
+  /* ================= FORMATTING HELPERS ================= */
+  function pricePrecision(p) {
+    const v = Math.abs(Number(p) || 0);
+    if (v >= 1000) return 2;
+    if (v >= 10) return 3;
+    if (v >= 1) return 4;
+    if (v >= 0.01) return 5;
+    if (v >= 0.0001) return 6;
+    return 8;
+  }
+
+  function fmtPrice(p) {
+    const v = Number(p);
+    if (!isFinite(v) || v <= 0) return '--';
+    const prec = pricePrecision(v);
+    if (v >= 1000) {
+      return v.toLocaleString('en-US', { minimumFractionDigits: prec, maximumFractionDigits: prec });
+    }
+    return v.toFixed(prec);
+  }
+
+  function fmtPct(v, digits) {
+    const n = Number(v);
+    if (!isFinite(n)) return '--';
+    const d = digits !== undefined ? digits : 2;
+    return (n >= 0 ? '+' : '') + n.toFixed(d) + '%';
+  }
+
+  function fmtCompactUsd(v) {
+    const n = Number(v);
+    if (!isFinite(n) || n <= 0) return '--';
+    if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
+    if (n >= 1e3) return '$' + (n / 1e3).toFixed(0) + 'K';
+    return '$' + n.toFixed(0);
+  }
+
+  function stripUsdt(sym) {
+    return String(sym || '').replace(/USDT$/i, '');
+  }
+
+  function sanitizeAsciiEnglish(txt, fallback) {
+    const raw = String(txt || '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!raw || raw.length < 10) return fallback;
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  }
+
+  function escHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /* ================= WEB AUDIO SCI-FI SYNTHESIZER ================= */
+  let audioCtx = null;
+
+  function ensureAudioCtx() {
+    if (!soundEnabled) return null;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(function () {});
+      }
+      return audioCtx;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  document.addEventListener('pointerdown', function () {
+    if (soundEnabled) ensureAudioCtx();
+  }, { passive: true });
+
+  function playLockChime() {
+    state.chimeBoostUntil = Date.now() + 2600;
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime + 0.02;
+      // Radar sweep
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(380, now);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.24);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.32);
+
+      // Double crystalline lock-on ping
+      [0.24, 0.38].forEach(function (off, idx) {
+        const pOsc = ctx.createOscillator();
+        const pGain = ctx.createGain();
+        pOsc.type = 'triangle';
+        pOsc.frequency.setValueAtTime(idx === 0 ? 1318.5 : 1760.0, now + off);
+        pGain.gain.setValueAtTime(0.001, now + off);
+        pGain.gain.linearRampToValueAtTime(0.16, now + off + 0.015);
+        pGain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.24);
+        pOsc.connect(pGain);
+        pGain.connect(ctx.destination);
+        pOsc.start(now + off);
+        pOsc.stop(now + off + 0.26);
+      });
+    } catch (e) {}
+  }
+
+  function playTpChime() {
+    state.chimeBoostUntil = Date.now() + 3000;
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime + 0.02;
+      const notes = [523.25, 659.25, 783.99, 987.77, 1174.66]; // C5 E5 G5 B5 D6
+      notes.forEach(function (freq, i) {
+        const t0 = now + i * 0.085;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(0.14, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.38);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.40);
+      });
+    } catch (e) {}
+  }
+
+  /* ================= HEADER CONTROLS & EQUALIZER ================= */
+  const btnSound = document.getElementById('btn-sound');
+  const btnMode = document.getElementById('btn-mode');
+
+  function syncControlButtons() {
+    btnSound.textContent = soundEnabled ? 'SFX: ON' : 'SFX: OFF';
+    btnSound.classList.toggle('off', !soundEnabled);
+    btnMode.textContent = 'DIR: ' + modeLock.toUpperCase();
+  }
+
+  btnSound.addEventListener('click', function () {
+    soundEnabled = !soundEnabled;
+    syncControlButtons();
+    if (soundEnabled) playLockChime();
+  });
+
+  btnMode.addEventListener('click', function () {
+    const order = ['auto', 'radar', 'chart'];
+    modeLock = order[(order.indexOf(modeLock) + 1) % order.length];
+    syncControlButtons();
+    if (modeLock === 'radar') switchScene('radar');
+    else if (modeLock === 'chart') switchScene('chart');
+  });
+  syncControlButtons();
+
+  // Build equalizer bars
+  const eqWrap = document.getElementById('eq-bars');
+  const eqNodes = [];
+  for (let i = 0; i < 20; i++) {
+    const d = document.createElement('div');
+    d.className = 'eq-bar';
+    eqWrap.appendChild(d);
+    eqNodes.push(d);
+  }
+
+  /* ================= LIVE BYBIT REST + WEBSOCKET ================= */
+  async function fetchBybitJson(path) {
+    for (let i = 0; i < BYBIT_HOSTS.length; i++) {
+      try {
+        const res = await fetch(BYBIT_HOSTS[i] + path, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const js = await res.json();
+        if (js && js.retCode === 0 && js.result) return js.result;
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  async function fetchBybitTickers() {
+    const res = await fetchBybitJson('/v5/market/tickers?category=linear');
+    if (!res || !Array.isArray(res.list)) return;
+
+    let greenCnt = 0;
+    let totalUsdt = 0;
+    const pool = [];
+
+    for (let i = 0; i < res.list.length; i++) {
+      const row = res.list[i];
+      const sym = row.symbol || '';
+      if (!sym.endsWith('USDT')) continue;
+      const last = Number(row.lastPrice || 0);
+      if (!isFinite(last) || last <= 0) continue;
+      const chg24 = Number(row.price24hPcnt || 0) * 100;
+      const turn = Number(row.turnover24h || 0);
+      const oiVal = Number(row.openInterestValue || 0);
+      const fund = Number(row.fundingRate || 0) * 100;
+
+      totalUsdt++;
+      if (chg24 >= 0) greenCnt++;
+
+      state.tickerMap.set(sym, {
+        symbol: sym,
+        lastPrice: last,
+        price24hPcnt: chg24,
+        turnover24h: turn,
+        openInterestValue: oiVal,
+        fundingRate: fund,
+        high24h: Number(row.highPrice24h || last),
+        low24h: Number(row.lowPrice24h || last)
+      });
+
+      if (turn >= 5000000 && !sym.startsWith('USDC') && !sym.startsWith('USDE')) {
+        pool.push({ sym: sym, turn: turn });
+      }
+    }
+
+    state.scannedPairs = totalUsdt || 200;
+    state.marketBreadthPct = totalUsdt > 0 ? Math.round((greenCnt / totalUsdt) * 100) : 50;
+
+    pool.sort(function (a, b) { return b.turn - a.turn; });
+    const topSyms = pool.slice(0, 28).map(function (x) { return x.sym; });
+    // Mix active tracked signals to the front of radar pool
+    const activeSyms = state.activeSignals.map(function (s) { return s.symbol; });
+    const merged = [];
+    const seen = new Set();
+    activeSyms.concat(topSyms).forEach(function (sym) {
+      if (!seen.has(sym)) {
+        seen.add(sym);
+        merged.push(sym);
+      }
+    });
+    if (merged.length > 0) state.radarPool = merged;
+
+    updateMacroHeader();
+    renderWatchlist();
+    checkRealTimeTpHits();
+  }
+
+  let wsConn = null;
+  let wsPingTimer = null;
+  let wsReconnectDelay = 3000;
+
+  function desiredWsTopics() {
+    const syms = new Set(['BTCUSDT', 'ETHUSDT']);
+    state.activeSignals.slice(0, 18).forEach(function (s) { syms.add(s.symbol); });
+    if (state.currentChartSymbol) syms.add(state.currentChartSymbol);
+    return Array.from(syms).map(function (s) { return 'tickers.' + s; });
+  }
+
+  function syncWsSubscriptions() {
+    if (!wsConn || wsConn.readyState !== 1) return;
+    const wanted = desiredWsTopics();
+    const toAdd = wanted.filter(function (tp) { return !state.wsSubscribed.has(tp); });
+    if (toAdd.length > 0) {
+      try {
+        wsConn.send(JSON.stringify({ op: 'subscribe', args: toAdd }));
+        toAdd.forEach(function (tp) { state.wsSubscribed.add(tp); });
+      } catch (e) {}
+    }
+  }
+
+  function connectBybitWS() {
+    try {
+      if (wsConn) {
+        try { wsConn.close(); } catch (e) {}
+      }
+      wsConn = new WebSocket(BYBIT_WS_URL);
+      wsConn.onopen = function () {
+        state.wsConnected = true;
+        wsReconnectDelay = 3000;
+        state.wsSubscribed.clear();
+        syncWsSubscriptions();
+        updateWsBadge();
+        if (wsPingTimer) clearInterval(wsPingTimer);
+        wsPingTimer = setInterval(function () {
+          if (wsConn && wsConn.readyState === 1) {
+            try { wsConn.send(JSON.stringify({ op: 'ping' })); } catch (e) {}
+          }
+        }, 20000);
+      };
+      wsConn.onmessage = function (ev) {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (!msg || !msg.topic || !msg.data || !msg.topic.startsWith('tickers.')) return;
+          const d = msg.data;
+          const sym = d.symbol || msg.topic.replace('tickers.', '');
+          const prev = state.tickerMap.get(sym) || { symbol: sym, lastPrice: 0, price24hPcnt: 0, turnover24h: 0, openInterestValue: 0, fundingRate: 0 };
+          const oldP = prev.lastPrice;
+          if (d.lastPrice !== undefined) prev.lastPrice = Number(d.lastPrice);
+          if (d.price24hPcnt !== undefined) prev.price24hPcnt = Number(d.price24hPcnt) * 100;
+          if (d.turnover24h !== undefined) prev.turnover24h = Number(d.turnover24h);
+          if (d.openInterestValue !== undefined) prev.openInterestValue = Number(d.openInterestValue);
+          if (d.fundingRate !== undefined) prev.fundingRate = Number(d.fundingRate) * 100;
+          state.tickerMap.set(sym, prev);
+
+          if (sym === 'BTCUSDT' || sym === 'ETHUSDT') {
+            updateMacroHeader();
+          }
+          if (sym === state.currentChartSymbol && prev.lastPrice > 0) {
+            updateChartLiveTick(sym, prev.lastPrice, oldP);
+          }
+          checkRealTimeTpHits();
+        } catch (e) {}
+      };
+      wsConn.onclose = function () {
+        state.wsConnected = false;
+        updateWsBadge();
+        if (wsPingTimer) clearInterval(wsPingTimer);
+        setTimeout(connectBybitWS, wsReconnectDelay);
+        wsReconnectDelay = Math.min(15000, Math.round(wsReconnectDelay * 1.5));
+      };
+      wsConn.onerror = function () {
+        state.wsConnected = false;
+        updateWsBadge();
+      };
+    } catch (e) {
+      state.wsConnected = false;
+      updateWsBadge();
+    }
+  }
+
+  function updateWsBadge() {
+    const el = document.getElementById('ws-badge');
+    if (!el) return;
+    if (state.wsConnected) {
+      el.textContent = 'LIVE WS';
+      el.style.color = '#00ff9d';
+      el.style.borderColor = 'rgba(0,255,157,0.45)';
+    } else {
+      el.textContent = 'REST 8S';
+      el.style.color = '#67e8f9';
+      el.style.borderColor = 'rgba(0,229,255,0.45)';
+    }
+  }
+
+  /* ================= GITHUB SCANNER STATE SYNC (60S) ================= */
+  function normalizeTps(rec, entry) {
+    const out = [];
+    if (Array.isArray(rec.display_tps) && rec.display_tps.length > 0) {
+      rec.display_tps.slice(0, 5).forEach(function (item, idx) {
+        const p = Number(item.price || 0);
+        const pct = Number(item.pct || (entry > 0 ? ((p / entry) - 1) * 100 : 0));
+        if (p > 0) out.push({ code: item.code || ('TP' + (idx + 1)), price: p, pct: pct });
+      });
+    } else if (Array.isArray(rec.tps)) {
+      const pcts = Array.isArray(rec.tp_pcts) ? rec.tp_pcts : [];
+      rec.tps.slice(0, 3).forEach(function (pRaw, idx) {
+        const p = Number(pRaw || 0);
+        const pct = pcts[idx] !== undefined ? Number(pcts[idx]) : (entry > 0 ? ((p / entry) - 1) * 100 : 0);
+        if (p > 0) out.push({ code: 'TP' + (idx + 1), price: p, pct: pct });
+      });
+    }
+    return out;
+  }
+
+  function extractActiveSignals(shortSt, longSt) {
+    const merged = [];
+    const pairs = [
+      { st: shortSt, isLong: false },
+      { st: longSt, isLong: true }
+    ];
+    const seen = new Set();
+
+    pairs.forEach(function (pair) {
+      const tr = (pair.st && pair.st.tracked && typeof pair.st.tracked === 'object') ? pair.st.tracked : {};
+      Object.keys(tr).forEach(function (sym) {
+        if (seen.has(sym)) return;
+        const r = tr[sym];
+        if (!r || typeof r !== 'object') return;
+        // Skip closed or invalidated signals
+        if (r.sl_alerted || r.closed_alerted || r.tp3_completed || r.trailing_closed || r.expired_closed || r.be_closed) {
+          return;
+        }
+        const entry = Number(r.entry_price || 0);
+        if (!isFinite(entry) || entry <= 0) return;
+
+        seen.add(sym);
+        const isLong = !!(pair.isLong || r.is_long_term);
+        const stopP = Number(r.stop_price || r.initial_stop_price || 0);
+        const slPct = Number(r.sl_pct || (isLong ? 20 : 6));
+        const tps = normalizeTps(r, entry);
+
+        merged.push({
+          symbol: sym,
+          base: stripUsdt(sym),
+          isLong: isLong,
+          horizon: isLong ? 'MACRO' : 'SWING',
+          createdAt: Number(r.created_at || 0),
+          entryPrice: entry,
+          entryLow: Number(r.entry_low || entry),
+          entryHigh: Number(r.entry_high || entry),
+          stopPrice: stopP,
+          slPct: slPct,
+          tps: tps,
+          tp1Hit: !!r.tp1_hit,
+          tp2Hit: !!r.tp2_hit,
+          tp3Hit: !!r.tp3_hit,
+          maxFavorablePct: Number(r.max_favorable_pct || 0),
+          hookEn: sanitizeAsciiEnglish(
+            r.x_hook_en,
+            isLong
+              ? 'Higher-timeframe accumulation & macro breakout structure detected'
+              : 'Multi-timeframe momentum & liquidity breakout structure detected'
+          )
+        });
+      });
+    });
+
+    // Sort newest detections first
+    merged.sort(function (a, b) { return b.createdAt - a.createdAt; });
+    return merged;
+  }
+
+  function extractPeakWinners(shortSt, longSt) {
+    const bySym = new Map();
+    const sources = [
+      { st: shortSt, isLong: false },
+      { st: longSt, isLong: true }
+    ];
+
+    sources.forEach(function (src) {
+      const eps = (src.st && src.st.signal_episodes && typeof src.st.signal_episodes === 'object') ? src.st.signal_episodes : {};
+      Object.keys(eps).forEach(function (k) {
+        const ep = eps[k];
+        if (!ep || typeof ep !== 'object') return;
+        const ct = String(ep.close_type || '').toUpperCase();
+        if (ep.sl_alerted || ep.defense_gap_sl || ct === 'SL' || ct === 'DEFENSE_GAP_SL' || ct === 'SL_TRAILING') {
+          return;
+        }
+        if (ep.realized_weighted_pct !== undefined && Number(ep.realized_weighted_pct) < 0) {
+          return;
+        }
+        const hitAnyTp = !!(ep.tp1_hit || ep.tp2_hit || ep.tp3_hit || ep.tp3_completed);
+        const peak = Number(ep.max_favorable_pct || 0);
+        if (!hitAnyTp || !isFinite(peak) || peak < 8.0) return;
+
+        const sym = String(ep.symbol || k.split('_')[0] || '');
+        if (!sym) return;
+        const prev = bySym.get(sym);
+        if (!prev || peak > prev.peakPct) {
+          const tier = ep.tp3_hit || ep.tp3_completed ? 'TP3' : (ep.tp2_hit ? 'TP2' : 'TP1');
+          bySym.set(sym, {
+            symbol: sym,
+            base: stripUsdt(sym),
+            peakPct: peak,
+            tier: tier,
+            horizon: (src.isLong || ep.is_long_term) ? 'MACRO' : 'SWING'
+          });
+        }
+      });
+    });
+
+    return Array.from(bySym.values())
+      .sort(function (a, b) { return b.peakPct - a.peakPct; })
+      .slice(0, 8);
+  }
+
+  async function fetchScannerStates() {
+    const bucket = Math.floor(Date.now() / 60000);
+    try {
+      const [rS, rL] = await Promise.all([
+        fetch(REPO_RAW + '/bot_state_short.json?v=' + bucket, { cache: 'no-store' }),
+        fetch(REPO_RAW + '/bot_state_long.json?v=' + bucket, { cache: 'no-store' })
+      ]);
+      const shortSt = rS.ok ? await rS.json() : {};
+      const longSt = rL.ok ? await rL.json() : {};
+
+      const nextActive = extractActiveSignals(shortSt, longSt);
+      const nextPeaks = extractPeakWinners(shortSt, longSt);
+
+      // Detect newly added detections or new TP hits
+      if (state.initialPollDone) {
+        nextActive.forEach(function (sig) {
+          const prev = state.knownSignals.get(sig.symbol);
+          if (!prev || sig.createdAt > prev.createdAt) {
+            enqueueAlert('NEW_DETECTION', sig, null);
+          } else if (sig.tp3Hit && !prev.tp3Hit) {
+            enqueueAlert('TP_HIT', sig, 'TP3');
+          } else if (sig.tp2Hit && !prev.tp2Hit) {
+            enqueueAlert('TP_HIT', sig, 'TP2');
+          } else if (sig.tp1Hit && !prev.tp1Hit) {
+            enqueueAlert('TP_HIT', sig, 'TP1');
+          }
+        });
+      }
+
+      // Sync known snapshot
+      state.knownSignals.clear();
+      nextActive.forEach(function (sig) {
+        state.knownSignals.set(sig.symbol, {
+          createdAt: sig.createdAt,
+          tp1Hit: sig.tp1Hit,
+          tp2Hit: sig.tp2Hit,
+          tp3Hit: sig.tp3Hit
+        });
+      });
+
+      state.activeSignals = nextActive;
+      state.peakWinners = nextPeaks;
+      state.lastStateSyncTs = Date.now();
+      state.initialPollDone = true;
+
+      if (!state.currentChartSymbol && nextActive.length > 0) {
+        state.currentChartSymbol = nextActive[0].symbol;
+      }
+
+      syncWsSubscriptions();
+      renderWatchlist();
+      renderPeakWinners();
+      renderMarquee();
+      updateAgentStats();
+
+      // If chart scene is active and chart hasn't loaded yet, load it now
+      if (state.scene === 'chart' && state.currentChartSymbol) {
+        loadChartForSymbol(state.currentChartSymbol);
+      }
+    } catch (e) {
+      // Retain previous good snapshot silently on transient network hiccup
+    }
+  }
+
+  function checkRealTimeTpHits() {
+    if (!state.initialPollDone) return;
+    state.activeSignals.forEach(function (sig) {
+      const tk = state.tickerMap.get(sig.symbol);
+      if (!tk || tk.lastPrice <= 0 || !sig.tps.length) return;
+      const p = tk.lastPrice;
+
+      if (sig.tps[2] && p >= sig.tps[2].price && !sig.tp3Hit) {
+        const key = sig.symbol + ':TP3:' + sig.createdAt;
+        if (!state.liveTpAlerted.has(key)) {
+          state.liveTpAlerted.add(key);
+          sig.tp3Hit = true;
+          sig.tp2Hit = true;
+          sig.tp1Hit = true;
+          enqueueAlert('TP_HIT', sig, 'TP3');
+          renderWatchlist();
+          if (sig.symbol === state.currentChartSymbol) renderChartRoadmap(sig, p);
+        }
+      } else if (sig.tps[1] && p >= sig.tps[1].price && !sig.tp2Hit) {
+        const key = sig.symbol + ':TP2:' + sig.createdAt;
+        if (!state.liveTpAlerted.has(key)) {
+          state.liveTpAlerted.add(key);
+          sig.tp2Hit = true;
+          sig.tp1Hit = true;
+          enqueueAlert('TP_HIT', sig, 'TP2');
+          renderWatchlist();
+          if (sig.symbol === state.currentChartSymbol) renderChartRoadmap(sig, p);
+        }
+      } else if (sig.tps[0] && p >= sig.tps[0].price && !sig.tp1Hit) {
+        const key = sig.symbol + ':TP1:' + sig.createdAt;
+        if (!state.liveTpAlerted.has(key)) {
+          state.liveTpAlerted.add(key);
+          sig.tp1Hit = true;
+          enqueueAlert('TP_HIT', sig, 'TP1');
+          renderWatchlist();
+          if (sig.symbol === state.currentChartSymbol) renderChartRoadmap(sig, p);
+        }
+      }
+    });
+  }
+
+  /* ================= BREAKING ALERT QUEUE ================= */
+  function enqueueAlert(kind, sig, tpLabel) {
+    state.alertQueue.push({ kind: kind, sig: sig, tpLabel: tpLabel || 'TP1' });
+    if (!state.alertActive) {
+      popNextAlert();
+    }
+  }
+
+  function popNextAlert() {
+    if (state.alertQueue.length === 0) {
+      state.alertActive = null;
+      return;
+    }
+    const next = state.alertQueue.shift();
+    state.alertActive = {
+      kind: next.kind,
+      sig: next.sig,
+      tpLabel: next.tpLabel,
+      startMs: Date.now()
+    };
+
+    const sig = next.sig;
+    const isTp = next.kind === 'TP_HIT';
+    const alEl = document.getElementById('scene-alert');
+    alEl.classList.toggle('tp-theme', isTp);
+
+    const tpIdx = next.tpLabel === 'TP3' ? 2 : (next.tpLabel === 'TP2' ? 1 : 0);
+    const tpObj = sig.tps[tpIdx] || sig.tps[0];
+    document.getElementById('al-ribbon').textContent = isTp
+      ? ('TARGET MILESTONE REACHED · ' + next.tpLabel + (tpObj ? (' (' + fmtPct(tpObj.pct, 1) + ')') : ''))
+      : ('NEW AI DETECTION LOCKED · ' + sig.horizon + ' HORIZON');
+
+    document.getElementById('al-sym').textContent = '$' + sig.symbol;
+    document.getElementById('al-sub').textContent = isTp
+      ? ('Price reached ' + next.tpLabel + ' reference level at ' + (tpObj ? fmtPrice(tpObj.price) : '--') + ' — live structure tracking active')
+      : sig.hookEn;
+
+    document.getElementById('al-entry').textContent = fmtPrice(sig.entryPrice);
+    document.getElementById('al-horizon').textContent = sig.horizon + ' · BYBIT PERP';
+    document.getElementById('al-sl').textContent = fmtPrice(sig.stopPrice);
+    document.getElementById('al-sl-pct').textContent = '-' + Number(sig.slPct || 6).toFixed(1) + '% INVALIDATION';
+
+    const t1 = sig.tps[0], t2 = sig.tps[1];
+    document.getElementById('al-tp12').textContent = (t1 ? fmtPrice(t1.price) : '--') + (t2 ? (' / ' + fmtPrice(t2.price)) : '');
+    document.getElementById('al-tp12-pct').textContent = (t1 ? ('TP1 ' + fmtPct(t1.pct, 1)) : '') + (t2 ? (' · TP2 ' + fmtPct(t2.pct, 1)) : '');
+
+    const tMax = sig.tps[sig.tps.length - 1];
+    document.getElementById('al-tpmax').textContent = tMax ? fmtPrice(tMax.price) : '--';
+    document.getElementById('al-tpmax-pct').textContent = tMax ? (tMax.code + ' ' + fmtPct(tMax.pct, 1)) : 'REFERENCE MAP';
+
+    // Focus chart on this alert coin right after alert finishes
+    state.currentChartSymbol = sig.symbol;
+    const foundIdx = state.activeSignals.findIndex(function (x) { return x.symbol === sig.symbol; });
+    if (foundIdx >= 0) state.chartIdx = foundIdx;
+
+    switchScene('alert');
+    if (isTp) playTpChime();
+    else playLockChime();
+    // Pre-fetch klines during alert display so chart transition is instant
+    fetchBybitKlines(sig.symbol, sig.isLong);
+  }
+
+  /* ================= UI RENDERERS ================= */
+  function updateMacroHeader() {
+    const btc = state.tickerMap.get('BTCUSDT');
+    const eth = state.tickerMap.get('ETHUSDT');
+    if (btc) {
+      document.getElementById('hdr-btc-price').textContent = '$' + fmtPrice(btc.lastPrice);
+      const bEl = document.getElementById('hdr-btc-chg');
+      bEl.textContent = fmtPct(btc.price24hPcnt, 2);
+      bEl.className = 'macro-chg ' + (btc.price24hPcnt >= 0 ? 'chg-up' : 'chg-dn');
+
+      const regEl = document.getElementById('hdr-regime');
+      if (btc.price24hPcnt >= 1.5 && state.marketBreadthPct >= 55) {
+        regEl.textContent = 'MARKET FLOW: BULL EXPANSION';
+        regEl.className = 'regime-pill regime-bull';
+      } else if (btc.price24hPcnt <= -1.5 || state.marketBreadthPct <= 35) {
+        regEl.textContent = 'MARKET FLOW: DEFENSIVE';
+        regEl.className = 'regime-pill regime-bear';
+      } else {
+        regEl.textContent = 'MARKET FLOW: ROTATION';
+        regEl.className = 'regime-pill';
+      }
+    }
+    if (eth) {
+      document.getElementById('hdr-eth-price').textContent = '$' + fmtPrice(eth.lastPrice);
+      const eEl = document.getElementById('hdr-eth-chg');
+      eEl.textContent = fmtPct(eth.price24hPcnt, 2);
+      eEl.className = 'macro-chg ' + (eth.price24hPcnt >= 0 ? 'chg-up' : 'chg-dn');
+    }
+    document.getElementById('hdr-pairs').textContent = String(state.scannedPairs);
+    updateAgentStats();
+  }
+
+  function updateAgentStats() {
+    document.getElementById('st-active').textContent = String(state.activeSignals.length);
+    document.getElementById('st-breadth').textContent = state.marketBreadthPct + '%';
+    if (state.lastStateSyncTs > 0) {
+      const ago = Math.max(0, Math.floor((Date.now() - state.lastStateSyncTs) / 1000));
+      document.getElementById('st-sync').textContent = ago < 60 ? (ago + 's') : (Math.floor(ago / 60) + 'm');
+    }
+    const mEl = document.getElementById('agent-mode-txt');
+    if (state.scene === 'alert' && state.alertActive) {
+      mEl.textContent = 'ALERT: $' + state.alertActive.sig.base + ' LOCKED!';
+      mEl.style.color = '#ffd166';
+    } else if (state.scene === 'chart' && state.currentChartSymbol) {
+      mEl.textContent = 'LIVE CHART: $' + stripUsdt(state.currentChartSymbol);
+      mEl.style.color = '#00ff9d';
+    } else {
+      mEl.textContent = 'MODE: NEURAL RADAR SWEEP';
+      mEl.style.color = '#67e8f9';
+    }
+  }
+
+  function renderWatchlist() {
+    const listEl = document.getElementById('watch-list');
+    const cntEl = document.getElementById('watch-count');
+    const items = state.activeSignals;
+    cntEl.textContent = items.length + ' TRACKED';
+
+    if (items.length === 0) {
+      listEl.innerHTML = '<div class="watch-empty">Neural Radar scanning 200+ Bybit Perpetuals — awaiting next high-conviction breakout.</div>';
+      return;
+    }
+
+    const htmlParts = items.slice(0, 8).map(function (sig) {
+      const tk = state.tickerMap.get(sig.symbol);
+      const liveP = tk ? tk.lastPrice : 0;
+      const movePct = (liveP > 0 && sig.entryPrice > 0) ? ((liveP / sig.entryPrice) - 1) * 100 : sig.maxFavorablePct;
+      const focused = (state.scene === 'chart' && state.currentChartSymbol === sig.symbol);
+      const moveCol = movePct >= 0 ? '#00ff9d' : '#ff6b86';
+
+      return (
+        '<div class="watch-row' + (focused ? ' focused' : '') + '" data-sym="' + escHtml(sig.symbol) + '">' +
+          '<div class="w-sym-cell">' +
+            '<span class="w-sym">$' + escHtml(sig.base) + '</span>' +
+            '<span class="w-hz ' + (sig.isLong ? 'mc' : 'sw') + '">' + (sig.isLong ? '1H' : '15M') + '</span>' +
+          '</div>' +
+          '<span class="w-num">' + fmtPrice(sig.entryPrice) + '</span>' +
+          '<span class="w-num w-live">' + (liveP > 0 ? fmtPrice(liveP) : '--') + '</span>' +
+          '<span class="w-pct" style="color:' + moveCol + '">' + fmtPct(movePct, 2) + '</span>' +
+          '<div class="w-pips">' +
+            '<span class="pip' + (sig.tp1Hit ? ' on' : '') + '">1</span>' +
+            '<span class="pip' + (sig.tp2Hit ? ' on' : '') + '">2</span>' +
+            '<span class="pip' + (sig.tp3Hit ? ' on' : '') + '">3</span>' +
+          '</div>' +
+        '</div>'
+      );
+    });
+
+    listEl.innerHTML = htmlParts.join('');
+    Array.from(listEl.querySelectorAll('.watch-row')).forEach(function (row) {
+      row.addEventListener('click', function () {
+        const sym = row.getAttribute('data-sym');
+        if (!sym) return;
+        state.currentChartSymbol = sym;
+        const idx = state.activeSignals.findIndex(function (s) { return s.symbol === sym; });
+        if (idx >= 0) state.chartIdx = idx;
+        switchScene('chart');
+        loadChartForSymbol(sym);
+      });
+    });
+  }
+
+  function renderPeakWinners() {
+    const el = document.getElementById('peaks-list');
+    const items = state.peakWinners.slice(0, 5);
+    if (items.length === 0) {
+      el.innerHTML = '<div class="watch-empty">Tracking verified milestone winners...</div>';
+      return;
+    }
+    const maxPct = Math.max(40, items[0].peakPct || 40);
+    el.innerHTML = items.map(function (w, idx) {
+      const barW = Math.max(12, Math.min(100, (w.peakPct / maxPct) * 100));
+      return (
+        '<div class="peak-row">' +
+          '<span class="peak-rank">#' + (idx + 1) + '</span>' +
+          '<div class="peak-sym-wrap">' +
+            '<span class="peak-sym">$' + escHtml(w.base) + '</span>' +
+            '<span class="w-hz ' + (w.horizon === 'MACRO' ? 'mc' : 'sw') + '">' + escHtml(w.tier) + '</span>' +
+          '</div>' +
+          '<div class="peak-bar-track"><div class="peak-bar-fill" style="width:' + barW.toFixed(1) + '%"></div></div>' +
+          '<span class="peak-pct">' + fmtPct(w.peakPct, 1) + '</span>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function renderMarquee() {
+    const parts = [];
+    state.activeSignals.forEach(function (sig) {
+      const tk = state.tickerMap.get(sig.symbol);
+      const liveP = tk ? tk.lastPrice : 0;
+      const move = (liveP > 0 && sig.entryPrice > 0) ? ((liveP / sig.entryPrice) - 1) * 100 : sig.maxFavorablePct;
+      const col = move >= 0 ? '#00ff9d' : '#ff6b86';
+      parts.push(
+        '<span class="mq-item"><span class="mq-dot">◆</span>' +
+        '<strong>$' + escHtml(sig.base) + '</strong> ' + sig.horizon +
+        ' · DETECT ' + fmtPrice(sig.entryPrice) +
+        ' · <span style="color:' + col + '">' + fmtPct(move, 2) + '</span></span>'
+      );
+    });
+    state.peakWinners.slice(0, 6).forEach(function (w) {
+      parts.push(
+        '<span class="mq-item"><span style="color:#ffd166">★</span>' +
+        'VERIFIED PEAK <strong>$' + escHtml(w.base) + '</strong> ' +
+        '<span style="color:#00ff9d">' + fmtPct(w.peakPct, 1) + '</span> (' + escHtml(w.tier) + ')</span>'
+      );
+    });
+    if (parts.length === 0) {
+      parts.push('<span class="mq-item">Bullish Coin Scanner · 24/7 Automated Bybit Perpetual Breakout &amp; Momentum Radar</span>');
+    }
+    const html = parts.join('') + parts.join('');
+    document.getElementById('marquee-track').innerHTML = html;
+  }
+
+  /* ================= PERSISTENT TRADINGVIEW LIGHTWEIGHT CHART ================= */
+  let tvChart = null;
+  let candleSeries = null;
+  let volSeries = null;
+  let ma9Series = null;
+  let ma20Series = null;
+  let activePriceLines = [];
+  let lastCandleBar = null;
+
+  function ensureTvChart() {
+    if (tvChart || typeof LightweightCharts === 'undefined') return !!tvChart;
+    const container = document.getElementById('tv-chart');
+    if (!container) return false;
+    tvChart = LightweightCharts.createChart(container, {
+      width: 1317,
+      height: 734,
+      layout: {
+        background: { type: 'solid', color: '#040b18' },
+        textColor: '#cbd5e1',
+        fontFamily: 'JetBrains Mono, monospace',
+        fontSize: 12
+      },
+      grid: {
+        vertLines: { color: 'rgba(148, 163, 184, 0.08)' },
+        horzLines: { color: 'rgba(148, 163, 184, 0.08)' }
+      },
+      rightPriceScale: {
+        borderColor: 'rgba(0, 229, 255, 0.24)',
+        scaleMargins: { top: 0.10, bottom: 0.22 }
+      },
+      timeScale: {
+        borderColor: 'rgba(0, 229, 255, 0.24)',
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 10
+      },
+      crosshair: { mode: 0 }
+    });
+
+    candleSeries = tvChart.addCandlestickSeries({
+      upColor: '#00ff9d',
+      downColor: '#ff4d6d',
+      borderUpColor: '#00ff9d',
+      borderDownColor: '#ff4d6d',
+      wickUpColor: '#00ff9d',
+      wickDownColor: '#ff4d6d'
+    });
+
+    volSeries = tvChart.addHistogramSeries({
+      priceFormat: { type: 'volume' },
+      priceScaleId: '',
+      scaleMargins: { top: 0.82, bottom: 0.0 }
+    });
+
+    ma9Series = tvChart.addLineSeries({
+      color: '#38bdf8',
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false
+    });
+
+    ma20Series = tvChart.addLineSeries({
+      color: '#fbbf24',
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false
+    });
+
+    return true;
+  }
+
+  function clearChartPriceLines() {
+    if (!candleSeries) return;
+    activePriceLines.forEach(function (pl) {
+      try { candleSeries.removePriceLine(pl); } catch (e) {}
+    });
+    activePriceLines = [];
+  }
+
+  function computeSMA(candles, period) {
+    const out = [];
+    let sum = 0;
+    for (let i = 0; i < candles.length; i++) {
+      sum += candles[i].close;
+      if (i >= period) sum -= candles[i - period].close;
+      if (i >= period - 1) {
+        out.push({ time: candles[i].time, value: sum / period });
+      }
+    }
+    return out;
+  }
+
+  async function fetchBybitKlines(symbol, isLongTerm) {
+    const interval = isLongTerm ? '60' : '15';
+    const cacheKey = symbol + ':' + interval;
+    const cached = state.klineCache.get(cacheKey);
+    if (cached && (Date.now() - cached.fetchedAt) < 12000) {
+      return cached.bars;
+    }
+
+    const res = await fetchBybitJson(
+      '/v5/market/kline?category=linear&symbol=' + encodeURIComponent(symbol) + '&interval=' + interval + '&limit=160'
+    );
+    if (!res || !Array.isArray(res.list) || res.list.length === 0) {
+      return cached ? cached.bars : [];
+    }
+
+    const raw = res.list.slice().reverse();
+    const bars = [];
+    let prevT = -1;
+    for (let i = 0; i < raw.length; i++) {
+      const r = raw[i];
+      const tSec = Math.floor(Number(r[0]) / 1000);
+      if (!isFinite(tSec) || tSec <= prevT) continue;
+      prevT = tSec;
+      bars.push({
+        time: tSec,
+        open: Number(r[1]),
+        high: Number(r[2]),
+        low: Number(r[3]),
+        close: Number(r[4]),
+        volume: Number(r[5])
+      });
+    }
+
+    // Cap cache size to 24 symbols so memory stays flat 24/7
+    if (state.klineCache.size > 24) {
+      const oldestKey = state.klineCache.keys().next().value;
+      state.klineCache.delete(oldestKey);
+    }
+    state.klineCache.set(cacheKey, { fetchedAt: Date.now(), bars: bars });
+    return bars;
+  }
+
+  function renderChartRoadmap(sig, livePrice) {
+    const rmEl = document.getElementById('ch-roadmap');
+    if (!sig) {
+      rmEl.innerHTML = '';
+      return;
+    }
+    const nodes = [];
+    nodes.push({
+      cls: 'sl',
+      lbl: 'INVALIDATION SL',
+      pct: '-' + Number(sig.slPct || 6).toFixed(1) + '%',
+      price: sig.stopPrice,
+      col: '#ff6b86'
+    });
+    nodes.push({
+      cls: 'entry',
+      lbl: 'DETECTED ZONE',
+      pct: '0.0%',
+      price: sig.entryPrice,
+      col: '#00e5ff'
+    });
+    sig.tps.slice(0, 5).forEach(function (tp, idx) {
+      const reached =
+        (idx === 0 && sig.tp1Hit) ||
+        (idx === 1 && sig.tp2Hit) ||
+        (idx === 2 && sig.tp3Hit) ||
+        (livePrice > 0 && livePrice >= tp.price);
+      nodes.push({
+        cls: 'tp' + (reached ? ' reached' : ''),
+        lbl: tp.code + (reached ? ' ★' : ''),
+        pct: fmtPct(tp.pct, 1),
+        price: tp.price,
+        col: reached ? '#00ff9d' : '#67e8f9'
+      });
+    });
+
+    rmEl.innerHTML = nodes.map(function (n) {
+      return (
+        '<div class="rm-node ' + n.cls + '">' +
+          '<div class="rm-top">' +
+            '<span style="color:' + n.col + '">' + escHtml(n.lbl) + '</span>' +
+            '<span style="color:' + n.col + '">' + escHtml(n.pct) + '</span>' +
+          '</div>' +
+          '<span class="rm-price">' + fmtPrice(n.price) + '</span>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  async function loadChartForSymbol(symbol) {
+    const sig = state.activeSignals.find(function (s) { return s.symbol === symbol; }) || null;
+    const targetSym = sig ? sig.symbol : (symbol || 'BTCUSDT');
+    const isLong = sig ? sig.isLong : false;
+    state.currentChartSymbol = targetSym;
+    state.lastKlineFetchMs = Date.now();
+    syncWsSubscriptions();
+
+    // Update header metadata immediately
+    document.getElementById('ch-sym').textContent = '$' + targetSym;
+    const hzEl = document.getElementById('ch-horizon');
+    hzEl.textContent = sig ? (isLong ? 'MACRO 1H' : 'SWING 15M') : 'LIVE BENCHMARK 15M';
+    hzEl.className = 'tag-pill ' + (isLong ? 'tag-macro' : 'tag-swing');
+
+    const stEl = document.getElementById('ch-status');
+    if (sig) {
+      if (sig.tp3Hit) { stEl.textContent = 'TP3 REACHED ★★★'; stEl.className = 'tag-pill tag-hit'; }
+      else if (sig.tp2Hit) { stEl.textContent = 'TP2 REACHED ★★'; stEl.className = 'tag-pill tag-hit'; }
+      else if (sig.tp1Hit) { stEl.textContent = 'TP1 REACHED ★'; stEl.className = 'tag-pill tag-hit'; }
+      else { stEl.textContent = 'ACTIVE TRACKER'; stEl.className = 'tag-pill tag-watch'; }
+    } else {
+      stEl.textContent = 'MARKET BENCHMARK';
+      stEl.className = 'tag-pill tag-watch';
+    }
+
+    document.getElementById('ch-context').textContent = sig
+      ? sig.hookEn
+      : 'Real-time Bybit Linear Perpetual live market structure monitor';
+    document.getElementById('wm-tf').textContent = 'BYBIT PERPETUAL · ' + (isLong ? '1H' : '15M') + ' LIVE';
+
+    const tk = state.tickerMap.get(targetSym);
+    const liveP = tk ? tk.lastPrice : 0;
+    document.getElementById('ch-entry').textContent = sig ? fmtPrice(sig.entryPrice) : (liveP > 0 ? fmtPrice(liveP) : '--');
+    document.getElementById('ch-live').textContent = liveP > 0 ? fmtPrice(liveP) : '--';
+
+    const movePct = (sig && liveP > 0 && sig.entryPrice > 0)
+      ? ((liveP / sig.entryPrice) - 1) * 100
+      : (tk ? tk.price24hPcnt : 0);
+    const mvEl = document.getElementById('ch-move');
+    mvEl.textContent = fmtPct(movePct, 2);
+    mvEl.className = 'kpi-val ' + (movePct >= 0 ? 'mint' : 'coral');
+
+    const peakVal = sig ? Math.max(sig.maxFavorablePct, movePct) : (tk ? tk.price24hPcnt : 0);
+    document.getElementById('ch-peak').textContent = fmtPct(peakVal, 2);
+
+    renderChartRoadmap(sig, liveP);
+    renderWatchlist();
+    updateAgentStats();
+
+    if (!ensureTvChart()) return;
+    const bars = await fetchBybitKlines(targetSym, isLong);
+    // Abort if scene switched to another symbol while fetching
+    if (state.currentChartSymbol !== targetSym || bars.length === 0) return;
+
+    const refPrice = sig ? sig.entryPrice : bars[bars.length - 1].close;
+    const prec = pricePrecision(refPrice);
+    candleSeries.applyOptions({
+      priceFormat: { type: 'price', precision: prec, minMove: Math.pow(10, -prec) }
+    });
+
+    candleSeries.setData(bars.map(function (b) {
+      return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close };
+    }));
+    volSeries.setData(bars.map(function (b) {
+      return {
+        time: b.time,
+        value: b.volume,
+        color: b.close >= b.open ? 'rgba(0, 255, 157, 0.28)' : 'rgba(255, 77, 109, 0.28)'
+      };
+    }));
+    ma9Series.setData(computeSMA(bars, 9));
+    ma20Series.setData(computeSMA(bars, 20));
+    lastCandleBar = Object.assign({}, bars[bars.length - 1]);
+
+    // Update live price from latest candle if ticker not loaded yet
+    if (liveP <= 0 && lastCandleBar.close > 0) {
+      document.getElementById('ch-live').textContent = fmtPrice(lastCandleBar.close);
+    }
+
+    // Horizontal reference price lines (SL, DETECT, TP1..TP3)
+    clearChartPriceLines();
+    if (sig) {
+      if (sig.stopPrice > 0) {
+        activePriceLines.push(candleSeries.createPriceLine({
+          price: sig.stopPrice,
+          color: '#ff4d6d',
+          lineWidth: 2,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: 'SL (-' + Number(sig.slPct || 6).toFixed(0) + '%)'
+        }));
+      }
+      activePriceLines.push(candleSeries.createPriceLine({
+        price: sig.entryPrice,
+        color: '#00e5ff',
+        lineWidth: 2,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: 'DETECT'
+      }));
+      sig.tps.slice(0, 3).forEach(function (tp, idx) {
+        const isHit = (idx === 0 && sig.tp1Hit) || (idx === 1 && sig.tp2Hit) || (idx === 2 && sig.tp3Hit);
+        activePriceLines.push(candleSeries.createPriceLine({
+          price: tp.price,
+          color: isHit ? '#ffd166' : '#00ff9d',
+          lineWidth: isHit ? 2 : 1,
+          lineStyle: isHit ? 0 : 2,
+          axisLabelVisible: true,
+          title: tp.code + ' ' + fmtPct(tp.pct, 1)
+        }));
+      });
+
+      // Set detection candle marker ONLY when createdAt falls inside fetched bar window
+      const firstT = bars[0].time;
+      const lastT = bars[bars.length - 1].time;
+      if (sig.createdAt >= firstT && sig.createdAt <= lastT) {
+        let bestBar = bars[0];
+        let bestDiff = Math.abs(bars[0].time - sig.createdAt);
+        for (let i = 1; i < bars.length; i++) {
+          const df = Math.abs(bars[i].time - sig.createdAt);
+          if (df < bestDiff) { bestDiff = df; bestBar = bars[i]; }
+        }
+        candleSeries.setMarkers([{
+          time: bestBar.time,
+          position: 'belowBar',
+          color: '#00e5ff',
+          shape: 'arrowUp',
+          text: 'DETECTED'
+        }]);
+      } else {
+        candleSeries.setMarkers([]);
+      }
+    } else {
+      candleSeries.setMarkers([]);
+    }
+
+    tvChart.timeScale().fitContent();
+    document.getElementById('wm-updated').textContent = 'SYNC: ' + new Date().toISOString().slice(11, 19) + ' UTC';
+  }
+
+  function updateChartLiveTick(symbol, newPrice, oldPrice) {
+    if (state.scene !== 'chart' || state.currentChartSymbol !== symbol) return;
+    const liveEl = document.getElementById('ch-live');
+    if (liveEl) {
+      liveEl.textContent = fmtPrice(newPrice);
+      if (oldPrice > 0 && newPrice !== oldPrice) {
+        liveEl.classList.remove('tick-up', 'tick-dn');
+        void liveEl.offsetWidth;
+        liveEl.classList.add(newPrice > oldPrice ? 'tick-up' : 'tick-dn');
+      }
+    }
+    const sig = state.activeSignals.find(function (s) { return s.symbol === symbol; });
+    if (sig && sig.entryPrice > 0) {
+      const movePct = ((newPrice / sig.entryPrice) - 1) * 100;
+      const mvEl = document.getElementById('ch-move');
+      mvEl.textContent = fmtPct(movePct, 2);
+      mvEl.className = 'kpi-val ' + (movePct >= 0 ? 'mint' : 'coral');
+      const peakVal = Math.max(sig.maxFavorablePct, movePct);
+      document.getElementById('ch-peak').textContent = fmtPct(peakVal, 2);
+    }
+    if (candleSeries && lastCandleBar) {
+      lastCandleBar.close = newPrice;
+      if (newPrice > lastCandleBar.high) lastCandleBar.high = newPrice;
+      if (newPrice < lastCandleBar.low) lastCandleBar.low = newPrice;
+      try {
+        candleSeries.update({
+          time: lastCandleBar.time,
+          open: lastCandleBar.open,
+          high: lastCandleBar.high,
+          low: lastCandleBar.low,
+          close: lastCandleBar.close
+        });
+      } catch (e) {}
+    }
+  }
+
+  /* ================= DIRECTOR SCENE CONTROLLER ================= */
+  function switchScene(nextScene) {
+    state.scene = nextScene;
+    state.sceneStartMs = Date.now();
+    document.getElementById('scene-radar').classList.toggle('active', nextScene === 'radar');
+    document.getElementById('scene-chart').classList.toggle('active', nextScene === 'chart');
+    document.getElementById('scene-alert').classList.toggle('active', nextScene === 'alert');
+    updateAgentStats();
+    renderWatchlist();
+  }
+
+  function tickDirector(nowMs) {
+    const elapsedSec = (nowMs - state.sceneStartMs) / 1000;
+    const barEl = document.getElementById('director-progress');
+
+    if (state.scene === 'alert' && state.alertActive) {
+      const rem = Math.max(0, Math.ceil(ALERT_DURATION_SEC - elapsedSec));
+      document.getElementById('al-countdown').textContent = 'SWITCHING TO LIVE CHART IN ' + rem + 's...';
+      barEl.style.width = Math.min(100, (elapsedSec / ALERT_DURATION_SEC) * 100).toFixed(1) + '%';
+      if (elapsedSec >= ALERT_DURATION_SEC) {
+        if (state.alertQueue.length > 0) {
+          popNextAlert();
+        } else {
+          state.alertActive = null;
+          switchScene('chart');
+          loadChartForSymbol(state.currentChartSymbol);
+        }
+      }
+      return;
+    }
+
+    if (modeLock === 'radar') {
+      barEl.style.width = '100%';
+      return;
+    }
+
+    if (modeLock === 'chart') {
+      const prog = Math.min(100, (elapsedSec / CHART_DURATION_SEC) * 100);
+      barEl.style.width = prog.toFixed(1) + '%';
+      if (elapsedSec >= CHART_DURATION_SEC && state.activeSignals.length > 1 && !pinnedSymbolParam) {
+        state.chartIdx = (state.chartIdx + 1) % state.activeSignals.length;
+        state.sceneStartMs = nowMs;
+        loadChartForSymbol(state.activeSignals[state.chartIdx].symbol);
+      }
+      return;
+    }
+
+    // AUTO DIRECTOR: Radar (18s) <-> Active Coin Chart (22s)
+    if (state.scene === 'radar') {
+      barEl.style.width = Math.min(100, (elapsedSec / RADAR_DURATION_SEC) * 100).toFixed(1) + '%';
+      if (elapsedSec >= RADAR_DURATION_SEC) {
+        let nextSym = 'BTCUSDT';
+        if (state.activeSignals.length > 0) {
+          state.chartIdx = state.chartIdx % state.activeSignals.length;
+          nextSym = state.activeSignals[state.chartIdx].symbol;
+          state.chartIdx = (state.chartIdx + 1) % state.activeSignals.length;
+        }
+        switchScene('chart');
+        loadChartForSymbol(nextSym);
+      }
+    } else if (state.scene === 'chart') {
+      barEl.style.width = Math.min(100, (elapsedSec / CHART_DURATION_SEC) * 100).toFixed(1) + '%';
+      // Periodically refresh active chart klines every 15s
+      if (nowMs - state.lastKlineFetchMs >= 15000 && state.currentChartSymbol) {
+        loadChartForSymbol(state.currentChartSymbol);
+      }
+      if (elapsedSec >= CHART_DURATION_SEC) {
+        switchScene('radar');
+      }
+    }
+  }
+
+  /* ================= AI NEURAL RADAR CANVAS ENGINE ================= */
+  const radarCvEl = document.getElementById('radar-cv');
+  const radarCtx = radarCvEl.getContext('2d');
+  const alertBgEl = document.getElementById('alert-bg-cv');
+  const alertBgCtx = alertBgEl.getContext('2d');
+
+  // 3D Torus Knot particle field (faithful to video_assets_3d.py)
+  const knotPts = [];
+  for (let i = 0; i < 250; i++) {
+    const u = (i / 250) * Math.PI * 2;
+    const r = Math.cos(3 * u) + 2.30;
+    knotPts.push({
+      x: r * Math.cos(2 * u),
+      y: r * Math.sin(2 * u),
+      z: -Math.sin(3 * u) * 1.4,
+      col: i % 3 === 0 ? '#00ff9d' : (i % 3 === 1 ? '#00e5ff' : '#60a5fa'),
+      sz: 2.0 + (i % 3) * 0.95
+    });
+  }
+
+  // 10 Arch Telemetry Nodes (5 left, 5 right) positioned cleanly around 1320x934 radar core
+  const ARCH_LAYOUT = [
+    { side: 'L', x: 184, y: 196, col: '#00e5ff', freq: 2.3, phase: 0.2, spd: 0.42, pOff: 0.1, dir: 1 },
+    { side: 'L', x: 152, y: 336, col: '#38bdf8', freq: 2.7, phase: 1.1, spd: 0.48, pOff: 0.3, dir: -1 },
+    { side: 'L', x: 142, y: 478, col: '#00ff9d', freq: 2.1, phase: 2.0, spd: 0.39, pOff: 0.5, dir: 1 },
+    { side: 'L', x: 152, y: 620, col: '#ffd166', freq: 2.5, phase: 2.8, spd: 0.45, pOff: 0.7, dir: -1 },
+    { side: 'L', x: 184, y: 760, col: '#38bdf8', freq: 2.9, phase: 3.6, spd: 0.44, pOff: 0.9, dir: 1 },
+
+    { side: 'R', x: 1136, y: 196, col: '#00ff9d', freq: 2.4, phase: 0.6, spd: 0.41, pOff: 0.2, dir: -1 },
+    { side: 'R', x: 1168, y: 336, col: '#00e5ff', freq: 2.8, phase: 1.5, spd: 0.47, pOff: 0.4, dir: 1 },
+    { side: 'R', x: 1178, y: 478, col: '#ffd166', freq: 2.2, phase: 2.4, spd: 0.40, pOff: 0.6, dir: -1 },
+    { side: 'R', x: 1168, y: 620, col: '#38bdf8', freq: 2.6, phase: 3.2, spd: 0.46, pOff: 0.8, dir: 1 },
+    { side: 'R', x: 1136, y: 760, col: '#00ff9d', freq: 2.5, phase: 4.1, spd: 0.43, pOff: 0.0, dir: -1 }
+  ];
+
+  function buildRadarTelemetryValues(nowMs) {
+    if (state.radarPool.length > 0 && (nowMs - state.radarLastSwitchMs) >= 3600) {
+      state.radarLastSwitchMs = nowMs;
+      state.radarCoinIdx = (state.radarCoinIdx + 1) % state.radarPool.length;
+    }
+    const sym = state.radarPool.length > 0 ? state.radarPool[state.radarCoinIdx] : 'BTCUSDT';
+    const tk = state.tickerMap.get(sym) || {
+      symbol: sym, lastPrice: 0, price24hPcnt: 0, turnover24h: 0, openInterestValue: 0, fundingRate: 0, high24h: 0, low24h: 0
+    };
+    const btc = state.tickerMap.get('BTCUSDT');
+    const isTracked = state.activeSignals.some(function (s) { return s.symbol === sym; });
+    const rangePct = (tk.low24h > 0 && tk.high24h > 0) ? ((tk.high24h - tk.low24h) / tk.low24h) * 100 : 0;
+
+    document.getElementById('radar-sym').textContent = '$' + sym;
+    const rbEl = document.getElementById('radar-badge');
+    if (isTracked) {
+      rbEl.textContent = 'TRACKED SIGNAL ★';
+      rbEl.style.background = 'linear-gradient(90deg, #059669, #00ff9d)';
+    } else {
+      rbEl.textContent = 'LIVE NEURAL SCAN';
+      rbEl.style.background = 'linear-gradient(90deg, #0284c7, #00e5ff)';
+    }
+
+    const utcStr = new Date(nowMs).toISOString().slice(11, 19);
+    document.getElementById('radar-console').textContent =
+      '[' + utcStr + ' UTC] SCANNING $' + sym + ' · ' + state.scannedPairs +
+      ' PERPETUALS ONLINE · BREADTH ' + state.marketBreadthPct + '% · ACTIVE TRACKERS: ' + state.activeSignals.length;
+
+    return [
+      { name: 'SCAN TARGET',    val: '$' + stripUsdt(sym),               bar: 94 },
+      { name: 'MARK PRICE',     val: '$' + fmtPrice(tk.lastPrice),       bar: 86 },
+      { name: '24H CHANGE',     val: fmtPct(tk.price24hPcnt, 2),         bar: Math.max(15, Math.min(100, 50 + tk.price24hPcnt * 3)) },
+      { name: '24H TURNOVER',   val: fmtCompactUsd(tk.turnover24h),      bar: Math.max(20, Math.min(100, Math.log10(Math.max(1e5, tk.turnover24h)) * 11)) },
+      { name: 'OPEN INTEREST',  val: fmtCompactUsd(tk.openInterestValue),bar: Math.max(20, Math.min(100, Math.log10(Math.max(1e5, tk.openInterestValue)) * 11)) },
+      { name: 'FUNDING RATE',   val: fmtPct(tk.fundingRate, 4),          bar: Math.max(18, Math.min(95, 50 + tk.fundingRate * 900)) },
+      { name: '24H RANGE',      val: rangePct.toFixed(1) + '%',          bar: Math.max(16, Math.min(100, rangePct * 6)) },
+      { name: 'BTC 24H FLOW',   val: btc ? fmtPct(btc.price24hPcnt, 2) : '--', bar: btc ? Math.max(18, Math.min(100, 50 + btc.price24hPcnt * 6)) : 50 },
+      { name: 'MARKET BREADTH', val: state.marketBreadthPct + '% GREEN', bar: state.marketBreadthPct },
+      { name: 'ACTIVE WATCH',   val: state.activeSignals.length + ' SIGNALS', bar: Math.min(100, 35 + state.activeSignals.length * 8) }
+    ];
+  }
+
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function renderRadarCanvas(tSec, nowMs) {
+    const W = 1320, H = 934;
+    const cx = W * 0.50, cy = H * 0.512;
+    const ctx = radarCtx;
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle cyber grid
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.055)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < W; x += 52) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+    for (let y = 0; y < H; y += 52) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    // Rotating radar sweep cone
+    const sweepAngle = (tSec * 0.85) % (Math.PI * 2);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(sweepAngle);
+    const sweepGrad = ctx.createRadialGradient(0, 0, 20, 0, 0, 275);
+    sweepGrad.addColorStop(0, 'rgba(0, 229, 255, 0.20)');
+    sweepGrad.addColorStop(0.65, 'rgba(0, 255, 157, 0.09)');
+    sweepGrad.addColorStop(1, 'rgba(0, 229, 255, 0)');
+    ctx.fillStyle = sweepGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 275, -0.42, 0.02);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Concentric pulsing radar rings
+    [152, 206, 260].forEach(function (r, idx) {
+      const pr = r + Math.sin(tSec * 3.8 - idx) * 3.8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, pr, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(0, 229, 255, ' + (0.34 - idx * 0.08).toFixed(2) + ')';
+      ctx.lineWidth = idx === 0 ? 2.4 : 1.3;
+      ctx.setLineDash(idx === 1 ? [10, 7] : []);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    // Rotating 36-tick dial
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tSec * 0.42);
+    for (let k = 0; k < 36; k++) {
+      const a = (k / 36) * Math.PI * 2;
+      const r0 = k % 3 === 0 ? 216 : 223;
+      const r1 = 234;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.strokeStyle = k % 3 === 0 ? 'rgba(0, 255, 157, 0.62)' : 'rgba(0, 229, 255, 0.28)';
+      ctx.lineWidth = k % 3 === 0 ? 2.2 : 1.1;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3D Torus-Knot Particle Core
+    const rotY = tSec * 0.95;
+    const rotX = 0.52 + Math.sin(tSec * 0.78) * 0.24;
+    const cY = Math.cos(rotY), sY = Math.sin(rotY);
+    const cX = Math.cos(rotX), sX = Math.sin(rotX);
+    const proj = [];
+    for (let i = 0; i < knotPts.length; i++) {
+      const p = knotPts[i];
+      const x1 = p.x * cY - p.z * sY;
+      const z1 = p.x * sY + p.z * cY;
+      const y2 = p.y * cX - z1 * sX;
+      const z2 = p.y * sX + z1 * cX;
+      const sc = 490 / (5.8 + z2);
+      proj.push({ sx: cx + x1 * sc * 0.92, sy: cy + y2 * sc * 0.78, z: z2, col: p.col, sz: p.sz });
+    }
+    ctx.beginPath();
+    for (let i = 0; i < proj.length; i++) {
+      const a = proj[i], b = proj[(i + 1) % proj.length];
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+    }
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.22)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    for (let i = 0; i < proj.length; i++) {
+      const p = proj[i];
+      ctx.globalAlpha = Math.max(0.20, Math.min(0.95, (3.2 - p.z) / 4.4));
+      ctx.fillStyle = p.col;
+      ctx.beginPath();
+      ctx.arc(p.sx, p.sy, p.sz, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+
+    // 10 Arch Telemetry Cards + Bezier Light Packets
+    const vals = buildRadarTelemetryValues(nowMs);
+    for (let i = 0; i < ARCH_LAYOUT.length; i++) {
+      const nd = ARCH_LAYOUT[i];
+      const tv = vals[i];
+      const isL = nd.side === 'L';
+      const bw = 236, bh = 74;
+      const bx = nd.x - bw / 2, by = nd.y - bh / 2;
+      const ax = isL ? (bx + bw) : bx;
+      const ay = nd.y;
+      const midX = isL ? (ax + cx) * 0.53 : (ax + cx) * 0.47;
+      const midY = ay * 0.62 + cy * 0.38;
+      const wave = 0.5 + 0.5 * Math.sin(tSec * nd.freq + nd.phase);
+      const isHot = wave > 0.62;
+
+      ctx.save();
+      // Bezier connection line
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo(midX, midY, cx, cy);
+      ctx.strokeStyle = isHot ? nd.col : 'rgba(56, 189, 248, 0.22)';
+      ctx.lineWidth = isHot ? 2.5 : 1.3;
+      ctx.stroke();
+
+      // Animated light packets
+      for (let k = 0; k < 2; k++) {
+        let u = (tSec * nd.spd + nd.pOff + k * 0.5) % 1.0;
+        if (nd.dir < 0) u = 1.0 - u;
+        const inv = 1.0 - u;
+        const px = inv * inv * ax + 2 * inv * u * midX + u * u * cx;
+        const py = inv * inv * ay + 2 * inv * u * midY + u * u * cy;
+        ctx.save();
+        ctx.shadowColor = nd.col;
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(px, py, isHot ? 4.8 : 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = nd.col;
+        ctx.beginPath(); ctx.arc(px, py, isHot ? 2.8 : 1.9, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+
+      // Telemetry card body
+      ctx.fillStyle = isHot ? 'rgba(11, 28, 56, 0.96)' : 'rgba(6, 15, 32, 0.90)';
+      ctx.strokeStyle = isHot ? nd.col : 'rgba(56, 189, 248, 0.40)';
+      ctx.lineWidth = isHot ? 2.2 : 1.3;
+      if (isHot) { ctx.shadowColor = nd.col; ctx.shadowBlur = 16; }
+      drawRoundRect(ctx, bx, by, bw, bh, 11);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Left accent bar + status dot
+      ctx.fillStyle = nd.col;
+      ctx.fillRect(bx, by + 11, 4, bh - 22);
+      ctx.beginPath(); ctx.arc(bx + 17, by + 20, 4, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '800 11.5px Inter, sans-serif';
+      ctx.fillText(tv.name, bx + 28, by + 24);
+
+      ctx.fillStyle = isHot ? '#00ff9d' : 'rgba(148, 163, 184, 0.65)';
+      ctx.font = '800 10px JetBrains Mono, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(isHot ? 'SYNC OK' : 'LIVE', bx + bw - 12, by + 23);
+      ctx.textAlign = 'left';
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 19px JetBrains Mono, monospace';
+      ctx.fillText(tv.val, bx + 15, by + 50);
+
+      // Metric bar
+      const gx = bx + 15, gy = by + 60, gw = bw - 30, gh = 5;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+      ctx.fillRect(gx, gy, gw, gh);
+      ctx.fillStyle = nd.col;
+      ctx.fillRect(gx, gy, Math.max(6, gw * (tv.bar / 100.0)), gh);
+      ctx.restore();
+    }
+
+    // Center 3D Snow-White Cyber Bull
+    const isHotScan = (Math.sin(tSec * 1.4) > 0.65);
+    if (window.renderCyberBull3D) {
+      window.renderCyberBull3D('hub-bull-cv', tSec, isHotScan ? 'star' : 'scan', {
+        phase: 0.4,
+        steamBoost: isHotScan,
+        showRing: true
+      });
+    }
+    const pill = document.getElementById('radar-hub-pill');
+    if (pill) {
+      pill.style.borderColor = isHotScan ? '#ffd166' : '#00e5ff';
+      pill.textContent = isHotScan ? 'AI MATRIX LOCKING ★' : 'NEURAL SCANNING...';
+    }
+  }
+
+  function renderAlertBackground(tSec) {
+    const W = 1320, H = 934;
+    const cx = W * 0.5, cy = H * 0.46;
+    const ctx = alertBgCtx;
+    const isTp = !!(state.alertActive && state.alertActive.kind === 'TP_HIT');
+    const colRgb = isTp ? '0, 255, 157' : '0, 229, 255';
+    ctx.clearRect(0, 0, W, H);
+
+    // Expanding sonar shockwaves
+    for (let k = 0; k < 4; k++) {
+      const u = (tSec * 0.55 + k * 0.25) % 1.0;
+      const rad = 80 + u * 560;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(' + colRgb + ', ' + ((1 - u) * 0.48).toFixed(3) + ')';
+      ctx.lineWidth = 3 * (1 - u) + 1;
+      ctx.stroke();
+    }
+
+    if (window.renderCyberBull3D) {
+      window.renderCyberBull3D('alert-bull-cv', tSec, isTp ? 'dollar' : 'spotted', {
+        phase: 0.2,
+        steamBoost: true,
+        showRing: true
+      });
+    }
+  }
+
+  /* ================= MASTER 30FPS ANIMATION LOOP ================= */
+  let lastFrameMs = 0;
+  let lastClockSec = -1;
+  const bootMs = Date.now();
+
+  function frameLoop(rafMs) {
+    requestAnimationFrame(frameLoop);
+    if (rafMs - lastFrameMs < 32) return; // Cap smoothly at ~30fps for ultra-low OBS CPU
+    lastFrameMs = rafMs;
+
+    const nowMs = Date.now();
+    const tSec = (nowMs - bootMs) / 1000;
+
+    // 1-second UTC clock update
+    const curSec = Math.floor(nowMs / 1000);
+    if (curSec !== lastClockSec) {
+      lastClockSec = curSec;
+      const iso = new Date(nowMs).toISOString();
+      document.getElementById('hdr-clock').textContent = iso.slice(0, 10) + ' ' + iso.slice(11, 19) + ' UTC';
+      updateAgentStats();
+    }
+
+    // Tick director transitions
+    tickDirector(nowMs);
+
+    // Active stage canvas rendering
+    if (state.scene === 'radar') {
+      renderRadarCanvas(tSec, nowMs);
+    } else if (state.scene === 'alert') {
+      renderAlertBackground(tSec);
+    }
+
+    // Side panel 3D Cyber Bull live mood
+    let sideMood = 'scan';
+    if (state.scene === 'alert' && state.alertActive) {
+      sideMood = state.alertActive.kind === 'TP_HIT' ? 'dollar' : 'spotted';
+    } else if (state.scene === 'chart' && state.currentChartSymbol) {
+      const sig = state.activeSignals.find(function (s) { return s.symbol === state.currentChartSymbol; });
+      const tk = state.tickerMap.get(state.currentChartSymbol);
+      const mv = (sig && tk && sig.entryPrice > 0) ? ((tk.lastPrice / sig.entryPrice) - 1) * 100 : 0;
+      if (sig && (sig.tp2Hit || sig.tp3Hit)) sideMood = 'dollar';
+      else if (mv >= 4.0) sideMood = 'happy';
+      else if (mv >= 0) sideMood = 'bullish';
+      else sideMood = 'wink';
+    }
+    if (window.renderCyberBull3D) {
+      window.renderCyberBull3D('side-bull-cv', tSec, sideMood, {
+        phase: 1.3,
+        steamBoost: (state.scene === 'alert' || sideMood === 'dollar'),
+        showRing: true
+      });
+    }
+
+    // Equalizer bar pulse
+    const boosted = nowMs < state.chimeBoostUntil || state.scene === 'alert';
+    for (let i = 0; i < eqNodes.length; i++) {
+      const wave = 0.5 + 0.5 * Math.sin(tSec * (boosted ? 9.5 : 4.2) + i * 0.55);
+      const h = Math.round(3 + wave * (boosted ? 15 : 10));
+      eqNodes[i].style.height = h + 'px';
+    }
+  }
+
+  /* ================= BOOT SEQUENCE ================= */
+  async function boot() {
+    await Promise.all([fetchScannerStates(), fetchBybitTickers()]);
+    connectBybitWS();
+
+    if (state.scene === 'chart') {
+      const sym = pinnedSymbolParam || (state.activeSignals[0] ? state.activeSignals[0].symbol : 'BTCUSDT');
+      loadChartForSymbol(sym);
+    }
+
+    // Optional instant demo trigger (?demo=alert or ?demo=tp) for OBS/browser testing
+    if (demoMode === 'alert' || demoMode === 'tp') {
+      setTimeout(function () {
+        const sample = state.activeSignals[0] || {
+          symbol: 'APTUSDT',
+          base: 'APT',
+          isLong: false,
+          horizon: 'SWING',
+          createdAt: Math.floor(Date.now() / 1000),
+          entryPrice: 0.3538,
+          stopPrice: 0.33257,
+          slPct: 6,
+          tps: [
+            { code: 'TP1', price: 0.37786, pct: 6.8 },
+            { code: 'TP2', price: 0.39873, pct: 12.7 },
+            { code: 'TP3', price: 0.42315, pct: 19.6 },
+            { code: 'TP5', price: 0.80242, pct: 126.8 }
+          ],
+          tp1Hit: demoMode === 'tp',
+          tp2Hit: false,
+          tp3Hit: false,
+          maxFavorablePct: 6.8,
+          hookEn: 'Pre-breakout momentum structure matching top gainer profile'
+        };
+        enqueueAlert(demoMode === 'tp' ? 'TP_HIT' : 'NEW_DETECTION', sample, 'TP1');
+      }, 2200);
+    }
+
+    // Background schedulers (zero GitHub token, ultra-lightweight)
+    setInterval(fetchScannerStates, 60000);
+    setInterval(fetchBybitTickers, 8000);
+
+    requestAnimationFrame(frameLoop);
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

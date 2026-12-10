@@ -3521,6 +3521,65 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(video_signal_v2.V2_THUMB_INTRO_SEC, 2.0)
         self.assertEqual(weekly_report_builder.REPORT_THUMB_INTRO_SEC, 2.0)
 
+    def test_obs_live_dashboard_integrity(self):
+        import copy_master
+        import video_signal_v2
+
+        live_html_path = REPO_ROOT / "docs" / "live.html"
+        bull_js_path = REPO_ROOT / "docs" / "bull3d.js"
+        self.assertTrue(live_html_path.exists(), "docs/live.html must exist")
+        self.assertTrue(bull_js_path.exists(), "docs/bull3d.js must exist")
+
+        live_txt = live_html_path.read_text(encoding="utf-8")
+        bull_txt = bull_js_path.read_text(encoding="utf-8")
+
+        # UTF-8, 1920x1080 OBS viewport, 3D bull, LightweightCharts, Bybit live API & WebSocket, GitHub state feeds, Web Audio SFX, NFA
+        self.assertIn('<meta charset="UTF-8">', live_txt)
+        self.assertIn("width: 1920px", live_txt)
+        self.assertIn("height: 1080px", live_txt)
+        self.assertIn('src="bull3d.js"', live_txt)
+        self.assertIn("renderCyberBull3D", live_txt)
+        self.assertIn("window.renderCyberBull3D", bull_txt)
+        self.assertIn("LightweightCharts", live_txt)
+        self.assertIn("bot_state_short.json", live_txt)
+        self.assertIn("bot_state_long.json", live_txt)
+        self.assertIn("api.bybit.com", live_txt)
+        self.assertIn("stream.bybit.com/v5/public/linear", live_txt)
+        self.assertIn("AudioContext", live_txt)
+        self.assertIn("NOT FINANCIAL ADVICE (NFA)", live_txt)
+
+        # Zero tip/donation copy
+        copy_master.assert_zero_tip_text(live_txt)
+        copy_master.assert_zero_tip_text(bull_txt)
+
+        # 100% Global English broadcast guarantee: zero Korean/CJK characters
+        self.assertFalse(video_signal_v2._contains_non_english_cjk(live_txt), "docs/live.html must be 100% Global English")
+        self.assertFalse(video_signal_v2._contains_non_english_cjk(bull_txt), "docs/bull3d.js must be 100% Global English")
+
+        # Strict privacy & spoiler-free guard: no personal dollar balance/PnL or secret strategy reason exposure
+        lowered = live_txt.lower()
+        for forbidden_tok in ("account balance", "wallet balance", "realized usd", "pnl usd", "sub_strategy", "track_type", ".reasons"):
+            self.assertNotIn(forbidden_tok, lowered, f"docs/live.html leaked forbidden field: {forbidden_tok}")
+
+        # Verify JavaScript syntax of bull3d.js and inline live.html script whenever Node.js is available (e.g. GitHub Actions CI)
+        import re
+        import shutil
+        import subprocess
+        node_bin = shutil.which("node")
+        if node_bin:
+            chk1 = subprocess.run([node_bin, "--check", str(bull_js_path)], capture_output=True, text=True)
+            self.assertEqual(chk1.returncode, 0, f"bull3d.js syntax error: {chk1.stderr}")
+            m_js = re.search(r"<script>\s*(.*?)\s*</script>", live_txt, flags=re.DOTALL)
+            self.assertIsNotNone(m_js, "docs/live.html inline script missing")
+            with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+                tf.write(m_js.group(1))
+                tmp_js = tf.name
+            try:
+                chk2 = subprocess.run([node_bin, "--check", tmp_js], capture_output=True, text=True)
+                self.assertEqual(chk2.returncode, 0, f"live.html JS syntax error: {chk2.stderr}")
+            finally:
+                os.remove(tmp_js)
+
 
 if __name__ == "__main__":
     unittest.main()
