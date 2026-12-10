@@ -290,7 +290,7 @@ def synth_bull_voice_v2(text, out_mp3, lang="en", max_slot_sec=None, fixed_atemp
     eff_dur = raw_dur / (base_tempo or 1.0)
     atempo = base_tempo
     if max_slot_sec is not None and float(max_slot_sec) > 0.25 and eff_dur > float(max_slot_sec):
-        atempo = min(1.35, raw_dur / float(max_slot_sec))
+        atempo = min(1.28, raw_dur / float(max_slot_sec))
 
     if _apply_audio_post_fx(raw_tmp, fx_tmp, dub_eq=prof["dub_eq"], atempo=atempo):
         os.replace(fx_tmp, out_mp3)

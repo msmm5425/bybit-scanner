@@ -1135,12 +1135,12 @@ def analyze_symbol(
         vcp_tight_b = vcp_lo > 0 and ((vcp_hi - vcp_lo) / vcp_lo * 100.0) <= 7.0
         vcp_contracting_b = True
         if len(df_15m) >= 16:
-            rec6 = df_15m.iloc[-8:-2]
-            prev6 = df_15m.iloc[-14:-8]
-            r6_l, r6_h = to_float(rec6["low"].min(), price), to_float(rec6["high"].max(), price)
-            p6_l, p6_h = to_float(prev6["low"].min(), price), to_float(prev6["high"].max(), price)
-            if r6_l > 0 and p6_l > 0:
-                vcp_contracting_b = ((r6_h - r6_l) / r6_l) < ((p6_h - p6_l) / p6_l) * 0.90
+            rec4 = df_15m.iloc[-6:-2]
+            prev4 = df_15m.iloc[-10:-6]
+            r4_l, r4_h = to_float(rec4["low"].min(), price), to_float(rec4["high"].max(), price)
+            p4_l, p4_h = to_float(prev4["low"].min(), price), to_float(prev4["high"].max(), price)
+            if r4_l > 0 and p4_l > 0:
+                vcp_contracting_b = ((r4_h - r4_l) / r4_l) < ((p4_h - p4_l) / p4_l) * 0.90
 
         is_breakout_b = (
             (close_confirmed_b or sr_flip_retest_b)

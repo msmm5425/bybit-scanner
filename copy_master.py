@@ -230,7 +230,7 @@ FORBIDDEN_TIP_PATTERNS = (
     r"doaç[aã]o",
 )
 
-SIMPLIFIED_CN_FORBIDDEN_CHARS = set("扫测条开侦标复盘与档遗损训频订阅钟观战顾选错币龙涨额仅议费区撑无结胜线价图表势资风险仓盈亏发实战弹总关铃")
+SIMPLIFIED_CN_FORBIDDEN_CHARS = set("扫测条开侦标复盘与档遗损训频订阅钟观战顾选错币龙涨额仅议费区撑无结胜线价图势资风险仓亏发实战弹总关铃")
 
 RUMBLE_DISCLAIMER_EN_COPY = (
     "Detected Price, SL, and Reference Resistance (TP) on this account are merely algorithmic scanner outputs "
