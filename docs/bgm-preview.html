@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>B.C.S 라이브 무료 BGM 5종 미리듣기 (저작권 0%)</title>
+<title>B.C.S 라이브 무료 BGM 10종 미리듣기 (저작권 0%)</title>
 <style>
   :root {
     --bg: #040b18;
@@ -133,11 +133,11 @@
 <div class="wrap">
   <div class="hero">
     <span class="badge">100% 자체 실시간 생성 · X · YouTube · Rumble 저작권 클레임 0%</span>
-    <h1>B.C.S 24/7 라이브 방송용 무료 BGM 5종 미리듣기</h1>
+    <h1>B.C.S 24/7 라이브 방송용 무료 BGM 10종 미리듣기</h1>
     <p class="desc">
       외부 음원 파일 없이 브라우저 오디오 신디사이저(Web Audio API)가 실시간으로 연주하므로
-      <b>유튜브 Content ID · X DMCA 저작권 문제가 0%</b>이며, 365일 끊김 없이 무한 재생됩니다.
-      5가지 분위기를 직접 들어보시고 마음에 드는 번호(또는 2~3개 자동 순환 조합)를 골라주세요!
+      <b>유튜브 Content ID · X DMCA · 럼블 저작권 문제가 0%</b>이며, 365일 끊김 없이 무한 재생됩니다.
+      10가지 분위기를 직접 들어보시고 마음에 드는 번호(1개 고정 또는 여러 곡 자동 순환)를 골라주세요!
     </p>
   </div>
 
@@ -208,6 +208,46 @@
       bpm: 96,
       desc: '블룸버그·금융 뉴스룸 스타일의 깔끔한 마림바 펄스 + 안정적인 딥 베이스 + 미니멀 퍼커션.',
       fit: '추천 용도: 실시간 시황 · 뉴스 브리핑 느낌의 신뢰감 있는 방송'
+    },
+    {
+      id: 6,
+      name: 'Sunset Chillwave Lounge',
+      ko: '6번 · 선셋 칠웨이브 라운지',
+      bpm: 92,
+      desc: '따뜻하게 퍼지는 아날로그 라운지 패드 + 여유로운 딥 베이스 + 세련된 리듬. 고급 카페 느낌.',
+      fit: '추천 용도: 야간·주말 편안하면서도 세련된 고급 스트리밍'
+    },
+    {
+      id: 7,
+      name: 'Cyberpunk Deep House Drive',
+      ko: '7번 · 사이버펑크 딥하우스 드라이브',
+      bpm: 120,
+      desc: '깔끔한 4박 딥하우스 킥 + 롤링 서브베이스 + 미래지향적 시퀀서 리프. 리듬감과 추진력 최고.',
+      fit: '추천 용도: 불장·변동성 장세에서 몰입감과 텐션을 끌어올릴 때'
+    },
+    {
+      id: 8,
+      name: 'Rainy Night Jazz Rhodes',
+      ko: '8번 · 레이니 나이트 재즈 피아노',
+      bpm: 78,
+      desc: '감성적인 재즈 코드 일렉트릭 피아노 + 잔잔한 빗소리 질감의 앰비언트 + 미니멀 림샷.',
+      fit: '추천 용도: 새벽 방송 · 작업용 BGM처럼 오래 틀어놓는 시청자용'
+    },
+    {
+      id: 9,
+      name: 'Emerald Liquid Groove',
+      ko: '9번 · 에메랄드 리퀴드 그루브',
+      bpm: 128,
+      desc: '물 흐르듯 세련된 리퀴드 브레이크비트 + 청량한 글래스 패드 + 깔끔한 하이 멜로디.',
+      fit: '추천 용도: 지루함 없이 속도감 있는 6초 차트 스캔 화면과 최적 매칭'
+    },
+    {
+      id: 10,
+      name: 'Golden Bull Uplifting Pulse',
+      ko: '10번 · 골든 불 업리프팅 펄스',
+      bpm: 116,
+      desc: '긍정적이고 웅장하게 상승하는 업리프팅 신스 아르페지오 + 반짝이는 벨 + 안정적인 4박 펄스.',
+      fit: '추천 용도: 황소(Bullish) 브랜드 정체성에 맞는 밝고 역동적인 메인 테마'
     }
   ];
 
@@ -520,11 +560,94 @@
       if (s === 0 || s === 8 || s === 14) trigKick(t, 0.26);
       if (s === 4 || s === 12) trigSnare(t, 0.10, false);
       if (s % 2 === 0) trigHat(t, 0.032, false);
-      // Clean broadcast marimba pulse
       const pIdx = (s + bar * 2) % ch.length;
       if (s % 2 === 0 || s === 7 || s === 15) {
         trigPluck(t, ch[pIdx] + (s % 4 === 0 ? 12 : 0), stepDur * 1.4, 0.11, 'sine', true);
       }
+    } else if (trackId === 6) {
+      // 6) Sunset Chillwave Lounge (92 BPM: Fmaj9 - Em7 - Dm9 - Cmaj9)
+      const chords = [[53, 57, 60, 64, 67], [52, 55, 59, 62, 67], [50, 53, 57, 60, 64], [48, 52, 55, 59, 62]];
+      const roots = [41, 40, 38, 36];
+      const ch = chords[bar];
+      if (s === 0) trigPadChord(t, ch, stepDur * 15.5, 0.28, 1150, 'triangle');
+      if (s === 0 || s === 6 || s === 12) trigBass(t, roots[bar], stepDur * 4.2, 0.24, 320);
+      if (s === 0 || s === 8) trigKick(t, 0.28);
+      if (s === 4 || s === 12) trigSnare(t, 0.11, false);
+      if (s % 2 === 1) trigHat(t, 0.038, s === 15);
+      if (s === 2 || s === 6 || s === 10 || s === 14) {
+        trigRhodesChord(t, [ch[2] + 12, ch[4] + 12], stepDur * 3.0, 0.14);
+      }
+    } else if (trackId === 7) {
+      // 7) Cyberpunk Deep House Drive (120 BPM: Em - C - D - Bm)
+      const chords = [[52, 55, 59, 62], [48, 52, 55, 59], [50, 54, 57, 62], [47, 50, 54, 57]];
+      const roots = [40, 36, 38, 35];
+      const ch = chords[bar];
+      if (s === 0 || s === 6 || s === 10) trigPadChord(t, ch, stepDur * 3.8, 0.24, 1750, 'sawtooth');
+      if (s % 2 === 1 || s === 0) trigBass(t, roots[bar] + (s === 14 ? 12 : 0), stepDur * 1.4, 0.25, 620);
+      if (s % 4 === 0) trigKick(t, 0.38);
+      if (s === 4 || s === 12) trigSnare(t, 0.16, true);
+      if (s % 4 === 2) trigHat(t, 0.07, true);
+      else if (s % 2 === 1) trigHat(t, 0.03, false);
+      if (s === 3 || s === 7 || s === 11 || s === 15) {
+        trigPluck(t, ch[(s + bar) % ch.length] + 12, stepDur * 1.3, 0.10, 'triangle', true);
+      }
+    } else if (trackId === 8) {
+      // 8) Rainy Night Jazz Rhodes (78 BPM: Bmaj9 - G#m9 - C#m9 - F#13 + soft rain wash)
+      const chords = [[47, 51, 54, 58, 61], [44, 47, 51, 54, 58], [49, 52, 56, 59, 63], [42, 46, 52, 56, 61]];
+      const roots = [35, 32, 37, 42];
+      const ch = chords[bar];
+      if (s === 0) {
+        trigRhodesChord(t, ch, stepDur * 14.0, 0.32);
+        // Gentle filtered rain-like soft texture
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuf;
+        const flt = ctx.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.value = 950;
+        flt.Q.value = 0.6;
+        const rg = ctx.createGain();
+        rg.gain.setValueAtTime(0.001, t);
+        rg.gain.linearRampToValueAtTime(0.018, t + 0.35);
+        rg.gain.linearRampToValueAtTime(0.001, t + stepDur * 16.0);
+        src.connect(flt); flt.connect(rg); rg.connect(musicGain);
+        src.start(t); src.stop(t + stepDur * 16.2);
+      }
+      if (s === 0 || s === 8) trigBass(t, roots[bar], stepDur * 6.5, 0.22, 240);
+      if (s === 0 || s === 10) trigKick(t, 0.20);
+      if (s === 6 || s === 12) trigHat(t, 0.025, false);
+      const jazzSteps = { 3: 4, 7: 3, 11: 2, 14: 4 };
+      if (jazzSteps[s] !== undefined) {
+        trigPluck(t, ch[jazzSteps[s]] + 12, stepDur * 3.8, 0.085, 'sine', true);
+      }
+    } else if (trackId === 9) {
+      // 9) Emerald Liquid Groove (128 BPM smooth liquid breakbeat: Gm9 - Ebmaj7 - F6 - Dm7)
+      const chords = [[55, 58, 62, 65, 69], [51, 55, 58, 62, 65], [53, 57, 60, 62, 65], [50, 53, 57, 60, 64]];
+      const roots = [43, 39, 41, 38];
+      const ch = chords[bar];
+      if (s === 0) trigPadChord(t, ch, stepDur * 15.5, 0.26, 1600, 'triangle');
+      if (s === 0 || s === 10) trigBass(t, roots[bar], stepDur * 5.2, 0.26, 380);
+      // Liquid breakbeat pattern
+      if (s === 0 || s === 10) trigKick(t, 0.34);
+      if (s === 4 || s === 12) trigSnare(t, 0.16, true);
+      if (s === 7 || s === 9 || s === 15) trigSnare(t, 0.055, true); // ghost snare
+      if (s % 2 === 0) trigHat(t, s % 4 === 2 ? 0.05 : 0.028, s === 14);
+      if (s === 0 || s === 3 || s === 6 || s === 10 || s === 13) {
+        trigPluck(t, ch[(s + bar) % ch.length] + 12, stepDur * 2.2, 0.095, 'sine', true);
+      }
+    } else if (trackId === 10) {
+      // 10) Golden Bull Uplifting Pulse (116 BPM: Dmaj9 - Bm7 - Gmaj7 - A6)
+      const chords = [[50, 54, 57, 61, 64], [47, 50, 54, 57, 61], [55, 59, 62, 66, 69], [57, 61, 64, 66, 69]];
+      const roots = [38, 35, 43, 45];
+      const ch = chords[bar];
+      if (s === 0) trigPadChord(t, ch, stepDur * 15.5, 0.25, 1850, 'triangle');
+      if (s % 2 === 0) trigBass(t, roots[bar], stepDur * 1.6, 0.23, (s % 4 === 0) ? 560 : 340);
+      if (s % 4 === 0) trigKick(t, 0.34);
+      if (s === 4 || s === 12) trigSnare(t, 0.13, true);
+      if (s % 2 === 1) trigHat(t, 0.045, s === 15);
+      // Uplifting ascending bull arpeggio
+      const upSeq = [0, 1, 2, 3, 4, 3, 2, 4];
+      const n = ch[upSeq[s % 8]] + (s >= 8 ? 12 : 0);
+      trigPluck(t, n, stepDur * 1.5, 0.095, 'triangle', true);
     }
   }
 
