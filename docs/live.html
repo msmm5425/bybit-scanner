@@ -612,15 +612,17 @@
 
   .chart-canvas-wrap {
     position: relative;
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-height: 0;
     width: 100%;
-    height: 736px;
+    height: 715px;
+    overflow: hidden;
     background: #040b18;
   }
 
   #tv-chart {
     width: 753px;
-    height: 736px;
+    height: 715px;
   }
 
   .chart-watermark {
@@ -650,26 +652,28 @@
 
   /* Bottom Chart Strip: DETECTED PRICE ONLY (SL & TP PRIVATE) */
   .chart-footer-strip {
-    height: 96px;
-    flex: 0 0 96px;
-    padding: 10px 14px 12px;
+    height: 118px;
+    flex: 0 0 118px;
+    padding: 11px 12px 13px;
     background: rgba(5, 13, 28, 0.96);
     border-top: 1px solid rgba(0, 229, 255, 0.24);
     display: grid;
-    grid-template-columns: 1.35fr 1fr 1.15fr;
-    gap: 10px;
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr) minmax(0, 1.12fr);
+    gap: 9px;
     align-items: stretch;
   }
 
   .cf-card {
+    min-width: 0;
+    overflow: hidden;
     background: rgba(10, 22, 46, 0.88);
     border: 1.2px solid rgba(148, 163, 184, 0.22);
     border-radius: 10px;
-    padding: 9px 13px;
+    padding: 10px 12px;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 4px;
+    gap: 5px;
   }
 
   .cf-card.detect {
@@ -687,24 +691,34 @@
     font-size: 10px;
     font-weight: 800;
     color: var(--text-dim);
-    letter-spacing: 1px;
+    letter-spacing: 0.7px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
   }
 
   .cf-val {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 800;
+    line-height: 1.15;
     color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .cf-sub {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 700;
     color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* -------- COLUMN 3: LIVE WATCHLIST + VERIFIED PEAKS (356 x 934) -------- */
@@ -1334,11 +1348,11 @@
 
           <div class="cf-card locked">
             <div class="cf-lbl">
-              <span style="color:#ffd166">RISK &amp; TARGET MAP</span>
+              <span style="color:#ffd166">RISK &amp; TARGET</span>
               <span style="color:#fde68a">LOCKED</span>
             </div>
-            <div class="cf-val" style="font-size:16.5px;color:#fef08a">PRIVATE · FULL MAP ON X</div>
-            <div class="cf-sub" style="color:#cbd5e1">X · YouTube · Rumble: @BCS_scanner</div>
+            <div class="cf-val" style="font-size:16.5px;color:#fef08a">PRIVATE · LOCKED</div>
+            <div class="cf-sub" style="color:#cbd5e1">@BCS_scanner (YT · X · RB)</div>
           </div>
         </div>
       </section>
@@ -1476,7 +1490,7 @@
   let soundEnabled = (QP.get('sound') || 'on').toLowerCase() !== 'off';
   let bgmEnabled = soundEnabled && (QP.get('bgm') || 'on').toLowerCase() !== 'off';
   const bgmVolParam = Number(QP.get('bgmVol'));
-  const bgmUserVol = (isFinite(bgmVolParam) && bgmVolParam >= 0 && bgmVolParam <= 100) ? (bgmVolParam / 100) : 0.48;
+  const bgmUserVol = (isFinite(bgmVolParam) && bgmVolParam >= 0 && bgmVolParam <= 100) ? (bgmVolParam / 100) : 0.62;
   const ambientEnabled = (QP.get('ambient') || 'on').toLowerCase() !== 'off';
   let scanPaused = false;
   const demoMode = (QP.get('demo') || '').toLowerCase();
@@ -1598,6 +1612,7 @@
   let bgmTimer = null;
   let bgmStepIdx = 0;
   let bgmNextTime = 0;
+  let lastAudioUnlockMs = 0;
   let pendingChime = false;
   let lastRadarPingMs = 0;
 
@@ -1606,7 +1621,7 @@
   }
 
   function bgmBaseGain() {
-    return bgmUserVol * 0.48;
+    return bgmUserVol * 0.56;
   }
 
   function initAudioGraph() {
@@ -1799,16 +1814,21 @@
     const ctx = initAudioGraph();
     if (!ctx || ctx.state !== 'running') return;
     if (bgmGain) {
-      bgmGain.gain.setTargetAtTime(bgmBaseGain(), ctx.currentTime, 0.08);
+      bgmGain.gain.cancelScheduledValues(ctx.currentTime);
+      bgmGain.gain.setValueAtTime(bgmBaseGain(), ctx.currentTime);
     }
     if (bgmTimer) return;
     const stepDur = (60 / 116) / 4;
-    bgmNextTime = ctx.currentTime + 0.06;
+    bgmNextTime = ctx.currentTime + 0.03;
+    // Schedule opening beat immediately so audio begins without delay
+    scheduleBgmTrack10Step(bgmStepIdx, bgmNextTime, stepDur);
+    bgmNextTime += stepDur;
+    bgmStepIdx++;
     bgmTimer = setInterval(function () {
       if (!audioCtx || !bgmEnabled || audioCtx.state !== 'running') return;
       // Guard catch-up burst if tab was throttled
       if (audioCtx.currentTime - bgmNextTime > 0.5) {
-        bgmNextTime = audioCtx.currentTime + 0.05;
+        bgmNextTime = audioCtx.currentTime + 0.04;
       }
       while (bgmNextTime < audioCtx.currentTime + 0.14) {
         scheduleBgmTrack10Step(bgmStepIdx, bgmNextTime, stepDur);
@@ -1816,6 +1836,7 @@
         bgmStepIdx++;
       }
     }, 30);
+    updateSoundButtonState();
   }
 
   function stopBgmLoop() {
@@ -1905,21 +1926,25 @@
       const ctx = initAudioGraph();
       if (!ctx) return;
       if (ctx.state !== 'running') {
+        lastAudioUnlockMs = Date.now();
         ctx.resume().then(function () {
-          updateSoundButtonState();
+          lastAudioUnlockMs = Date.now();
           if (audioCtx && audioCtx.state === 'running') {
             if (bgmEnabled) startBgmLoop();
             if (pendingChime) { pendingChime = false; playLockChime(); }
           }
+          updateSoundButtonState();
         }).catch(updateSoundButtonState);
-      } else if (bgmEnabled) {
+      } else if (bgmEnabled && !bgmTimer) {
+        lastAudioUnlockMs = Date.now();
         startBgmLoop();
         updateSoundButtonState();
       }
     } catch (e) {}
   }
 
-  document.addEventListener('pointerdown', unlockAudioOnGesture, { passive: true });
+  document.addEventListener('click', unlockAudioOnGesture, { passive: true });
+  document.addEventListener('touchend', unlockAudioOnGesture, { passive: true });
   document.addEventListener('keydown', unlockAudioOnGesture, { passive: true });
 
   function playScanTick() {
@@ -2010,7 +2035,8 @@
   if (btnBgm) {
     btnBgm.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      if (bgmEnabled && (!audioCtx || audioCtx.state !== 'running')) {
+      // Never toggle OFF on the very click that unlocks browser autoplay or starts BGM
+      if (bgmEnabled && (!audioCtx || audioCtx.state !== 'running' || !bgmTimer || (Date.now() - lastAudioUnlockMs) < 700)) {
         unlockAudioOnGesture();
         return;
       }
@@ -2018,7 +2044,7 @@
       if (bgmEnabled) {
         const ctx = initAudioGraph();
         if (ctx && ctx.state !== 'running') {
-          ctx.resume().then(function () { startBgmLoop(); updateSoundButtonState(); }).catch(updateSoundButtonState);
+          ctx.resume().then(function () { lastAudioUnlockMs = Date.now(); startBgmLoop(); updateSoundButtonState(); }).catch(updateSoundButtonState);
         } else {
           startBgmLoop();
         }
@@ -2031,7 +2057,8 @@
 
   btnSound.addEventListener('click', function (ev) {
     ev.stopPropagation();
-    if (soundEnabled && (!audioCtx || audioCtx.state !== 'running')) {
+    if (soundEnabled && (!audioCtx || audioCtx.state !== 'running' || (Date.now() - lastAudioUnlockMs) < 700)) {
+      unlockAudioOnGesture();
       playLockChime();
       return;
     }
@@ -2562,7 +2589,7 @@
     if (!container) return false;
     tvChart = LightweightCharts.createChart(container, {
       width: 753,
-      height: 736,
+      height: 715,
       layout: {
         background: { type: 'solid', color: '#040b18' },
         textColor: '#cbd5e1',
