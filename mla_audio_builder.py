@@ -416,10 +416,11 @@ body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans KR',san
 <button class="big big-d" id="cp-d" type="button"><span>📋 2) 본문 설명 복사</span><span id="m-d" style="font-size:12px;opacity:0.75"></span></button>
 <button class="big big-g" id="cp-g" type="button"><span>📋 3) 태그 복사</span><span id="m-g" style="font-size:12px;opacity:0.75"></span></button>
 </div>
-<a class="big big-y" href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">▶️ YouTube 스튜디오 열기 (브라우저)</a>
+<a class="big big-y" id="yt-go" href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">▶️ YouTube 스튜디오 열기 (삼성 브라우저)</a>
 </div><div class="toast" id="toast">✓ 복사 완료!</div>
 <script>
 const ITEMS={data_json};let idx=0;
+if(/Android/i.test(navigator.userAgent||'')){{const y=document.getElementById('yt-go');if(y){{y.href='intent://studio.youtube.com/#Intent;scheme=https;package=com.sec.android.app.sbrowser;S.browser_fallback_url=https%3A%2F%2Fstudio.youtube.com;end';y.removeAttribute('target');}}}}
 function toast(m){{const e=document.getElementById('toast');e.textContent=m;e.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>e.style.display='none',1600);}}
 function cp(t,l){{if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(t).then(()=>toast('✓ '+l+' 복사 완료!')).catch(()=>fb(t,l));}}else fb(t,l);}}
 function fb(t,l){{const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.top='-999px';document.body.appendChild(a);a.select();try{{document.execCommand('copy');toast('✓ '+l+' 복사 완료!');}}catch(e){{}}document.body.removeChild(a);}}

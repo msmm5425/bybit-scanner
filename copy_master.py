@@ -309,15 +309,16 @@ def encode_copy_page_payload(payload_dict):
 
 
 def build_multilang_copy_reply_markup(payload_dict, langs=SIGNAL_MLA_DUB_LANGS, base_url=None):
-    """텔레그램 통합 영문 복사 메시지 하단 버튼: 8개국 복사 페이지(1개) + YouTube 스튜디오 브라우저 이동(1개)."""
+    """텔레그램 통합 영문 복사 메시지 하단 버튼: 8개국 복사 페이지(1개) + YouTube 스튜디오 삼성 브라우저 이동(1개)."""
     url_base = str(base_url or COPY_PAGE_BASE_URL or "").strip()
     if not url_base:
         return None
     encoded = encode_copy_page_payload(payload_dict)
     first_lang = (list(langs or SIGNAL_MLA_DUB_LANGS) or ["ja"])[0]
+    yt_launcher_url = url_base.rsplit("/", 1)[0] + "/yt.html" if "/" in url_base else "https://studio.youtube.com"
     rows = [
         [{"text": "🌍 8개국 다국어 제목·설명·태그 복사하기", "url": f"{url_base}#{first_lang}.{encoded}"}],
-        [{"text": "▶️ YouTube 스튜디오 열기 (브라우저)", "url": "https://studio.youtube.com"}],
+        [{"text": "▶️ YouTube 스튜디오 열기 (삼성 브라우저)", "url": yt_launcher_url}],
     ]
     return {"inline_keyboard": rows}
 

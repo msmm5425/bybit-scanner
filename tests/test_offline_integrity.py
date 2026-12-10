@@ -1863,7 +1863,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 ml_btns = [b for row in ml_kb for b in row]
                 self.assertEqual(len(ml_btns), 2)
                 self.assertIn("copy.html#", ml_btns[0].get("url", ""))
-                self.assertEqual(ml_btns[1].get("url"), "https://studio.youtube.com")
+                self.assertTrue(ml_btns[1].get("url", "").endswith("/yt.html"))
 
             import inspect
             import notifier
@@ -3475,6 +3475,10 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertNotIn('id="box-desc"', copy_html_txt)
         self.assertNotIn('id="box-tags"', copy_html_txt)
         self.assertIn("https://studio.youtube.com", copy_html_txt)
+        self.assertIn("com.sec.android.app.sbrowser", copy_html_txt)
+        yt_html_path = REPO_ROOT / "docs" / "yt.html"
+        self.assertTrue(yt_html_path.exists())
+        self.assertIn("com.sec.android.app.sbrowser", yt_html_path.read_text(encoding="utf-8"))
         copy_master.assert_zero_tip_text(copy_html_txt)
         for lg_k in copy_master.SIGNAL_MLA_DUB_LANGS:
             self.assertIn(f'key: "{lg_k}"', copy_html_txt)

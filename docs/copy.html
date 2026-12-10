@@ -158,7 +158,7 @@
     </div>
 
     <a class="big-btn big-yt" id="btn-yt-studio" href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">
-      ▶️ YouTube 스튜디오 열기 (브라우저)
+      ▶️ YouTube 스튜디오 열기 (삼성 브라우저)
     </a>
   </div>
 
@@ -508,6 +508,16 @@
     document.getElementById("btn-copy-title").onclick = () => copyText(data.title, spec.full + " 제목");
     document.getElementById("btn-copy-desc").onclick = () => copyText(data.desc, spec.full + " 본문 설명");
     document.getElementById("btn-copy-tags").onclick = () => copyText(data.tags, spec.full + " 태그");
+  }
+
+  const ytBtn = document.getElementById("btn-yt-studio");
+  if (ytBtn) {
+    if (/Android/i.test(navigator.userAgent || "")) {
+      ytBtn.href = "intent://studio.youtube.com/#Intent;scheme=https;package=com.sec.android.app.sbrowser;S.browser_fallback_url=https%3A%2F%2Fstudio.youtube.com;end";
+      ytBtn.removeAttribute("target");
+    } else {
+      ytBtn.textContent = "▶️ YouTube 스튜디오 열기 (새 탭)";
+    }
   }
 
   window.addEventListener("hashchange", () => { parseHash(); render(); });
