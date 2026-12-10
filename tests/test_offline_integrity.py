@@ -3533,7 +3533,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         live_txt = live_html_path.read_text(encoding="utf-8")
         bull_txt = bull_js_path.read_text(encoding="utf-8")
 
-        # UTF-8, 1920x1080 OBS viewport, 3D bull, LightweightCharts, Bybit live API & WebSocket, GitHub state feeds, Web Audio SFX, NFA
+        # UTF-8, 1920x1080 OBS viewport, permanent split AI Bull + Live Chart, 10s Bybit scan, audio & NFA
         self.assertIn('<meta charset="UTF-8">', live_txt)
         self.assertIn("width: 1920px", live_txt)
         self.assertIn("height: 1080px", live_txt)
@@ -3541,6 +3541,10 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertIn("renderCyberBull3D", live_txt)
         self.assertIn("window.renderCyberBull3D", bull_txt)
         self.assertIn("LightweightCharts", live_txt)
+        self.assertIn("SCAN_INTERVAL_SEC", live_txt)
+        self.assertIn("id=\"radar-cv\"", live_txt)
+        self.assertIn("id=\"tv-chart\"", live_txt)
+        self.assertIn("id=\"btn-test-sfx\"", live_txt)
         self.assertIn("bot_state_short.json", live_txt)
         self.assertIn("bot_state_long.json", live_txt)
         self.assertIn("api.bybit.com", live_txt)
@@ -3556,9 +3560,21 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertFalse(video_signal_v2._contains_non_english_cjk(live_txt), "docs/live.html must be 100% Global English")
         self.assertFalse(video_signal_v2._contains_non_english_cjk(bull_txt), "docs/bull3d.js must be 100% Global English")
 
-        # Strict privacy & spoiler-free guard: no personal dollar balance/PnL or secret strategy reason exposure
+        # Strict privacy & spoiler-free guard: no personal USD PnL, no secret strategy reasons, NO SL/TP levels exposed
         lowered = live_txt.lower()
-        for forbidden_tok in ("account balance", "wallet balance", "realized usd", "pnl usd", "sub_strategy", "track_type", ".reasons"):
+        for forbidden_tok in (
+            "account balance",
+            "wallet balance",
+            "realized usd",
+            "pnl usd",
+            "sub_strategy",
+            "track_type",
+            ".reasons",
+            "stop_price",
+            "display_tps",
+            "tp_pcts",
+            "invalidation sl",
+        ):
             self.assertNotIn(forbidden_tok, lowered, f"docs/live.html leaked forbidden field: {forbidden_tok}")
 
         # Verify JavaScript syntax of bull3d.js and inline live.html script whenever Node.js is available (e.g. GitHub Actions CI)
