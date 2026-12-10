@@ -491,36 +491,6 @@ def _compute_toxic_patterns(recs, wins, now_ts, db_updated_at=-1):
                 "wins": len(matched_win),
             }
 
-    blocks = set(
-        [str(r.get("kst_block") or get_kst_block(r.get("created_at"))) for r in r_7d]
-        + [str(w.get("kst_block") or get_kst_block(w.get("created_at"))) for w in w_7d]
-    )
-    worst_blk, worst_rate, worst_l, worst_w = None, 0.0, 0, 0
-    weak_blocks = []
-    for blk in sorted(blocks):
-        b_sls = [r for r in r_7d if str(r.get("kst_block") or get_kst_block(r.get("created_at"))) == blk]
-        b_wins = [w for w in w_7d if str(w.get("kst_block") or get_kst_block(w.get("created_at"))) == blk]
-        if (len(b_sls) + len(b_wins)) >= 5 and len(b_sls) >= 3:
-            el = sum(_loss_weight(r) for r in b_sls)
-            ew = sum(_win_weight(w) for w in b_wins)
-            lr = (el + 1.5) / (el + ew + 3.0)
-            if lr >= 0.65:
-                weak_blocks.append(blk)
-                if lr > worst_rate:
-                    worst_blk, worst_rate, worst_l, worst_w = blk, lr, len(b_sls), len(b_wins)
-
-    if worst_blk:
-        active_toxic["weak_session"] = {
-            "key": "weak_session",
-            "block": worst_blk,
-            "blocks": weak_blocks,
-            "label": f"취약 시간대({worst_blk}시 KST)",
-            "penalty": 5,
-            "loss_rate_pct": round(worst_rate * 100.0, 1),
-            "losses": worst_l,
-            "wins": worst_w,
-        }
-
     if db_updated_at >= 0:
         _TOXIC_MEM_CACHE.update({"updated_at": db_updated_at, "ts": time.time(), "data": active_toxic})
     return active_toxic
@@ -528,38 +498,9 @@ def _compute_toxic_patterns(recs, wins, now_ts, db_updated_at=-1):
 
 def is_track_circuit_broken(track_type, min_samples=5, min_win_rate=0.15, window_sec=604800):
     """
-    최근 7일(window_sec) v3 확정 표본(승+패 >= min_samples) 기준
-    승률이 min_win_rate 미만이면 해당 트랙을 자동 일시 정지(True).
+    [운영 정책] 트랙 자동 정지 서킷브레이커 비활성화 — 하락장/변동성 구간에서도 전 트랙 상시 탐색 유지.
     """
-    tk = str(track_type or "").upper().strip()
-    if not tk:
-        return False
-    now_ts = int(time.time())
-    with _DB_LOCK:
-        db = _load_db_unlocked(use_cache=True)
-        recs = [
-            r for r in db.get("records", [])
-            if isinstance(r, dict)
-            and r.get("engine_ver") == ENGINE_VER
-            and str(r.get("track_type", "")).upper() == tk
-            and (now_ts - int(_to_float(r.get("sl_at"), 0))) <= window_sec
-        ]
-        wins = [
-            w for w in db.get("wins", [])
-            if isinstance(w, dict)
-            and w.get("engine_ver") == ENGINE_VER
-            and str(w.get("track_type", "")).upper() == tk
-            and (now_ts - int(_to_float(w.get("win_at"), 0))) <= window_sec
-        ]
-
-    sl_ids = {str(r.get("id") or f"{r.get('symbol')}_{r.get('created_at')}") for r in recs}
-    win_ids = {str(w.get("id") or f"{w.get('symbol')}_{w.get('created_at')}") for w in wins}
-    win_only = win_ids - sl_ids
-    total = len(sl_ids) + len(win_only)
-    if total < int(min_samples):
-        return False
-    win_rate = len(win_only) / max(1, total)
-    return win_rate < float(min_win_rate)
+    return False
 
 
 def get_setup_penalty(symbol, track_type, rsi6_15m, vol_mult, extra_meta=None):
@@ -638,13 +579,6 @@ def get_setup_penalty(symbol, track_type, rsi6_15m, vol_mult, extra_meta=None):
             penalty += toxic_map["low_oi_ratio"]["penalty"]
         if "btc_headwind" in toxic_map and btc_1h < -1.0 and tk not in ("TRACK_E", "TRACK_F"):
             penalty += toxic_map["btc_headwind"]["penalty"]
-        if "weak_session" in toxic_map:
-            ws = toxic_map["weak_session"]
-            ws_blocks = set(ws.get("blocks") or [])
-            if ws.get("block"):
-                ws_blocks.add(ws.get("block"))
-            if kst_blk in ws_blocks:
-                penalty += ws["penalty"]
 
     return int(min(MAX_PENALTY_CAP, max(0, penalty)))
 

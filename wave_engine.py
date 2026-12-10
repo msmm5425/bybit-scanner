@@ -38,11 +38,8 @@ def evaluate_wave_bonus(df_15m, df_1h):
     ):
         return 0, ""
 
-    df_15m_c = trim_unclosed_candle(df_15m, 900_000)
-    if df_15m_c is None or df_15m_c.empty or len(df_15m_c) < 30:
-        df_15m_c = df_15m
-
-    c15 = pd.to_numeric(df_15m_c["close"], errors="coerce").ffill().dropna()
+    # 실시간 형성 중인 15분봉 즉시 반영 (상승 초입 선행 포착)
+    c15 = pd.to_numeric(df_15m["close"], errors="coerce").ffill().dropna()
     if c15.isna().all() or len(c15) < 30:
         return 0, ""
 
@@ -80,10 +77,8 @@ def evaluate_wave_bonus(df_15m, df_1h):
         and "close" in df_1h.columns
         and len(df_1h) >= 28
     ):
-        df_1h_c = trim_unclosed_candle(df_1h, 3_600_000)
-        if df_1h_c is None or df_1h_c.empty or len(df_1h_c) < 28:
-            df_1h_c = df_1h
-        c1h = pd.to_numeric(df_1h_c["close"], errors="coerce").ffill().dropna()
+        # 실시간 형성 중인 1시간봉 즉시 반영 + 상위봉 역배열 감점 배제 (초입 반등 보호)
+        c1h = pd.to_numeric(df_1h["close"], errors="coerce").ffill().dropna()
         if not c1h.isna().all() and len(c1h) >= 28:
             p1h, s1h, h1h = calc_ppo(c1h, 12, 26, 9)
             p1h_now, s1h_now = _to_float(p1h.iloc[-1]), _to_float(s1h.iloc[-1])
@@ -95,8 +90,6 @@ def evaluate_wave_bonus(df_15m, df_1h):
             elif h1h_now > h1h_prev:
                 bonus += 1
                 tags.append("1H PPO 히스토그램 반등")
-            elif p1h_now < 0.0 and p1h_now < s1h_now and h1h_now < h1h_prev:
-                bonus -= 3
 
     bonus = int(np.clip(bonus, -3, 5))
     note = f"PPO 파동 정렬({' · '.join(tags)})" if (bonus > 0 and tags) else ""

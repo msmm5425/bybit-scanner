@@ -156,11 +156,7 @@ def get_dynamic_tp_params():
 
 
 def _get_session_adjustment():
-    """정규화된 글로벌 유동성 세션 가감점 (실증 패배 구간 런던·뉴욕 맹목 가점 제거, 아시아 저유동성 감점 유지)"""
-    now_kst = datetime.now(KST)
-    hm = now_kst.hour + (now_kst.minute / 60.0)
-    if 11.5 <= hm <= 14.5:
-        return -3, ""
+    """시간대별 감점 비활성화 — 전 시간대 동일 기준 선행 포착."""
     return 0, ""
 
 
@@ -452,7 +448,6 @@ def _calc_alt_btc_rs_and_beta(df_1h, btc_df_1h):
 
 def _check_5m_mss_trigger(symbol):
     df_5m = fetch_klines(symbol, interval="5", limit=36)
-    df_5m = trim_unclosed_candle(df_5m, 300_000)
     if df_5m is None or df_5m.empty or len(df_5m) < 12:
         return None
 
@@ -591,20 +586,14 @@ def analyze_symbol(
     if df_15m.empty or len(df_15m) < 35 or df_1h.empty or len(df_1h) < 20:
         return None
 
-    live_price_tick = to_float(df_15m["close"].iloc[-1], price)
-    # 실시간 미마감 형성 봉 리페인팅 제거 (역사적/합성 테스트 타임스탬프는 그대로 보존)
-    df_15m = trim_unclosed_candle(df_15m, 900_000)
-    df_1h = trim_unclosed_candle(df_1h, 3_600_000)
-    if df_15m.empty or len(df_15m) < 35 or df_1h.empty or len(df_1h) < 20:
-        return None
-
+    # 실시간 형성 중인 5분·15분·1시간봉 즉시 반영 (상승 초입 선행 포착)
     closes = df_15m["close"].astype(float)
     highs = df_15m["high"].astype(float)
     lows = df_15m["low"].astype(float)
     opens = df_15m["open"].astype(float)
     vols = df_15m["volume"].astype(float).fillna(0.0)
 
-    price = live_price_tick if live_price_tick > 0 else to_float(closes.iloc[-1], price)
+    price = to_float(closes.iloc[-1], price)
 
     hi_24_chk = to_float(highs.iloc[-96:].max(), price)
     lo_24_chk = to_float(lows.iloc[-96:].min(), price)
@@ -860,7 +849,7 @@ def analyze_symbol(
 
     supply_score = (6 if oi_ratio >= 20.0 else (5 if oi_ratio >= 9.0 else 3)) + (5 if funding_pct < -0.008 else (4 if funding_pct <= 0.012 else 2))
     rsi_chase_pen = -4 if (change_24h >= 22.0 and rsi6_15m >= 70.0) else (-2 if rsi6_15m >= 74.0 else 0)
-    btc_tail_bonus = 1 if btc_1h_pct >= 0.30 else (-2 if btc_1h_pct <= -1.20 else 0)
+    btc_tail_bonus = 1 if btc_1h_pct >= 0.30 else (-2 if (btc_1h_pct <= -1.20 and rs_vs_btc < 2.0) else 0)
     basis_adj = -4 if basis_pct > 0.40 else (2 if (has_index_ref and basis_pct <= 0.10) else 0)
 
     base_supply_reasons = []
@@ -884,7 +873,14 @@ def analyze_symbol(
     def _register_candidate(tk, title, tech_sc, tk_reasons, vol_metric, extra_bonus=0):
         capped_tech = min(83, int(tech_sc))
         btc_adj = 0 if tk in ("TRACK_E", "TRACK_F") else btc_tail_bonus
-        bleed_pen = -2 if (alt_bleed and tk in ("TRACK_A", "TRACK_B", "TRACK_H")) else 0
+        # 약세장 알트 전반 약세(alt_bleed) 일괄 감점 제거 + BTC 약세·약반등 구간 상대강도 탄력 대장주 가점(+2~+3)
+        rs_1h_gap = coin_1h_pct - btc_1h_pct
+        bear_elastic_bonus = 0
+        if is_bear_macro or btc_4h_pct <= 0.8:
+            if rs_vs_btc >= 3.0 and rs_1h_gap >= 1.0:
+                bear_elastic_bonus = 3
+            elif rs_vs_btc >= 2.0 and rs_1h_gap >= 0.5:
+                bear_elastic_bonus = 2
         struct_parts = (int(oi_q["bonus"]), int(btc_adj), int(basis_adj), int(extra_bonus))
         capped_pos_alpha = min(5, sum(max(0, x) for x in struct_parts))
         neg_alpha = sum(min(0, x) for x in struct_parts)
@@ -892,16 +888,18 @@ def analyze_symbol(
             capped_tech
             + supply_score
             + capped_pos_alpha
+            + bear_elastic_bonus
             + neg_alpha
             + sess_adj
             + wave_bonus
             + rsi_chase_pen
-            + bleed_pen
             - _get_pm_penalty(tk, vol_metric)
         )
         tk_cut = short_fg_cut if tk in ("TRACK_F", "TRACK_G") else short_cut
         if raw_sc >= (tk_cut - 8):
             r_list = list(tk_reasons) + list(base_supply_reasons)
+            if bear_elastic_bonus > 0:
+                r_list.append(f"BTC 약반등 구간 상대강도 탄력 리더(RS +{rs_vs_btc:.1f}%, +{bear_elastic_bonus})")
             if oi_q["note"]:
                 r_list.append(oi_q["note"])
             if sess_note:
@@ -983,32 +981,31 @@ def analyze_symbol(
                     extra_bonus=e_flush_bonus,
                 )
 
-    # [Track F] ⚡ BTC 역행 상대강도 대장주 (ALT/BTC 비율 돌파 · 하방 베타 <0.55 · 대금 >= 10M)
-    btc_weak_for_f = (-3.5 <= btc_4h_pct <= 0.4) or (btc_1h_pct <= -0.5)
+    # [Track F] ⚡ BTC 역행·약반등 상대강도 대장주 (ALT/BTC 비율 돌파 · 하방 베타 <0.55 · 대금 >= 10M)
+    btc_weak_for_f = (-4.0 <= btc_4h_pct <= 1.2) or (btc_1h_pct <= -0.3) or is_bear_macro
     if len(closes) >= 20 and turnover_m >= 10.0 and btc_weak_for_f and ppo1h_bull and change_24h <= 28.0:
         hi_4h_f = to_float(highs.iloc[-16:].max(), price)
-        holding_high_f = (hi_4h_f * 0.945 <= price <= hi_4h_f * 0.992)
+        holding_high_f = (hi_4h_f * 0.945 <= price <= hi_4h_f * 0.995)
         obv_24h_hi = to_float(obv.iloc[-min(len(obv) - 1, 48):-1].max(), -1e18)
         obv_break_f = to_float(obv.iloc[-1]) >= obv_24h_hi * 0.995 and obv_strong
-        dual_rs_1h = (coin_1h_pct - btc_1h_pct) >= 1.5
+        dual_rs_1h = (coin_1h_pct - btc_1h_pct) >= 1.0
 
         if (
-            rs_vs_btc >= 4.5
-            and (3.0 <= coin_4h_pct <= 14.0)
+            rs_vs_btc >= 3.5
+            and (2.5 <= coin_4h_pct <= 16.0)
             and dual_rs_1h
             and holding_high_f
-            and htf_aligned
+            and htf_bull
             and obv_break_f
             and oi_ratio >= 10.0
             and rsi6_15m < 72.0
-            and ma20_disp_pct <= 3.8
+            and ma20_disp_pct <= 4.2
             and bull_trigger_ok
-            and buy_dom_4h >= 1.15
+            and buy_dom_4h >= 1.12
             and bull_vol_2 >= 1.5
         ):
             rs_btc_info = _calc_alt_btc_rs_and_beta(df_1h, btc_df_1h)
-            btc_ref_ok_f = (not is_bear_macro) or bool(rs_btc_info["has_btc_ref"])
-            if btc_ref_ok_f and rs_btc_info["ratio_break_ok"] and rs_btc_info["downside_beta_ok"]:
+            if rs_btc_info["ratio_break_ok"] and rs_btc_info["downside_beta_ok"]:
                 f_bear_bonus = 0
                 if is_bear_macro:
                     df_1d_f, _ = _get_1d_1w()
@@ -1140,7 +1137,7 @@ def analyze_symbol(
             r4_l, r4_h = to_float(rec4["low"].min(), price), to_float(rec4["high"].max(), price)
             p4_l, p4_h = to_float(prev4["low"].min(), price), to_float(prev4["high"].max(), price)
             if r4_l > 0 and p4_l > 0:
-                vcp_contracting_b = ((r4_h - r4_l) / r4_l) < ((p4_h - p4_l) / p4_l) * 0.90
+                vcp_contracting_b = ((r4_h - r4_l) / r4_l) <= ((p4_h - p4_l) / p4_l) * 1.05
 
         is_breakout_b = (
             (close_confirmed_b or sr_flip_retest_b)
@@ -1173,7 +1170,7 @@ def analyze_symbol(
             )
 
         # [Track C] 🚀 대장주 심층 눌림목 + 1파 AVWAP 지지 + OBV 바닥 방어 + 5m MSS + 1H EMA20
-        if (not is_bear_macro or rs_vs_btc >= 6.0) and change_24h >= 10.0 and not is_breakout_b and price >= ma50_1h * 0.985:
+        if (not is_bear_macro or rs_vs_btc >= 2.0) and change_24h >= 10.0 and not is_breakout_b and price >= ma50_1h * 0.985:
             win_len_c = min(len(df_15m) - 2, 48)
             win_h_c = highs.iloc[-win_len_c - 1 : -1]
             peak_rel_c = int(np.argmax(win_h_c.values))
@@ -1253,9 +1250,9 @@ def analyze_symbol(
                                         extra_bonus=c_avwap_bonus,
                                     )
 
-        # [Track A] 💎 TTM 스퀴즈 발사 & 델타 흡수 (BBW 하위20% · 24H VWAP · ADX14 · 1H RS)
-        htf_ok_a = htf_aligned if is_bear_macro else htf_bull
-        rs_1h_ok_a = (not is_bear_macro) or ((coin_1h_pct - btc_1h_pct) >= 0.8)
+        # [Track A] 💎 TTM 스퀴즈 발사 & 델타 흡수 (BBW 하위20% · 24H VWAP · ADX14 · 약세장 완화)
+        htf_ok_a = htf_bull
+        rs_1h_ok_a = True
         if (
             (-5.0 <= change_24h < 12.0)
             and htf_ok_a
@@ -1299,7 +1296,6 @@ def analyze_symbol(
                         + (15 if htf_aligned else 12)
                         + (14 if (cvd_absorption and obv_strong) else (9 if obv_strong else 5))
                         + (7 if (kdj_j_15m > kdj_j_prev and 35.0 <= rsi6_15m <= 70.0) else 4)
-                        - 3
                     ),
                 )
                 r_a = [
@@ -1314,15 +1310,9 @@ def analyze_symbol(
                     vol_metric=bull_vol_2,
                 )
 
-        # [Track H] 🧬 Top 5 급등 DNA 자동 적응 트랙 (레짐 분리 DNA · 서킷브레이커 · 4/4 수급 3중 게이트)
-        h_circuit_broken = bool(
-            postmortem is not None
-            and hasattr(postmortem, "is_track_circuit_broken")
-            and postmortem.is_track_circuit_broken("TRACK_H")
-        )
+        # [Track H] 🧬 Top 5 급등 DNA 자동 적응 트랙 (서킷브레이커 삭제 · 전 구간 상시 탐색)
         if (
-            (not h_circuit_broken)
-            and htf_bull
+            htf_bull
             and curr_c >= ma20_15m_val
             and (-5.0 <= change_24h < 12.0)
             and oi_ratio >= 15.0

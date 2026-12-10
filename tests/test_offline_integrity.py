@@ -677,16 +677,16 @@ class TestOfflineIntegrity(unittest.TestCase):
         bear_p = config.REGIME_POLICY["BTC_BEAR_MACRO"]
         neu_p = config.REGIME_POLICY["BTC_NEUTRAL_MACRO"]
         bull_p = config.REGIME_POLICY["BTC_BULL_MACRO"]
-        self.assertEqual(bear_p["allowed_d_subs"], ("D6",))
+        self.assertEqual(bear_p["allowed_d_subs"], ("D2", "D4", "D5", "D6"))
         self.assertEqual(bear_p["max_active_short"], 20)
         self.assertEqual(neu_p["max_active_short"], 20)
         self.assertEqual(bull_p["max_active_short"], 20)
         self.assertEqual(bear_p["max_active_long"], 8)
         self.assertEqual(neu_p["max_active_long"], 8)
         self.assertEqual(bull_p["max_active_long"], 8)
-        self.assertGreaterEqual(bear_p["short_cut"], neu_p["short_cut"])
+        self.assertLessEqual(bear_p["short_cut"], neu_p["short_cut"])
         self.assertGreaterEqual(neu_p["short_cut"], bull_p["short_cut"])
-        self.assertFalse(bear_p["allow_track_b_first_break"])
+        self.assertTrue(bear_p["allow_track_b_first_break"])
         self.assertEqual(neu_p["allowed_d_subs"], ("D2", "D4", "D5", "D6"))
         self.assertTrue(neu_p["allow_track_b_first_break"])
         self.assertEqual(bull_p["allowed_d_subs"], ("D1", "D2", "D3", "D4", "D5", "D6"))
@@ -704,34 +704,47 @@ class TestOfflineIntegrity(unittest.TestCase):
                 "track_type": "TRACK_H",
                 "engine_ver": "v3",
                 "sl_at": now_ts - 3600 * i,
+                "kst_block": "18-21",
             }
             for i in range(1, 6)
         ]
+        # 서킷브레이커 비활성화 & 취약 시간대(weak_session) 감점 완전 삭제 검증
         with (
             mock.patch.object(postmortem.time, "time", return_value=now_ts),
             mock.patch.object(postmortem, "_load_db_unlocked", return_value={"records": losses_5, "wins": []}),
         ):
-            self.assertTrue(postmortem.is_track_circuit_broken("TRACK_H"))
-
-        win_1 = {
-            "id": f"HW1_{now_ts}",
-            "symbol": "HW1USDT",
-            "created_at": now_ts - 9000,
-            "track_type": "TRACK_H",
-            "engine_ver": "v3",
-            "win_at": now_ts - 600,
-        }
-        with (
-            mock.patch.object(postmortem.time, "time", return_value=now_ts),
-            mock.patch.object(postmortem, "_load_db_unlocked", return_value={"records": losses_5[:4], "wins": [win_1]}),
-        ):
             self.assertFalse(postmortem.is_track_circuit_broken("TRACK_H"))
+            tox = postmortem._compute_toxic_patterns(losses_5, [], now_ts)
+            self.assertNotIn("weak_session", tox)
+            pen = postmortem.get_setup_penalty("NEWUSDT", "TRACK_H", 55.0, 2.5, extra_meta={"kst_block": "18-21"})
+            self.assertEqual(pen, 0)
 
-        with (
-            mock.patch.object(postmortem.time, "time", return_value=now_ts),
-            mock.patch.object(postmortem, "_load_db_unlocked", return_value={"records": losses_5[:4], "wins": []}),
-        ):
-            self.assertFalse(postmortem.is_track_circuit_broken("TRACK_H"))
+        # 주봉·일봉 역배열/30일 신저가 차단·감점 삭제 + 상위 프레임 바닥 반등 가점 검증
+        import track_longterm
+        import analyzer
+        df1d_rebound = pd.DataFrame({
+            "open": [10.0 - i * 0.2 for i in range(34)] + [3.0],
+            "high": [10.2 - i * 0.2 for i in range(34)] + [3.5],
+            "low": [9.8 - i * 0.2 for i in range(34)] + [2.9],
+            "close": [9.9 - i * 0.2 for i in range(34)] + [3.45],
+            "volume": [1000.0] * 34 + [2500.0],
+        })
+        df1w_down = pd.DataFrame({
+            "open": [12.0, 10.0, 8.0, 5.0, 3.6],
+            "high": [12.5, 10.2, 8.2, 5.2, 3.7],
+            "low": [9.5, 7.5, 4.8, 3.1, 2.9],
+            "close": [10.0, 8.0, 5.0, 3.5, 3.45],
+            "volume": [5000.0] * 5,
+        })
+        mtf_short = track_longterm._evaluate_weekly_daily_pro_filter(3.45, df1d_rebound, df1w_down, mode="SHORT", track_type="TRACK_B")
+        self.assertTrue(mtf_short["allow"])
+        self.assertGreaterEqual(mtf_short["score_adj"], 2)
+        mtf_long = track_longterm._evaluate_weekly_daily_pro_filter(3.45, df1d_rebound, df1w_down, mode="LONG", track_type="TRACK_D", sub_strategy="D2")
+        self.assertTrue(mtf_long["allow"])
+        self.assertGreaterEqual(mtf_long["score_adj"], 0)
+        self.assertEqual(analyzer._get_session_adjustment(), (0, ""))
+        self.assertNotIn("trim_unclosed_candle(df_15m", inspect.getsource(analyzer.analyze_symbol))
+        self.assertNotIn("trim_unclosed_candle(df_5m", inspect.getsource(analyzer._check_5m_mss_trigger))
 
     def test_position_tracker_wave_defenses_and_trump_simulation(self):
         import config
@@ -1121,13 +1134,13 @@ class TestOfflineIntegrity(unittest.TestCase):
         low_breadth_cands = [{"change_24h": 2.0}] * 3 + [{"change_24h": -2.0}] * 7  # 30% < 42%
         high_breadth_cands = [{"change_24h": 2.0}] * 5 + [{"change_24h": -2.0}] * 5  # 50% >= 42%
 
-        # [Test 2-a] 하락장 (BTC_BEAR_MACRO)
+        # [Test 2-a] 하락장 (BTC_BEAR_MACRO — 완화 정책: D2·D4·D5·D6 개방 & Track B 1차돌파 허용)
         with mock.patch.object(scanner, "fetch_klines", side_effect=[df15_flat, df1h_flat, df4h_bear, df1d_bear]):
             reg_bear = scanner.check_btc_market_regime(candidates=high_breadth_cands, use_macro_cache=False)
         self.assertEqual(reg_bear["macro_regime"], "BTC_BEAR_MACRO")
-        self.assertEqual(reg_bear["policy"]["allowed_d_subs"], ("D6",))
+        self.assertEqual(reg_bear["policy"]["allowed_d_subs"], ("D2", "D4", "D5", "D6"))
         self.assertEqual(reg_bear["policy"]["max_active_long"], config.REGIME_POLICY["BTC_BEAR_MACRO"]["max_active_long"])
-        self.assertFalse(reg_bear["policy"]["allow_track_b_first_break"])
+        self.assertTrue(reg_bear["policy"]["allow_track_b_first_break"])
 
         # [Test 2-b] 횡보/전환기 (BTC_NEUTRAL_MACRO — 알트 폭 30% < ALT_BULL_BREADTH_PCT)
         with mock.patch.object(scanner, "fetch_klines", side_effect=[df15_flat, df1h_flat, df4h_bull, df1d_bull]):
@@ -3194,7 +3207,13 @@ class TestOfflineIntegrity(unittest.TestCase):
             ok_ov = config.apply_strategy_params_override(json.dumps({
                 "SCORE_THRESHOLD": 91,
                 "REGIME_POLICY": {
-                    "BTC_BEAR_MACRO": {"max_active_short": 2, "max_active_long": 2},
+                    "BTC_BEAR_MACRO": {
+                        "short_cut": 92,
+                        "allow_track_b_first_break": False,
+                        "allowed_d_subs": ["D6"],
+                        "max_active_short": 2,
+                        "max_active_long": 2,
+                    },
                     "BTC_BULL_MACRO": {"short_cut": 87, "allowed_d_subs": ["D1", "D2"]},
                 },
                 "EXTRA_PARAMS": {"TEST_MULT": 1.75},
@@ -3203,6 +3222,10 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(config.SCORE_THRESHOLD, 91)
             self.assertEqual(config.REGIME_POLICY["BTC_BEAR_MACRO"]["max_active_short"], 20)
             self.assertEqual(config.REGIME_POLICY["BTC_BEAR_MACRO"]["max_active_long"], 8)
+            self.assertTrue(config.REGIME_POLICY["BTC_BEAR_MACRO"]["allow_track_b_first_break"])
+            self.assertLessEqual(config.REGIME_POLICY["BTC_BEAR_MACRO"]["short_cut"], config.REGIME_POLICY["BTC_NEUTRAL_MACRO"]["short_cut"])
+            for req_d in ("D2", "D4", "D5", "D6"):
+                self.assertIn(req_d, config.REGIME_POLICY["BTC_BEAR_MACRO"]["allowed_d_subs"])
             self.assertEqual(config.REGIME_POLICY["BTC_BULL_MACRO"]["short_cut"], 87)
             self.assertEqual(config.REGIME_POLICY["BTC_BULL_MACRO"]["allowed_d_subs"], ("D1", "D2"))
             self.assertEqual(config.get_strategy_param("TEST_MULT"), 1.75)

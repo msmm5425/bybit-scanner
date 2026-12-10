@@ -329,18 +329,14 @@ def check_btc_market_regime(candidates=None, use_macro_cache=True):
 
         bear_4h = False
         bull_4h = False
-        prev_mac = _BTC_MACRO_HYST.get("regime") or ""
-        hyst_buf = 0.003 if use_macro_cache and prev_mac else 0.0
+        hyst_buf = 0.0
         if df4h is not None and not df4h.empty and len(df4h) >= 20:
             c4h = df4h["close"].astype(float)
             btc_4h_close = to_float(c4h.iloc[-1])
             btc_4h_ema20 = to_float(c4h.ewm(span=20, adjust=False, min_periods=10).mean().iloc[-1])
             btc_4h_ema50 = to_float(c4h.ewm(span=50, adjust=False, min_periods=20).mean().iloc[-1])
             if btc_4h_close > 0 and btc_4h_ema20 > 0 and btc_4h_ema50 > 0:
-                if prev_mac == "BTC_BEAR_MACRO":
-                    bear_4h = (btc_4h_close < btc_4h_ema20 * (1.0 + hyst_buf) and btc_4h_ema20 < btc_4h_ema50)
-                else:
-                    bear_4h = (btc_4h_close < btc_4h_ema20 < btc_4h_ema50)
+                bear_4h = (btc_4h_close < btc_4h_ema20 < btc_4h_ema50)
                 bull_4h = (btc_4h_close > btc_4h_ema20 > btc_4h_ema50)
                 regime["btc_4h_ema20"] = round(btc_4h_ema20, 2)
                 regime["btc_4h_ema50"] = round(btc_4h_ema50, 2)
@@ -354,15 +350,12 @@ def check_btc_market_regime(candidates=None, use_macro_cache=True):
             _, _, ppo1d_hist_s = _calc_ppo(c1d, 12, 26, 9)
             btc_1d_ppo_hist = to_float(ppo1d_hist_s.iloc[-1], 0.0)
             if btc_1d_close > 0 and btc_1d_ma20 > 0:
-                if prev_mac == "BTC_BEAR_MACRO":
-                    bear_1d = (btc_1d_close < btc_1d_ma20 * (1.0 + hyst_buf) and btc_1d_ppo_hist < 0.0)
-                else:
-                    bear_1d = (btc_1d_close < btc_1d_ma20 and btc_1d_ppo_hist < 0.0)
+                bear_1d = (btc_1d_close < btc_1d_ma20 and btc_1d_ppo_hist < 0.0)
                 bull_1d = (btc_1d_close >= btc_1d_ma20)
                 regime["btc_1d_ma20"] = round(btc_1d_ma20, 2)
                 regime["btc_1d_ppo_hist"] = round(btc_1d_ppo_hist, 4)
 
-        if bear_4h or bear_1d:
+        if bear_4h and bear_1d:
             regime["macro_regime"] = "BTC_BEAR_MACRO"
         elif bull_4h and bull_1d and (alt_breadth_pct >= float(ALT_BULL_BREADTH_PCT)):
             regime["macro_regime"] = "BTC_BULL_MACRO"

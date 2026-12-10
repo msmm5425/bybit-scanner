@@ -157,16 +157,23 @@ def _evaluate_weekly_daily_pro_filter(
     obv1d_dead = False
     obv1d_rising_5d = True
     daily_bull = False
+    daily_rebound_candle = False
     daily_close_above_ma20 = True
     ppo1d_zero_up = False
     ppo1d_turn_up = False
     ppo1d_bear_accel = False
 
     if has_1d:
+        o1d = df_1d["open"].astype(float) if "open" in df_1d.columns else df_1d["close"].astype(float)
         c1d = df_1d["close"].astype(float)
         h1d = df_1d["high"].astype(float)
         l1d = df_1d["low"].astype(float)
         v1d = df_1d["volume"].astype(float).fillna(0.0)
+
+        d_open, d_close = to_float(o1d.iloc[-1], price), to_float(c1d.iloc[-1], price)
+        d_high, d_low = to_float(h1d.iloc[-1], price), to_float(l1d.iloc[-1], price)
+        d_lwick = (min(d_open, d_close) - d_low) / max(d_high - d_low, 1e-10)
+        daily_rebound_candle = (d_close > d_open * 1.005) or (d_lwick >= 0.42 and d_close >= d_open * 0.995)
 
         ma20_1d_s = c1d.rolling(20, min_periods=7).mean()
         ma20_1d = to_float(ma20_1d_s.iloc[-1], price)
@@ -285,46 +292,8 @@ def _evaluate_weekly_daily_pro_filter(
             ppo1w_bear_accel = (p1w_now < 0.0) and (p1w_now < s1w_now) and (h1w_now < h1w_prev)
 
     if mode == "LONG":
-        if has_1d:
-            if (not is_spring_d6) and made_new_30d_low_recently and dd_30d_pct >= 45.0:
-                out.update({"allow": False, "block_reason": f"1D 신저가 폭락 진행형(-{dd_30d_pct:.0f}%)"})
-                return out
-            if "D1" in sub_upper and ((not obv1d_alive) or (not daily_close_above_ma20)):
-                out.update({"allow": False, "block_reason": "D1 1D 종가>MA20 또는 OBV 생환 미달"})
-                return out
-            if ("D4" in sub_upper or "D5" in sub_upper) and (not obv1d_rising_5d):
-                out.update({"allow": False, "block_reason": "1D OBV 5일 상승 전환(obv1d[-1] > obv1d[-5]) 미달"})
-                return out
-            if obv1d_dead and (not is_bottom_reversal_d):
-                out.update({"allow": False, "block_reason": "1D OBV 하락 이탈(물량 떠넘기기 의심)"})
-                return out
-            ma20_cut = -15.0 if is_bottom_reversal_d else -12.0
-            if dist_1d_ma20 <= ma20_cut:
-                out.update({"allow": False, "block_reason": f"1D 20MA 극단 역배열({dist_1d_ma20:+.1f}%)"})
-                return out
-
+        # [상위 프레임 포착 지원 모드] 역배열·30일 신저가 일괄 차단을 제거하고 1W·1D 반전/추세 정렬을 가점으로 반영
         if has_1w:
-            if dd_12w_pct >= 80.0:
-                out.update({"allow": False, "block_reason": f"1W 12주 고점 대비 -{dd_12w_pct:.0f}% 붕괴(상폐·좀비 리스크)"})
-                return out
-            if is_spring_d6:
-                if weekly_red_body and (dd_3w_pct >= 45.0 or consec_red_3w):
-                    out.update({"allow": False, "block_reason": f"1W 주봉 음봉 붕괴 미해소(-{dd_3w_pct:.0f}%)"})
-                    return out
-            else:
-                if (dd_3w_pct >= 45.0 and making_weekly_ll) or (consec_red_3w and weekly_red_body and making_weekly_ll):
-                    out.update({"allow": False, "block_reason": f"1W 주봉 수직 붕괴 진행형(-{dd_3w_pct:.0f}%)"})
-                    return out
-                if ppo1w_bear_accel and dd_3w_pct >= 35.0 and making_weekly_ll:
-                    out.update({"allow": False, "block_reason": "1W 주봉 PPO 하락 가속 붕괴"})
-                    return out
-            if weekly_blowoff_top:
-                out.update({"allow": False, "block_reason": "1W 주봉 고점 피뢰침 설거지 직후"})
-                return out
-            if (not is_spring_d6) and dist_1w_ma10 <= -35.0 and not has_floor_base:
-                out.update({"allow": False, "block_reason": f"1W 10MA 극단 괴리({dist_1w_ma10:+.1f}%)"})
-                return out
-
             if ppo1w_zero_up:
                 out["score_adj"] += 4
                 out["reasons"].append("1W 주봉 PPO 0선 위 상승체제 안착")
@@ -359,13 +328,17 @@ def _evaluate_weekly_daily_pro_filter(
                 out["score_adj"] += 1
                 if len(out["reasons"]) < 2:
                     out["reasons"].append("1D 일봉 PPO 0선 돌파 모멘텀 정렬")
+            elif has_1d and (daily_rebound_candle or ppo1d_turn_up or obv1d_rising_5d) and out["score_adj"] < 2:
+                out["score_adj"] += 2
+                if len(out["reasons"]) < 2:
+                    out["reasons"].append("1D 일봉 바닥 반등·수급 전환 포착(+2)")
         else:
             out["htf_tag"] = "1D스프링탈환" if is_spring_d6 else ("1D PPO강세" if ppo1d_zero_up else "4H·1D매집")
             if has_1d:
                 if ppo1d_zero_up and obv1d_alive:
                     out["score_adj"] += 2
                     out["reasons"].append("신규상장 1D 일봉 PPO 0선 돌파·OBV 매집 정렬")
-                elif (ppo1d_turn_up or daily_bull) and obv1d_alive:
+                elif (ppo1d_turn_up or daily_bull or daily_rebound_candle) and obv1d_alive:
                     out["score_adj"] += 1
                     out["reasons"].append("신규상장 1D 일봉 추세 반전·OBV 생존 확인")
 
@@ -378,46 +351,35 @@ def _evaluate_weekly_daily_pro_filter(
         out["score_adj"] = int(min(5, out["score_adj"]))
         return out
 
-    tk = str(track_type or "TRACK_A").upper()
-    if has_1w:
-        crash_cut = 65.0 if tk == "TRACK_E" else 50.0
-        if dd_3w_pct >= crash_cut and making_weekly_ll and weekly_red_body:
-            out.update({"allow": False, "block_reason": f"1W 주봉 수직 폭락 차단(-{dd_3w_pct:.0f}%)"})
-            return out
-        if weekly_blowoff_top:
-            out.update({"allow": False, "block_reason": "1W 주봉 고점 피뢰침 설거지 차단"})
-            return out
-
-    if has_1d and tk in ("TRACK_A", "TRACK_B", "TRACK_G", "TRACK_H"):
-        if made_new_30d_low_recently and dd_30d_pct >= 45.0 and dist_1d_ma20 <= -10.0:
-            out.update({"allow": False, "block_reason": f"1D 신저가 폭락 역배열 차단(-{dd_30d_pct:.0f}%)"})
-            return out
-
+    # [단기 상위 프레임(1W·1D) 포착 지원 모드] 역배열·30일 신저가 차단 및 감점 완전 삭제 → 상승·바닥 반전 시 가점 부여
     if has_1w and has_1d:
         if (weekly_bull_trend or ppo1w_zero_up) and (daily_bull or ppo1d_zero_up):
             out["score_adj"] = 3
             out["htf_tag"] = "1W·1D PPO강세" if (ppo1w_zero_up or ppo1d_zero_up) else "1W상승·1D강세"
-            out["reasons"].append("1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위")
-        elif (weekly_ma10_reclaim or weekly_floor_hold or weekly_spring_hammer or ppo1w_turn_up) and (dist_1d_ma20 >= -3.0 or ppo1d_turn_up):
+            out["reasons"].append("1W 주봉·1D 일봉 PPO 상위 추세 정렬 우위(+3)")
+        elif (weekly_ma10_reclaim or weekly_floor_hold or weekly_spring_hammer or ppo1w_turn_up) and (dist_1d_ma20 >= -3.0 or ppo1d_turn_up or daily_rebound_candle):
             out["score_adj"] = 2
-            out["htf_tag"] = "1W바닥지지·1D PPO회복"
-        elif dist_1w_ma10 <= -8.0 and dist_1d_ma20 <= -4.0:
-            out["score_adj"] = -2 if tk == "TRACK_E" else -4
-            out["htf_tag"] = "1W·1D역배열(단기반등)"
-            out["reasons"].append("⚠️ 1W·1D 상위 역배열 구간(단기 저항 주의)")
+            out["htf_tag"] = "1W바닥지지·1D회복"
+            out["reasons"].append("1W 주봉 바닥 지지 + 1D 일봉 반전 회복(+2)")
+        elif daily_rebound_candle or ppo1d_turn_up or obv1d_rising_5d or weekly_spring_hammer:
+            out["score_adj"] = 2
+            out["htf_tag"] = "1D·1W바닥탄력"
+            out["reasons"].append("1D·1W 상위 프레임 바닥 반등·수급 전환 탄력(+2)")
         else:
-            out["htf_tag"] = "1W중립·1D강세" if daily_bull else "1W횡보·1D중립"
+            out["score_adj"] = 0
+            out["htf_tag"] = "1W중립·1D강세" if daily_bull else "1W·1D중립관찰"
     elif has_1d:
-        out["htf_tag"] = "1D PPO강세" if ppo1d_zero_up else ("1D강세" if daily_bull else "1D조정")
-
-    if has_1d and tk in ("TRACK_A", "TRACK_B", "TRACK_F", "TRACK_G", "TRACK_H"):
-        if (-9.5 <= dist_1d_ma20 <= -2.0) and ma20_1d_falling:
-            out["score_adj"] -= 3
-            if "역배열" not in out["htf_tag"]:
-                out["reasons"].append(f"⚠️ 상단 1D 20MA 저항벽({abs(dist_1d_ma20):.1f}% 위) 근접 경계")
-
-    if has_1d and ppo1d_bear_accel and tk in ("TRACK_A", "TRACK_B", "TRACK_G", "TRACK_H") and dist_1d_ma20 <= -6.0:
-        out["score_adj"] -= 2
+        if ppo1d_zero_up or daily_bull:
+            out["score_adj"] = 2
+            out["htf_tag"] = "1D PPO강세" if ppo1d_zero_up else "1D강세"
+            out["reasons"].append("1D 일봉 상위 추세 강세 정렬(+2)")
+        elif daily_rebound_candle or ppo1d_turn_up or obv1d_rising_5d:
+            out["score_adj"] = 1
+            out["htf_tag"] = "1D바닥반전"
+            out["reasons"].append("1D 일봉 바닥 반등 탄력 포착(+1)")
+        else:
+            out["score_adj"] = 0
+            out["htf_tag"] = "1D중립관찰"
 
     return out
 
@@ -526,11 +488,8 @@ def _evaluate_macro_track_d(
     basis_pct=0.0,
 ):
     """[장기 포지션 Track D1~D6 (3단계 레짐 개방 · 90일 1D POC · 1D BOS · 현물주도 베이시스 · 신규/좀비 차단)]"""
-    df_4h = trim_unclosed_candle(df_4h, 14_400_000)
     if df_4h is None or df_4h.empty or len(df_4h) < 55:
         return None
-    if df_1d is not None and not df_1d.empty:
-        df_1d = trim_unclosed_candle(df_1d, 86_400_000)
     if to_float(turnover_m, 0.0) < 5.0 or to_float(oi_m, 0.0) < 1.0 or change_24h >= 22.0:
         return None
 

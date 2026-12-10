@@ -33,13 +33,13 @@ LONGTERM_SAME_SYMBOL_COOLDOWN_SEC = 14 * 86400
 
 REGIME_POLICY = {
     "BTC_BEAR_MACRO": {
-        "short_cut": 85,
-        "short_fg_cut": 84,
-        "long_cut": 86,
+        "short_cut": 80,
+        "short_fg_cut": 78,
+        "long_cut": 80,
         "max_active_short": 20,
         "max_active_long": 8,
-        "allowed_d_subs": ("D6",),
-        "allow_track_b_first_break": False,
+        "allowed_d_subs": ("D2", "D4", "D5", "D6"),
+        "allow_track_b_first_break": True,
         "short_tp3_trail_drop": 5.0,
         "long_tp3_trail_drop": 10.0,
     },
@@ -182,16 +182,33 @@ def apply_strategy_params_override(raw_json_or_dict):
                 dst = REGIME_POLICY[reg_name]
                 for rk, rv in reg_patch.items():
                     if rk == "allowed_d_subs" and isinstance(rv, (list, tuple)):
-                        dst[rk] = tuple(str(x) for x in rv)
+                        subs_list = [str(x) for x in rv]
+                        if reg_name == "BTC_BEAR_MACRO":
+                            # 구버전 Secret의 D6 단독 제한이 약세장 완화를 덮어쓰지 않도록 D2·D4·D5·D6 보장
+                            for req_d in ("D2", "D4", "D5", "D6"):
+                                if req_d not in subs_list:
+                                    subs_list.append(req_d)
+                        dst[rk] = tuple(subs_list)
                     elif rk in ("max_active_short", "max_active_long"):
                         # 구버전 STRATEGY_PARAMS_JSON에 남아있는 낮은 슬롯 상한이 운영 상한(단기 20·장기 8)을 축소하지 못하도록 하한 보호
                         try:
                             dst[rk] = max(int(dst.get(rk, 0)), int(rv))
                         except Exception:
                             pass
+                    elif reg_name == "BTC_BEAR_MACRO" and rk == "allow_track_b_first_break":
+                        # 약세장 완화 정책: Track B 1차 돌파 상시 허용
+                        dst[rk] = True
                     else:
                         dst[rk] = rv
                 applied = True
+
+    # 약세장 방어 모드 대폭 완화: 구버전 Secret에 높은 약세장 가산 컷이 남아있어도 중립장 기준 이하로 자동 완화
+    bear_pol = REGIME_POLICY["BTC_BEAR_MACRO"]
+    neu_pol = REGIME_POLICY["BTC_NEUTRAL_MACRO"]
+    bear_pol["short_cut"] = min(int(bear_pol["short_cut"]), int(neu_pol["short_cut"]))
+    bear_pol["short_fg_cut"] = min(int(bear_pol["short_fg_cut"]), int(neu_pol["short_fg_cut"]))
+    bear_pol["long_cut"] = min(int(bear_pol["long_cut"]), int(neu_pol["long_cut"]))
+    bear_pol["allow_track_b_first_break"] = True
 
     extra_in = data.get("EXTRA_PARAMS") or data.get("ANALYZER_WEIGHTS")
     if isinstance(extra_in, dict):
