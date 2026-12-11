@@ -828,6 +828,16 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertTrue(bool(item_bear.get("closed_alerted")))
             self.assertEqual(item_bear.get("close_type"), "PROFIT_LOCK")
             self.assertTrue(any("타이트 익절 완료" in m for m in (out_exit or {}).get("messages", [])))
+            # 영문 원터치 복사(copy_text) 버튼 검증 (한글 미포함 · 256자 이하)
+            mk_arm = (out_arm or {}).get("message_markups") or []
+            mk_exit = (out_exit or {}).get("message_markups") or []
+            self.assertTrue(len(mk_arm) == len((out_arm or {}).get("messages", [])) and len(mk_arm) >= 1)
+            self.assertTrue(len(mk_exit) == len((out_exit or {}).get("messages", [])) and len(mk_exit) >= 1)
+            for mk in mk_arm + mk_exit:
+                btn = mk["inline_keyboard"][0][0]
+                en_copy = btn["copy_text"]["text"]
+                self.assertTrue(1 <= len(en_copy) <= 256)
+                self.assertFalse(any("\uac00" <= ch <= "\ud7a3" for ch in en_copy))
 
     def test_position_tracker_wave_defenses_and_trump_simulation(self):
         import config

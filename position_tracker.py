@@ -104,6 +104,16 @@ def _fetch_post_candles_no_gap(symbol, interval, created_ms, last_checked_ts, no
     return fetch_klines(symbol, interval, limit=150)
 
 
+def build_en_copy_reply_markup(en_text, button_label="📋 영문 원터치 복사 (Copy EN)"):
+    """텔레그램 네이티브 원터치 복사 버튼(copy_text · 256자 제한 준수) 생성."""
+    clean = str(en_text or "").strip()
+    if not clean:
+        return None
+    if len(clean) > 256:
+        clean = clean[:253].rstrip() + "..."
+    return {"inline_keyboard": [[{"text": button_label, "copy_text": {"text": clean}}]]}
+
+
 def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=None, market_regime=None):
     """
     [3파동 4단계 방어선 + 레짐 연동 계단식 트레일링 + 장기 -23% 비상 하드스탑 + 48h 시간손절 배제]
@@ -121,6 +131,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
     is_long = bool(t_item.get("is_long_term") or t_item.get("track_type") == "TRACK_D")
     sl_pct_use = int(round(to_float(t_item.get("sl_pct"), DEFAULT_LONGTERM_SL_PCT if is_long else DEFAULT_FIXED_SL_PCT)))
     horizon_tag = "[장기 포지션] " if is_long else ""
+    horizon_en = "[Long-Term] " if is_long else ""
     base = symbol.replace("USDT", "")
 
     # 상장폐지·거래중단 심볼 자동 만료 마감 (일시적 목록 누락 오탐 방지 위해 3회 연속 미검출 시 확정 + 최종가 시가평가)
@@ -146,11 +157,16 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         if last_known_p > 0 and entry_ref > 0:
             t_item["exit_price"] = round_price_sig(last_known_p)
             t_item["realized_weighted_pct"] = round(((last_known_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+        delist_en = (
+            f"ℹ️ {horizon_en}[Auto-Closed · Delisted] ${base} ({symbol})\n"
+            f"• Unavailable on Bybit Futures for 3 consecutive scans. Tracking closed."
+        )
         return {
             "messages": [
                 f"ℹ️ {horizon_tag}[상장폐지·거래종료 자동 마감] ${base} ({symbol})\n"
                 f"• 바이비트 선물 목록에서 3회 연속 미검출되어 추적을 만료 마감합니다."
             ],
+            "message_markups": [build_en_copy_reply_markup(delist_en)],
             "sl_record": None,
             "video_payload": None,
             "pm_win_payload": None,
@@ -308,6 +324,11 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
     g2 = round(max(8.5, (tp2_p - entry_ref) / entry_ref * 100.0), 1)
     g3 = round(max(13.5, (tp3_p - entry_ref) / entry_ref * 100.0), 1)
     msgs = []
+    msg_markups = []
+
+    def _push_alert(ko_text, en_text):
+        msgs.append(ko_text)
+        msg_markups.append(build_en_copy_reply_markup(en_text))
 
     has_closed_bar = closed_post_tf is not None and not closed_post_tf.empty
     last_closed_c = to_float(closed_post_tf["close"].iloc[-1], 0.0) if has_closed_bar else 0.0
@@ -390,26 +411,48 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         sl_basis_txt = sl_basis_override or ("1H 종가 이탈" if is_long else "이탈 확인가")
         has_distinct_active = bool(active_stop_p is not None and active_stop_p > 0 and abs(active_stop_p - init_stop_p) > 1e-9)
         if is_defense_gap:
-            msgs.append(
-                f"⚠️ {horizon_tag}[방어선 갭 이탈 손실 마감] ${base} ({symbol})\n"
-                f"• {sl_basis_txt}: {fmt_price(trig_price)} USDT (방어선 {fmt_price(ref_stop)}, 초기SL {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
-                f"• 진입 후 최고 상승폭: +{max_fav:.1f}% (보유 {hold_min}분)"
+            _push_alert(
+                (
+                    f"⚠️ {horizon_tag}[방어선 갭 이탈 손실 마감] ${base} ({symbol})\n"
+                    f"• {sl_basis_txt}: {fmt_price(trig_price)} USDT (방어선 {fmt_price(ref_stop)}, 초기SL {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
+                    f"• 진입 후 최고 상승폭: +{max_fav:.1f}% (보유 {hold_min}분)"
+                ),
+                (
+                    f"⚠️ {horizon_en}[Defense Gap Stop-Loss] ${base} ({symbol})\n"
+                    f"• Exit: {fmt_price(trig_price)} USDT (Stop {fmt_price(ref_stop)} | Init SL {fmt_price(init_stop_p)} | Net {actual_sl_pct:+.2f}%)\n"
+                    f"• Peak: +{max_fav:.1f}% ({hold_min}m held)"
+                ),
             )
         elif has_distinct_active:
-            msgs.append(
-                f"⚠️ {horizon_tag}[손절 기준가 이탈] ${base} ({symbol})\n"
-                f"• {sl_basis_txt}: {fmt_price(trig_price)} USDT (완충방어선 {fmt_price(active_stop_p)}, 초기SL {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
-                f"• 진입 후 최고 상승폭: +{max_fav:.1f}% (보유 {hold_min}분)"
+            _push_alert(
+                (
+                    f"⚠️ {horizon_tag}[손절 기준가 이탈] ${base} ({symbol})\n"
+                    f"• {sl_basis_txt}: {fmt_price(trig_price)} USDT (완충방어선 {fmt_price(active_stop_p)}, 초기SL {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
+                    f"• 진입 후 최고 상승폭: +{max_fav:.1f}% (보유 {hold_min}분)"
+                ),
+                (
+                    f"⚠️ {horizon_en}[Stop-Loss Triggered] ${base} ({symbol})\n"
+                    f"• Exit: {fmt_price(trig_price)} USDT (Buffer {fmt_price(active_stop_p)} | Init SL {fmt_price(init_stop_p)} | Net {actual_sl_pct:+.2f}%)\n"
+                    f"• Peak: +{max_fav:.1f}% ({hold_min}m held)"
+                ),
             )
         else:
-            msgs.append(
-                f"⚠️ {horizon_tag}[손절 기준가 이탈] ${base} ({symbol})\n"
-                f"• {sl_basis_txt}: {fmt_price(trig_price)} USDT (손절선 {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
-                f"• 진입 후 최고 상승폭: +{max_fav:.1f}% (보유 {hold_min}분)"
+            _push_alert(
+                (
+                    f"⚠️ {horizon_tag}[손절 기준가 이탈] ${base} ({symbol})\n"
+                    f"• {sl_basis_txt}: {fmt_price(trig_price)} USDT (손절선 {fmt_price(init_stop_p)}, 실정산 {actual_sl_pct:+.2f}%)\n"
+                    f"• 진입 후 최고 상승폭: +{max_fav:.1f}% (보유 {hold_min}분)"
+                ),
+                (
+                    f"⚠️ {horizon_en}[Stop-Loss Triggered] ${base} ({symbol})\n"
+                    f"• Exit: {fmt_price(trig_price)} USDT (SL {fmt_price(init_stop_p)} | Net {actual_sl_pct:+.2f}%)\n"
+                    f"• Peak: +{max_fav:.1f}% ({hold_min}m held)"
+                ),
             )
         # 테일 갭 SL도 postmortem DB에 정직하게 기록 (은폐 금지)
         return {
             "messages": msgs,
+            "message_markups": msg_markups,
             "sl_record": (f"{symbol}_{created_at}", sl_payload),
             "video_payload": None,
             "pm_win_payload": None,
@@ -427,8 +470,11 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         basis_override=None,
         realized_override=None,
         pm_win_extra=None,
+        en_title=None,
+        en_body_line=None,
     ):
         eff_stop = active_stop if (active_stop is not None and active_stop > 0) else stop_p
+        tf_en = "1m live" if "1m" in str(breach_tf_lbl or "") else f"{breach_tf_lbl} close"
         exit_g = (
             float(realized_override)
             if realized_override is not None
@@ -449,11 +495,20 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(eff_stop)})을 {breach_tf_lbl} 기준({fmt_price(breach_c)})으로 이탈하여 마감합니다.\n"
                 f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% 달성 (비용반영)"
             )
-            msgs.append(f"{win_title} ${base} ({symbol})\n{body}")
+            e_title = en_title or f"🎯 {horizon_en}[Take-Profit Closed]"
+            e_body = en_body_line or (
+                f"• Peak +{max_fav:.1f}% -> Closed at {fmt_price(breach_c)} ({tf_en}, Stop {fmt_price(eff_stop)})\n"
+                f"• 💰 Net Result: {exit_g:+.2f}% (incl. fees)"
+            )
+            _push_alert(
+                f"{win_title} ${base} ({symbol})\n{body}",
+                f"{e_title} ${base} ({symbol})\n{e_body}",
+            )
             allow_vid = bool(getattr(cfg, "AUTO_SEND_SINGLE_PROFIT_VIDEO", False))
             vid = _make_video_payload(win_video_type or win_close_type, breach_c, exit_g) if (allow_vid and win_video_type) else None
             return {
                 "messages": msgs,
+                "message_markups": msg_markups,
                 "sl_record": None,
                 "video_payload": vid,
                 "pm_win_payload": pm_win_extra,
@@ -471,13 +526,21 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             t_item["close_type"] = "BE_PROTECTED"
             t_item["exit_price"] = breach_c
             t_item["realized_weighted_pct"] = exit_g
-            msgs.append(
-                f"⚖️ {horizon_tag}[본절 부근 보호 마감] ${base} ({symbol})\n"
-                f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(eff_stop)})을 {breach_tf_lbl} 기준({fmt_price(breach_c)})으로 이탈하여 본절권 보호 마감합니다.\n"
-                f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% (본절 보호 · 손절 미집계)"
+            _push_alert(
+                (
+                    f"⚖️ {horizon_tag}[본절 부근 보호 마감] ${base} ({symbol})\n"
+                    f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(eff_stop)})을 {breach_tf_lbl} 기준({fmt_price(breach_c)})으로 이탈하여 본절권 보호 마감합니다.\n"
+                    f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% (본절 보호 · 손절 미집계)"
+                ),
+                (
+                    f"⚖️ {horizon_en}[Breakeven Protection Closed] ${base} ({symbol})\n"
+                    f"• Peak +{max_fav:.1f}% -> Closed at {fmt_price(breach_c)} ({tf_en}, Stop {fmt_price(eff_stop)})\n"
+                    f"• 💰 Net: {exit_g:+.2f}% (Breakeven Protected)"
+                ),
             )
             return {
                 "messages": msgs,
+                "message_markups": msg_markups,
                 "sl_record": None,
                 "video_payload": None,
                 "pm_win_payload": pm_win_extra,
@@ -783,11 +846,18 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             pm_win_payload = _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
             w3 = round(g3 * tp3_w, 2)
             tr_pct = round((stop_p - entry_ref) / entry_ref * 100.0, 1)
-            msgs.append(
-                f"🚀 {horizon_tag}[3차 저항선(TP3) 도달!] ${base} ({symbol})\n"
-                f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                f"• 📊 [3차 익절(비중 {tp3_w_pct}%)]: +{g3:.1f}% 확정 (기여 +{w3:.2f}%)\n"
-                f"• 🎯 남은 {rem_w_pct}% 물량은 바닥 방어선 TP2({fmt_price(tp2_p)}, +{g2:.1f}%) + 고점 대비 -{trail_drop_pct:.1f}% 자동 트레일링({fmt_price(stop_p)}, +{tr_pct:.1f}% · {tp3_tf_lbl} 종가 이탈 시 마감)으로 추적합니다!"
+            _push_alert(
+                (
+                    f"🚀 {horizon_tag}[3차 저항선(TP3) 도달!] ${base} ({symbol})\n"
+                    f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                    f"• 📊 [3차 익절(비중 {tp3_w_pct}%)]: +{g3:.1f}% 확정 (기여 +{w3:.2f}%)\n"
+                    f"• 🎯 남은 {rem_w_pct}% 물량은 바닥 방어선 TP2({fmt_price(tp2_p)}, +{g2:.1f}%) + 고점 대비 -{trail_drop_pct:.1f}% 자동 트레일링({fmt_price(stop_p)}, +{tr_pct:.1f}% · {tp3_tf_lbl} 종가 이탈 시 마감)으로 추적합니다!"
+                ),
+                (
+                    f"🚀 {horizon_en}[TP3 Target Reached!] ${base} ({symbol})\n"
+                    f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                    f"• TP3 ({tp3_w_pct}%) +{g3:.1f}% locked | Rem {rem_w_pct}% trailing -{trail_drop_pct:.1f}% ({fmt_price(stop_p)})"
+                ),
             )
 
         tp3_armed_ms = int(to_float(t_item.get("tp3_armed_ts_ms"), default=peak_ts_ms))
@@ -809,6 +879,11 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     f"• 📊 [최종 익절 내역]: 3차({tp3_w_pct}%) +{g3:.1f}%(+{w3:.2f}%) + 잔여({rem_w_pct}%) {exit_raw:+.1f}%({w_rem:+.2f}%)\n"
                     f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산 · 비용반영)"
                 )
+                tp3_body_en = (
+                    f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%) -> Close {fmt_price(breach_c)} ({tp3_tf_lbl})\n"
+                    f"• TP3({tp3_w_pct}%) +{g3:.1f}% + Rem({rem_w_pct}%) {exit_raw:+.1f}%\n"
+                    f"• 💰 Net: {total_cum:+.2f}% (incl. fees)"
+                )
                 return _close_by_defense(
                     breach_c,
                     win_title=f"🎯 {horizon_tag}[3차 저항선 도달 후 잔여 {rem_w_pct}% 트레일링 스탑({tp3_tf_lbl} 종가) 최종 익절 완료]",
@@ -819,6 +894,8 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     breach_tf_lbl=tp3_tf_lbl,
                     realized_override=total_cum,
                     pm_win_extra=pm_win_payload,
+                    en_title=f"🎯 {horizon_en}[TP3 Trailing Stop Final Take-Profit]",
+                    en_body_line=tp3_body_en,
                 )
         if not t_item.get("closed_alerted"):
             em_tp3 = _check_defense_live_emergency(stop_p)
@@ -833,6 +910,11 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     f"• 📊 [최종 익절 내역]: 3차({tp3_w_pct}%) +{g3:.1f}%(+{w3:.2f}%) + 잔여({rem_w_pct}%) {exit_raw:+.1f}%({w_rem:+.2f}%)\n"
                     f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산 · 비용반영)"
                 )
+                tp3_body_en = (
+                    f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%) -> Exit {fmt_price(breach_c)} (1m Gap)\n"
+                    f"• TP3({tp3_w_pct}%) +{g3:.1f}% + Rem({rem_w_pct}%) {exit_raw:+.1f}%\n"
+                    f"• 💰 Net: {total_cum:+.2f}% (incl. fees)"
+                )
                 return _close_by_defense(
                     breach_c,
                     win_title=f"⚡ {horizon_tag}[TP3 트레일링 장중 갭 이탈 비상 마감]",
@@ -844,9 +926,11 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     basis_override=em_tp3_lbl,
                     realized_override=total_cum,
                     pm_win_extra=pm_win_payload,
+                    en_title=f"⚡ {horizon_en}[TP3 Trailing Emergency Exit]",
+                    en_body_line=tp3_body_en,
                 )
         return {
-            "messages": msgs, "sl_record": None, "video_payload": None,
+            "messages": msgs, "message_markups": msg_markups, "sl_record": None, "video_payload": None,
             "pm_win_payload": pm_win_payload, "pm_sl_payload": None,
         }
 
@@ -880,11 +964,18 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 just_armed_tp2 = True
                 pm_win_payload = _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
                 def_pct = round((stop_p - entry_ref) / entry_ref * 100.0, 1)
-                msgs.append(
-                    f"✅ {horizon_tag}[2차 저항선(TP2) 도달!]\n"
-                    f"${base} ({symbol})\n"
-                    f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                    f"• 🛡️ [방어선 상향]: {confirm_tf_lbl} 종가 돌파 확인 완료! 100% 전량 홀딩하며 방어선을 {fmt_price(stop_p)}(+{def_pct:.1f}%)로 상향합니다. (이탈 판정: 이후 {confirm_tf_lbl} 종가 기준)"
+                _push_alert(
+                    (
+                        f"✅ {horizon_tag}[2차 저항선(TP2) 도달!]\n"
+                        f"${base} ({symbol})\n"
+                        f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                        f"• 🛡️ [방어선 상향]: {confirm_tf_lbl} 종가 돌파 확인 완료! 100% 전량 홀딩하며 방어선을 {fmt_price(stop_p)}(+{def_pct:.1f}%)로 상향합니다. (이탈 판정: 이후 {confirm_tf_lbl} 종가 기준)"
+                    ),
+                    (
+                        f"✅ {horizon_en}[TP2 Target Reached!] ${base} ({symbol})\n"
+                        f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                        f"• 🛡️ Stop raised to {fmt_price(stop_p)} (+{def_pct:.1f}%, {confirm_tf_lbl} close)"
+                    ),
                 )
 
         # Pre-TP3 고수익 래칫 (신고점 갱신 시 소급 손절 lookahead 차단: armed_ts_ms를 peak_ts_ms로 전진)
@@ -903,10 +994,17 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     t_item["long_ratchet_armed_ts_ms"] = max(int(to_float(t_item.get("long_ratchet_armed_ts_ms"), 0)), peak_ts_ms if peak_ts_ms > 0 else now_ms)
                     just_armed_ratchet = True
                     r_pct = round((stop_p - entry_ref) / entry_ref * 100.0, 1)
-                    msgs.append(
-                        f"🔥 {horizon_tag}[고수익 래칫(+100%+) 방어선 상향] ${base} ({symbol})\n"
-                        f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                        f"• 🛡️ 방어선을 최소 +65% / 고점 -12% 기준 {fmt_price(stop_p)}(+{r_pct:.1f}%)로 자동 승격 잠금합니다. (1H 종가 이탈 시 마감)"
+                    _push_alert(
+                        (
+                            f"🔥 {horizon_tag}[고수익 래칫(+100%+) 방어선 상향] ${base} ({symbol})\n"
+                            f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                            f"• 🛡️ 방어선을 최소 +65% / 고점 -12% 기준 {fmt_price(stop_p)}(+{r_pct:.1f}%)로 자동 승격 잠금합니다. (1H 종가 이탈 시 마감)"
+                        ),
+                        (
+                            f"🔥 {horizon_en}[+100% Profit Ratchet Stop Raised] ${base} ({symbol})\n"
+                            f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                            f"• 🛡️ Stop locked at {fmt_price(stop_p)} (+{r_pct:.1f}%, min +65% / -12% trail)"
+                        ),
                     )
             elif max_fav >= 60.0 or t_item.get("ratchet60_alerted"):
                 ratchet_p = round_price_sig(max(entry_ref * 1.35, max_high * 0.85))
@@ -919,10 +1017,17 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     t_item["long_ratchet_armed_ts_ms"] = max(int(to_float(t_item.get("long_ratchet_armed_ts_ms"), 0)), peak_ts_ms if peak_ts_ms > 0 else now_ms)
                     just_armed_ratchet = True
                     r_pct = round((stop_p - entry_ref) / entry_ref * 100.0, 1)
-                    msgs.append(
-                        f"🛡️ {horizon_tag}[고수익 래칫(+60%+) 방어선 상향] ${base} ({symbol})\n"
-                        f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                        f"• 🛡️ 방어선을 최소 +35% / 고점 -15% 기준 {fmt_price(stop_p)}(+{r_pct:.1f}%)로 자동 승격 잠금합니다. (1H 종가 이탈 시 마감)"
+                    _push_alert(
+                        (
+                            f"🛡️ {horizon_tag}[고수익 래칫(+60%+) 방어선 상향] ${base} ({symbol})\n"
+                            f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                            f"• 🛡️ 방어선을 최소 +35% / 고점 -15% 기준 {fmt_price(stop_p)}(+{r_pct:.1f}%)로 자동 승격 잠금합니다. (1H 종가 이탈 시 마감)"
+                        ),
+                        (
+                            f"🛡️ {horizon_en}[+60% Profit Ratchet Stop Raised] ${base} ({symbol})\n"
+                            f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                            f"• 🛡️ Stop locked at {fmt_price(stop_p)} (+{r_pct:.1f}%, min +35% / -15% trail)"
+                        ),
                     )
         else:
             if (tp2_confirmed or t_item.get("tp2_hit")) and max_fav >= 25.0:
@@ -954,9 +1059,11 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 breach_c = to_float(breach_2["close"].iloc[0], last_closed_c)
                 if has_ratchet:
                     w_title = f"🔥 {horizon_tag}[고수익 래칫 방어선 최종 익절 완료]"
+                    e_title_2 = f"🔥 {horizon_en}[High-Profit Ratchet Final Take-Profit]"
                     w_body = None
                 elif tp2_confirmed:
                     w_title = f"🔒 {horizon_tag}[100% 최종 익절 완료]"
+                    e_title_2 = f"🔒 {horizon_en}[100% Final Take-Profit Complete]"
                     est_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
                     w_body = (
                         f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 익절 마감합니다.\n"
@@ -964,6 +1071,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     )
                 else:
                     w_title = f"🛡️ {horizon_tag}[수익 잠금(+{LONG_STAGE2_LOCK_PCT:.0f}% 방어) 마감]"
+                    e_title_2 = f"🛡️ {horizon_en}[Profit Lock (+{LONG_STAGE2_LOCK_PCT:.0f}%) Closed]"
                     w_body = None
                 return _close_by_defense(
                     breach_c,
@@ -974,6 +1082,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     active_stop=stop_p,
                     breach_tf_lbl=confirm_tf_lbl,
                     pm_win_extra=pm_win_payload,
+                    en_title=e_title_2,
                 )
 
         if not t_item.get("closed_alerted"):
@@ -989,10 +1098,11 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     breach_tf_lbl="장중 1m",
                     basis_override=em_2_lbl,
                     pm_win_extra=pm_win_payload,
+                    en_title=f"⚡ {horizon_en}[Emergency Profit-Lock Exit]",
                 )
 
         return {
-            "messages": msgs, "sl_record": None, "video_payload": None,
+            "messages": msgs, "message_markups": msg_markups, "sl_record": None, "video_payload": None,
             "pm_win_payload": pm_win_payload, "pm_sl_payload": None,
         }
 
@@ -1006,10 +1116,17 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     t_item["tp1_hit"] = True
                     if not t_item.get("tp1_alerted"):
                         t_item["tp1_alerted"] = True
-                        msgs.append(
-                            f"✅ {horizon_tag}[1차 저항선(TP1) 도달!] ${base} ({symbol})\n"
-                            f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                            f"• 🛡️ 방어선 본절(+{LONG_STAGE1B_BE_PCT:.1f}%) 상향 · 2차 목표가({fmt_price(tp2_p)}) 돌파를 추적합니다."
+                        _push_alert(
+                            (
+                                f"✅ {horizon_tag}[1차 저항선(TP1) 도달!] ${base} ({symbol})\n"
+                                f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                                f"• 🛡️ 방어선 본절(+{LONG_STAGE1B_BE_PCT:.1f}%) 상향 · 2차 목표가({fmt_price(tp2_p)}) 돌파를 추적합니다."
+                            ),
+                            (
+                                f"✅ {horizon_en}[TP1 Target Reached!] ${base} ({symbol})\n"
+                                f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                                f"• 🛡️ Stop raised to BE (+{LONG_STAGE1B_BE_PCT:.1f}%) | Tracking TP2 ({fmt_price(tp2_p)})"
+                            ),
                         )
 
             l1a_stop_p = round(entry_ref * (1.0 + float(LONG_STAGE1A_SL_PCT) / 100.0), 6)
@@ -1050,6 +1167,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                             win_close_type="BE_PROFIT",
                             active_stop=stop_p,
                             breach_tf_lbl="1H",
+                            en_title=f"🛡️ {horizon_en}[Breakeven Protection (+{LONG_STAGE1B_BE_PCT:.1f}%) Closed]",
                         )
                     return _build_sl_result(
                         breach_c,
@@ -1067,6 +1185,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                             active_stop=stop_p,
                             breach_tf_lbl="장중 1m",
                             basis_override=em_l1b[1],
+                            en_title=f"🛡️ {horizon_en}[Breakeven Protection (+{LONG_STAGE1B_BE_PCT:.1f}%) Closed]",
                         )
                 elif has_live_price and last_close > 0 and last_close <= round(entry_ref * 0.910, 6):
                     return _build_sl_result(
@@ -1099,10 +1218,22 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     if t_item.get("tp1_be_armed")
                     else f" · 15m 종가 완충({SHORT_TP1_BUFFER_SL_PCT:+.1f}%) 방어 가동"
                 )
-                msgs.append(
-                    f"✅ {horizon_tag}[1차 저항선(TP1) 도달!] ${base} ({symbol})\n"
-                    f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
-                    f"• 📈 100% 전량 홀딩하며 2차 목표가({fmt_price(tp2_p)}) 돌파를 기대합니다.{be_note}"
+                be_note_en = (
+                    f"BE (+{SHORT_TP1_BE_PCT:.1f}%) active"
+                    if t_item.get("tp1_be_armed")
+                    else f"Buffer ({SHORT_TP1_BUFFER_SL_PCT:+.1f}%) active"
+                )
+                _push_alert(
+                    (
+                        f"✅ {horizon_tag}[1차 저항선(TP1) 도달!] ${base} ({symbol})\n"
+                        f"• 포착금액 {fmt_price(entry_ref)} → 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                        f"• 📈 100% 전량 홀딩하며 2차 목표가({fmt_price(tp2_p)}) 돌파를 기대합니다.{be_note}"
+                    ),
+                    (
+                        f"✅ {horizon_en}[TP1 Target Reached!] ${base} ({symbol})\n"
+                        f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                        f"• 📈 Holding 100% for TP2 ({fmt_price(tp2_p)}) | {be_note_en}"
+                    ),
                 )
 
             if has_closed_bar and not t_item.get("closed_alerted"):
@@ -1122,6 +1253,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                                 win_close_type="BE_PROFIT",
                                 active_stop=stop_p,
                                 breach_tf_lbl=confirm_tf_lbl,
+                                en_title=f"🛡️ {horizon_en}[TP1 Breakeven (+{SHORT_TP1_BE_PCT:.1f}%) Closed]",
                             )
                 elif t_item.get("tp1_hit"):
                     buf_armed_ms = int(to_float(t_item.get("tp1_armed_ts_ms"), 0))
@@ -1150,6 +1282,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                             active_stop=stop_p,
                             breach_tf_lbl="장중 1m",
                             basis_override=em_s1b[1],
+                            en_title=f"🛡️ {horizon_en}[TP1 Breakeven (+{SHORT_TP1_BE_PCT:.1f}%) Closed]",
                         )
                 elif t_item.get("tp1_hit") and has_live_price and last_close > 0 and last_close <= round(entry_ref * 0.965, 6):
                     return _build_sl_result(
@@ -1181,10 +1314,17 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             t_item["bear_weak_trail_stop"] = max(to_float(t_item.get("bear_weak_trail_stop"), 0.0), tight_stop)
             just_armed_bear_trail = True
             t_pct = round((t_item["bear_weak_trail_stop"] - entry_ref) / entry_ref * 100.0, 1)
-            msgs.append(
-                f"🛡️ [BTC 약반등 약화 → 타이트 익절 보호 전환] ${base} ({symbol})\n"
-                f"• 포착금액 {fmt_price(entry_ref)} → 현재 +{live_gain_now:.1f}% (최고 +{max_fav:.1f}%)\n"
-                f"• BTC 하락장 내 재약화(15m {btc_15m_now:+.2f}% / 1H {btc_1h_now:+.2f}%) 감지: 고점 -2.0% · 최소 +1.5% 익절 방어선({fmt_price(t_item['bear_weak_trail_stop'])}, +{t_pct:.1f}%)을 가동합니다. (상승장 전환 시 자동 해제)"
+            _push_alert(
+                (
+                    f"🛡️ [BTC 약반등 약화 → 타이트 익절 보호 전환] ${base} ({symbol})\n"
+                    f"• 포착금액 {fmt_price(entry_ref)} → 현재 +{live_gain_now:.1f}% (최고 +{max_fav:.1f}%)\n"
+                    f"• BTC 하락장 내 재약화(15m {btc_15m_now:+.2f}% / 1H {btc_1h_now:+.2f}%) 감지: 고점 -2.0% · 최소 +1.5% 익절 방어선({fmt_price(t_item['bear_weak_trail_stop'])}, +{t_pct:.1f}%)을 가동합니다. (상승장 전환 시 자동 해제)"
+                ),
+                (
+                    f"🛡️ [BTC Bounce Weakening -> Tight Profit Lock] ${base} ({symbol})\n"
+                    f"• Entry {fmt_price(entry_ref)} -> Now +{live_gain_now:.1f}% (Peak +{max_fav:.1f}%)\n"
+                    f"• Tight stop active: {fmt_price(t_item['bear_weak_trail_stop'])} (+{t_pct:.1f}%, -2% trail / min +1.5%)"
+                ),
             )
 
         if t_item.get("bear_weak_trail_armed") and not just_armed_bear_trail:
@@ -1215,6 +1355,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     active_stop=new_bt_stop,
                     breach_tf_lbl=bt_tf_lbl,
                     pm_win_extra=pm_win_payload,
+                    en_title=f"🛡️ {horizon_en}[BTC Weak-Bounce Tight Take-Profit]",
                 )
 
     # [0단계]: 상위 방어단계 미진입 시 초기 고정 손절선 이탈 감시
@@ -1231,7 +1372,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         return _build_sl_result(sl_trig_price, sl_basis_override=f"비상 하드스탑(-{int(round(LONG_HARD_SL_PCT))}%) 즉시 손절")
 
     return {
-        "messages": msgs, "sl_record": None, "video_payload": None,
+        "messages": msgs, "message_markups": msg_markups, "sl_record": None, "video_payload": None,
         "pm_win_payload": None, "pm_sl_payload": None,
     }
 # === END OF FILE ===

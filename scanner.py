@@ -194,11 +194,12 @@ def send_telegram_reliable(text, reply_markup=None, parse_mode=None):
     url = clean_url(f"{SCHEME}api.telegram.org/bot{token}/sendMessage")
     cur_text = str(text)
     cur_pm = parse_mode
+    cur_markup = reply_markup
 
     for attempt in range(3):
         payload = {"chat_id": chat_id, "text": cur_text, "disable_web_page_preview": True}
-        if reply_markup:
-            payload["reply_markup"] = reply_markup
+        if cur_markup:
+            payload["reply_markup"] = cur_markup
         if cur_pm:
             payload["parse_mode"] = cur_pm
         try:
@@ -217,6 +218,9 @@ def send_telegram_reliable(text, reply_markup=None, parse_mode=None):
             if r.status_code == 400 and cur_pm:
                 cur_pm = None
                 cur_text = re.sub(r"</?(?:b|i|code|pre)>", "", cur_text)
+                continue
+            if r.status_code == 400 and cur_markup is not None:
+                cur_markup = None
                 continue
             if r.status_code in (400, 401, 403, 413):
                 break
@@ -1227,9 +1231,12 @@ def main(scan_long_term=True):
                         pending_pm_sls.append(out["pm_sl_payload"])
                     sync_episode_ledger(signal_episodes, s, tracked[s], sl_history)
                     out_msgs = (out or {}).get("messages", [])
+                    out_markups = (out or {}).get("message_markups") or []
                     if out_msgs:
                         emitted_syms.append(s)
-                        pending_msgs.extend(out_msgs)
+                        for m_idx, m_txt in enumerate(out_msgs):
+                            m_mk = out_markups[m_idx] if m_idx < len(out_markups) else None
+                            pending_msgs.append((m_txt, m_mk))
                     if out and out.get("video_payload"):
                         pending_videos.append(out["video_payload"])
                 except Exception as e:
@@ -1253,8 +1260,15 @@ def main(scan_long_term=True):
         save_state(state)
         if pending_msgs:
             if _ensure_synced_before_alert(state_ref=state):
-                for m in pending_msgs:
-                    send_telegram_reliable(m)
+                for m_item in pending_msgs:
+                    if isinstance(m_item, tuple):
+                        m_txt, m_mk = m_item
+                        if m_mk:
+                            send_telegram_reliable(m_txt, reply_markup=m_mk)
+                        else:
+                            send_telegram_reliable(m_txt)
+                    else:
+                        send_telegram_reliable(m_item)
                     sent_count += 1
                 for vp in pending_videos:
                     if _send_profit_replay_video(vp, notify_error=True):
