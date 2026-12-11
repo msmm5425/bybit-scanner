@@ -3334,6 +3334,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertNotIn("abcd1234efgh5678", redacted)
 
         # PC용 이메일(ZIP + 다국어 복사 페이지 URL) 자동 발송·미설정 스킵·18MB 초과 안전 폴백 검증
+        import copy_master
         import smtplib
         import notifier
         mk_sample = copy_master.build_multilang_copy_reply_markup({"m": "signal", "sym": "BTCUSDT", "l": {"ja": {"t": "T", "d": "D", "g": "g"}}})
