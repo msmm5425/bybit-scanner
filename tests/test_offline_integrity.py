@@ -2804,7 +2804,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             for wf_name, must_tokens in (
                 ("test_v2_media.yml", ("workflow_dispatch", "video_signal_v2.py", "default: 'en'", "rm -rf snapshots audio_recipes", "STRATEGY_PARAMS_JSON")),
-                ("weekly_video_report.yml", ("07 0 * * 1", "workflow_dispatch", "lightweight-charts.standalone.production.js", "--lang", "default: 'en'", "rm -rf weekly_outputs", "STRATEGY_PARAMS_JSON")),
+                ("weekly_video_report.yml", ("external_cron", "workflow_dispatch", "lightweight-charts.standalone.production.js", "--lang", "default: 'en'", "rm -rf weekly_outputs", "STRATEGY_PARAMS_JSON")),
                 ("mla_dub_pack.yml", ("workflow_dispatch", "mla_audio_builder.py", "rm -rf mla_outputs", "ja,de,zh_tw,es,ar,fr,ru,pt_br")),
             ):
                 wf_path = os.path.join(repo_root, ".github", "workflows", wf_name)
@@ -2826,9 +2826,10 @@ class TestOfflineIntegrity(unittest.TestCase):
         import postmortem
         import api
 
-        # 1) scan.yml 4시간 6교대 비정시 분산 스케줄 & 230분(13800초) 예산 검증
+        # 1) scan.yml 외부 크론(external_cron) 전담 + 중복 GitHub schedule 제거 + 230분(13800초) 예산 검증
         scan_yml_txt = (REPO_ROOT / ".github" / "workflows" / "scan.yml").read_text(encoding="utf-8")
-        self.assertIn("cron: '11 0,4,8,12,16,20 * * *'", scan_yml_txt)
+        self.assertIn("external_cron", scan_yml_txt)
+        self.assertNotIn("\n  schedule:\n", scan_yml_txt)
         self.assertIn("timeout-minutes: 255", scan_yml_txt)
         sig = inspect.signature(scanner.run_loop_mode)
         self.assertLessEqual(sig.parameters["max_budget_sec"].default, 14100)
@@ -2955,14 +2956,15 @@ class TestOfflineIntegrity(unittest.TestCase):
         gate = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gate)
 
-        # 1) 4개 스케줄 워크플로우에 비정시 분산 백업 크론 + permissions: {} 최소권한 + gate 잡 + job concurrency 분리 적용 확인
+        # 1) 4개 정기 워크플로우에 외부 크론(external_cron) 전담(중복 GitHub schedule 제거) + permissions: {} 최소권한 + gate 잡 + job concurrency 분리 적용 확인
         for wf_name, must_tokens in (
-            ("scan.yml", ("permissions: {}", "actions: read", "cron: '11 0,4,8,12,16,20 * * *'", "cron: '47 0,4,8,12,16,20 * * *'", "cron: '23 1,5,9,13,17,21 * * *'", "cron: '07 2,6,10,14,18,22 * * *'", "cron: '41 2,6,10,14,18,22 * * *'", "actions_gate.py --mode scan --workflow scan.yml --min-start-gap-min 215", "needs: gate", "bybit-scanner-media-test", "bybit-scanner-main", "fetch-depth: 20")),
-            ("binance_daily.yml", ("permissions: {}", "actions: read", "cron: '53 23 * * *'", "cron: '23 1 * * *'", "cron: '07 4 * * *'", "cron: '41 7 * * *'", "actions_gate.py --mode daily", "needs: gate", "fetch-depth: 50")),
-            ("weekly_report.yml", ("permissions: {}", "actions: read", "cron: '53 14 * * 0'", "cron: '23 16 * * 0'", "cron: '07 19 * * 0'", "cron: '41 22 * * 0'", "actions_gate.py --mode weekly", "needs: gate")),
-            ("weekly_video_report.yml", ("permissions: {}", "actions: read", "cron: '07 0 * * 1'", "cron: '37 1 * * 1'", "cron: '11 4 * * 1'", "cron: '47 7 * * 1'", "actions_gate.py --mode weekly", "needs: gate")),
+            ("scan.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode scan --workflow scan.yml --min-start-gap-min 215", "needs: gate", "bybit-scanner-media-test", "bybit-scanner-main", "fetch-depth: 20")),
+            ("binance_daily.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode daily", "needs: gate", "fetch-depth: 50")),
+            ("weekly_report.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode weekly", "needs: gate")),
+            ("weekly_video_report.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode weekly", "needs: gate")),
         ):
             txt = (REPO_ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            self.assertNotIn("\n  schedule:\n", txt, f"{wf_name} should not keep duplicate GitHub schedule")
             for tok in must_tokens:
                 self.assertIn(tok, txt, f"{wf_name} missing {tok}")
 

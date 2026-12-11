@@ -2,12 +2,7 @@ name: Weekly Performance Report
 run-name: Weekly Performance Report [${{ github.event_name == 'workflow_dispatch' && (inputs.trigger_source || 'manual') || github.event_name }}]
 
 on:
-  schedule:
-    # 매주 일요일 23:53 KST 주력 + 비정시 분산 백업 3슬롯(월 01:23, 04:07, 07:41 KST) — 주간 1회 성공 시 gate가 스킵
-    - cron: '53 14 * * 0'
-    - cron: '23 16 * * 0'
-    - cron: '07 19 * * 0'
-    - cron: '41 22 * * 0'
+  # 주간 리포트는 cron-job.org(workflow_dispatch, trigger_source=external_cron)에서 정시 전담
   workflow_dispatch:
     inputs:
       trigger_source:

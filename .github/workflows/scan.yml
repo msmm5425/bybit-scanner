@@ -1,13 +1,8 @@
 name: Bybit Multi-Timeframe Scanner
 
 on:
-  schedule:
-    # 24시간 6교대(3시간 50분 릴레이) + 5개 비정시 분산 백업 크론 (정각 :00/:30 혼잡 회피, 36~44분 간격 자동 복구 · 중복 시 gate가 3초 만에 스킵)
-    - cron: '11 0,4,8,12,16,20 * * *'
-    - cron: '47 0,4,8,12,16,20 * * *'
-    - cron: '23 1,5,9,13,17,21 * * *'
-    - cron: '07 2,6,10,14,18,22 * * *'
-    - cron: '41 2,6,10,14,18,22 * * *'
+  # 24시간 정시 실행은 cron-job.org(workflow_dispatch, trigger_source=external_cron)에서 전담
+  # (GitHub 무료 schedule 크론의 지연 누적·중복 스킵 제거, actions_gate.py 중복 차단 유지)
   workflow_dispatch:
     inputs:
       test_video:

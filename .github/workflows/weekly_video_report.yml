@@ -2,12 +2,7 @@ name: Weekly 16:9 Video Report (Monday & TOP 3)
 run-name: Weekly 16:9 Video Report (${{ inputs.mode || 'monday' }}) [${{ github.event_name == 'workflow_dispatch' && (inputs.trigger_source || 'manual') || github.event_name }}]
 
 on:
-  schedule:
-    # 매주 월요일 09:07 KST 주력 + 비정시 분산 백업 3슬롯(10:37, 13:11, 16:47 KST) — 주간 1회 성공 시 gate가 스킵
-    - cron: '07 0 * * 1'
-    - cron: '37 1 * * 1'
-    - cron: '11 4 * * 1'
-    - cron: '47 7 * * 1'
+  # 주간 16:9 영상 리포트는 cron-job.org(workflow_dispatch, trigger_source=external_cron)에서 정시 전담
   workflow_dispatch:
     inputs:
       mode:

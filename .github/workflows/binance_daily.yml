@@ -1,12 +1,7 @@
 name: Bybit Top 5 Daily DNA Learner
 
 on:
-  schedule:
-    # 매일 08:53 KST 주력 + 비정시 분산 백업 3슬롯(10:23, 13:07, 16:41 KST) — 금일(KST) 완료 시 gate가 3초 스킵
-    - cron: '53 23 * * *'
-    - cron: '23 1 * * *'
-    - cron: '07 4 * * *'
-    - cron: '41 7 * * *'
+  # 일일 DNA 학습은 cron-job.org(workflow_dispatch, trigger_source=external_cron)에서 정시 전담
   workflow_dispatch:
     inputs:
       trigger_source:
