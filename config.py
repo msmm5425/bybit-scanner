@@ -250,7 +250,7 @@ _LOG_BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._-]{10,}", re.IGNORECASE)
 _LOG_GH_PAT_RE = re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}\b|\bgithub_pat_[A-Za-z0-9_]{16,}\b")
 _LOG_JSON_PARAM_RE = re.compile(r"(STRATEGY_PARAMS_JSON\s*[=:]\s*)\{[^}]*\}", re.IGNORECASE)
 _LOG_SECRET_KV_RE = re.compile(
-    r"""(["']?(?:STRATEGY_PARAMS_JSON|TELEGRAM_BOT_TOKEN|TELEGRAM_TOKEN|TELEGRAM_CHAT_ID|CHAT_ID|BYBIT_PROXY_URL|GH_TOKEN|GITHUB_TOKEN|authorization)["']?\s*[=:]\s*)(?:["'][^"'\r\n]*["']|\S+)""",
+    r"""(["']?(?:STRATEGY_PARAMS_JSON|TELEGRAM_BOT_TOKEN|TELEGRAM_TOKEN|TELEGRAM_CHAT_ID|CHAT_ID|BYBIT_PROXY_URL|GH_TOKEN|GITHUB_TOKEN|SMTP_PASS|GMAIL_APP_PASSWORD|SMTP_USER|EMAIL_TO|authorization)["']?\s*[=:]\s*)(?:["'][^"'\r\n]*["']|\S+)""",
     re.IGNORECASE,
 )
 
@@ -273,6 +273,10 @@ def sanitize_public_log(text):
         "CHAT_ID",
         "BYBIT_PROXY_URL",
         "STRATEGY_PARAMS_JSON",
+        "SMTP_PASS",
+        "GMAIL_APP_PASSWORD",
+        "SMTP_USER",
+        "EMAIL_TO",
         "GH_TOKEN",
         "GITHUB_TOKEN",
     ):

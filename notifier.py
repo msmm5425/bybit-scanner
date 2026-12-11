@@ -498,4 +498,147 @@ def send_telegram_document(
             print(f"[sendDocument 예외 {attempt + 1}/3] {sanitize_public_log(e)[:180]}")
         time.sleep(1.5)
     return False
+
+
+def extract_copy_page_url(reply_markup):
+    """텔레그램 인라인 버튼(reply_markup)에서 8개국 다국어 복사 페이지 URL(copy.html#...) 추출."""
+    if not isinstance(reply_markup, dict):
+        return ""
+    rows = reply_markup.get("inline_keyboard") or []
+    first_url = ""
+    for row in rows:
+        if not isinstance(row, list):
+            continue
+        for btn in row:
+            if not isinstance(btn, dict):
+                continue
+            u = str(btn.get("url") or "").strip()
+            if not u:
+                continue
+            if "copy.html" in u:
+                return u
+            if not first_url and "studio.youtube.com" not in u and "yt.html" not in u:
+                first_url = u
+    return first_url
+
+
+def send_email_mla_pack(
+    label,
+    copy_page_url="",
+    zip_bytes=b"",
+    zip_filename="bcs_mla_pack.zip",
+    counts=None,
+    audio_langs=None,
+    is_test=False,
+):
+    """
+    PC 업로드용 Gmail/Naver SMTP 자동 발송:
+    - 다국어 복사 페이지 URL + 다국어 자막·더빙 ZIP 첨부만 깔끔하게 발송 (영상 MP4 미첨부)
+    - SMTP_USER / SMTP_PASS 시크릿 미설정 시 무음 스킵 (기존 텔레그램 파이프라인 무영향)
+    - Gmail 25MB(Base64 포함 실첨부 약 18MB) 초과 시 ZIP 첨부 생략 후 URL만 안전 발송
+    """
+    import html as _html
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+
+    smtp_user = (os.getenv("SMTP_USER") or os.getenv("GMAIL_USER") or "").strip()
+    smtp_pass = (os.getenv("SMTP_PASS") or os.getenv("GMAIL_APP_PASSWORD") or "").strip()
+    if not smtp_user or not smtp_pass:
+        return False
+
+    email_to = (os.getenv("EMAIL_TO") or smtp_user).strip()
+    if not email_to:
+        return False
+
+    smtp_host = (os.getenv("SMTP_HOST") or "").strip()
+    if not smtp_host:
+        smtp_host = "smtp.naver.com" if smtp_user.lower().endswith("@naver.com") else "smtp.gmail.com"
+    try:
+        smtp_port = int(os.getenv("SMTP_PORT") or 465)
+    except Exception:
+        smtp_port = 465
+
+    test_tag = "[테스트] " if is_test else ""
+    safe_label = str(label or "B.C.S").strip()
+    subject = f"{test_tag}[B.C.S] {safe_label} 다국어 업로드 팩"
+
+    c_map = counts if isinstance(counts, dict) else {}
+    langs_str = ", ".join(str(x) for x in (audio_langs or [])) or "8개국"
+    zbytes = bytes(zip_bytes or b"")
+    zname = str(zip_filename or "bcs_mla_pack.zip").strip() or "bcs_mla_pack.zip"
+    mb = len(zbytes) / (1024 * 1024) if zbytes else 0.0
+    max_raw_bytes = 18 * 1024 * 1024  # Gmail 25MB 한도 (Base64 +33% 감안 18MB 안전선)
+    can_attach_zip = bool(zbytes and len(zbytes) <= max_raw_bytes)
+    zip_too_large = bool(zbytes and len(zbytes) > max_raw_bytes)
+
+    url_clean = str(copy_page_url or "").strip()
+    url_line_txt = url_clean if url_clean else "(복사 페이지 URL 없음 — 텔레그램 버튼 확인)"
+    if can_attach_zip:
+        zip_note_txt = f"첨부 파일: {zname} ({mb:.1f} MB | 더빙 {c_map.get('audio', 0)}개국: {langs_str} | 자막 {c_map.get('srt', 0)}개국 .srt)"
+    elif zip_too_large:
+        zip_note_txt = f"첨부 생략: {zname} ({mb:.1f} MB > Gmail 18MB 안전 한도) — 압축파일은 텔레그램에서 다운로드해 주세요."
+    else:
+        zip_note_txt = "첨부 파일: 없음"
+
+    plain_body = (
+        f"[B.C.S PC 업로드용 다국어 팩] {safe_label}\n\n"
+        f"1) 8개국 다국어 제목·설명·태그 복사 페이지 (PC 브라우저에서 클릭):\n"
+        f"{url_line_txt}\n\n"
+        f"2) YouTube 스튜디오 (PC):\n"
+        f"https://studio.youtube.com\n\n"
+        f"3) 압축파일 안내:\n"
+        f"{zip_note_txt}\n"
+    )
+
+    btn_html = (
+        f'<p style="margin:18px 0;">'
+        f'<a href="{_html.escape(url_clean, quote=True)}" target="_blank" '
+        f'style="display:inline-block;padding:12px 22px;background:#1a73e8;color:#ffffff;'
+        f'text-decoration:none;border-radius:8px;font-weight:700;font-size:15px;">'
+        f'🌍 8개국 다국어 복사 페이지 열기</a>'
+        f' &nbsp; '
+        f'<a href="https://studio.youtube.com" target="_blank" '
+        f'style="display:inline-block;padding:12px 18px;background:#cc0000;color:#ffffff;'
+        f'text-decoration:none;border-radius:8px;font-weight:700;font-size:15px;">'
+        f'▶️ YouTube 스튜디오</a>'
+        f'</p>'
+        if url_clean
+        else ""
+    )
+    html_body = (
+        f'<div style="font-family:Segoe UI,Apple SD Gothic Neo,Malgun Gothic,sans-serif;line-height:1.6;color:#202124;">'
+        f'<h2 style="margin:0 0 10px 0;">{_html.escape(subject)}</h2>'
+        f'{btn_html}'
+        f'<p style="margin:10px 0;font-size:13px;color:#5f6368;">{_html.escape(zip_note_txt)}</p>'
+        + (
+            f'<p style="margin:10px 0;font-size:12px;word-break:break-all;color:#5f6368;">'
+            f'직접 링크: <a href="{_html.escape(url_clean, quote=True)}">{_html.escape(url_clean)}</a></p>'
+            if url_clean
+            else ""
+        )
+        + '</div>'
+    )
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = smtp_user
+    msg["To"] = email_to
+    msg.set_content(plain_body, charset="utf-8")
+    msg.add_alternative(html_body, subtype="html", charset="utf-8")
+    if can_attach_zip:
+        msg.add_attachment(zbytes, maintype="application", subtype="zip", filename=zname)
+
+    ctx = ssl.create_default_context()
+    for attempt in range(2):
+        try:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=45, context=ctx) as server:
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+            print(f"[Email MLA 발송 완료] {safe_label} ({zname}, {mb:.1f}MB, attach={can_attach_zip})")
+            return True
+        except Exception as e:
+            print(f"[Email MLA 발송 오류 {attempt + 1}/2] {sanitize_public_log(e)[:180]}")
+            time.sleep(1.5)
+    return False
 # === END OF FILE ===

@@ -2371,11 +2371,14 @@ def _dispatch_report_to_telegram(res):
             parse_mode="HTML",
         )
     if isinstance(res.get("mla"), dict):
+        ext_url = getattr(notifier, "extract_copy_page_url", None)
+        copy_url = ext_url(unified_copy.get("reply_markup")) if callable(ext_url) else ""
         status["zip_sent"] = bool(send_mla_pack_zip_to_telegram(
             res["mla"],
             label_prefix=f"B.C.S {mode_kor}",
             zip_name=f"{mode}_youtube_mla_dub_srt_pack.zip",
             notif_mod=notifier,
+            copy_page_url=copy_url,
         ))
     return status
 

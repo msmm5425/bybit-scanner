@@ -3328,9 +3328,64 @@ class TestOfflineIntegrity(unittest.TestCase):
             config.STRATEGY_EXTRA_PARAMS.clear()
             config.apply_strategy_params_override(orig_params)
 
-        redacted = config.sanitize_public_log("err bot123456:ABCDEF1234567890 STRATEGY_PARAMS_JSON={secret}")
+        redacted = config.sanitize_public_log("err bot123456:ABCDEF1234567890 STRATEGY_PARAMS_JSON={secret} SMTP_PASS=abcd1234efgh5678")
         self.assertNotIn("ABCDEF1234567890", redacted)
         self.assertNotIn("{secret}", redacted)
+        self.assertNotIn("abcd1234efgh5678", redacted)
+
+        # PC용 이메일(ZIP + 다국어 복사 페이지 URL) 자동 발송·미설정 스킵·18MB 초과 안전 폴백 검증
+        import smtplib
+        import notifier
+        mk_sample = copy_master.build_multilang_copy_reply_markup({"m": "signal", "sym": "BTCUSDT", "l": {"ja": {"t": "T", "d": "D", "g": "g"}}})
+        ext_u = notifier.extract_copy_page_url(mk_sample)
+        self.assertIn("copy.html#", ext_u)
+        with mock.patch.dict(os.environ, {"SMTP_USER": "", "SMTP_PASS": "", "GMAIL_USER": "", "GMAIL_APP_PASSWORD": ""}, clear=False):
+            self.assertFalse(notifier.send_email_mla_pack("$BTC 포착영상", copy_page_url=ext_u, zip_bytes=b"PK\x03\x04test"))
+        sent_msgs = []
+        class _FakeSMTP:
+            def __init__(self, host, port, timeout=None, context=None):
+                self.host, self.port = host, port
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def login(self, u, p):
+                self.user = u
+            def send_message(self, m):
+                sent_msgs.append((self.host, self.port, m))
+        with (
+            mock.patch.dict(os.environ, {"SMTP_USER": "test@gmail.com", "SMTP_PASS": "apppass16chars00", "EMAIL_TO": ""}, clear=False),
+            mock.patch.object(smtplib, "SMTP_SSL", _FakeSMTP),
+        ):
+            ok_mail = notifier.send_email_mla_pack(
+                "$BTC 포착영상",
+                copy_page_url=ext_u,
+                zip_bytes=b"PK\x03\x04zipdata",
+                zip_filename="btc_pack.zip",
+                counts={"audio": 8, "srt": 9},
+                audio_langs=["ja", "de"],
+            )
+            self.assertTrue(ok_mail)
+            self.assertEqual(len(sent_msgs), 1)
+            h_used, p_used, em_obj = sent_msgs[0]
+            self.assertEqual((h_used, p_used), ("smtp.gmail.com", 465))
+            self.assertEqual(em_obj["To"], "test@gmail.com")
+            self.assertIn(ext_u, em_obj.get_body(preferencelist=("plain",)).get_content())
+            self.assertIn(ext_u, em_obj.get_body(preferencelist=("html",)).get_content())
+            atts = list(em_obj.iter_attachments())
+            self.assertEqual(len(atts), 1)
+            self.assertEqual(atts[0].get_filename(), "btc_pack.zip")
+            # >18MB 초과 시 ZIP 첨부 생략 후 URL만 안전 발송 검증
+            ok_big = notifier.send_email_mla_pack(
+                "B.C.S 익절 TOP 3",
+                copy_page_url=ext_u,
+                zip_bytes=b"0" * (19 * 1024 * 1024),
+                zip_filename="huge.zip",
+            )
+            self.assertTrue(ok_big)
+            self.assertEqual(len(list(sent_msgs[1][2].iter_attachments())), 0)
+        for wf_nm in ("scan.yml", "weekly_video_report.yml", "test_v2_media.yml", "mla_dub_pack.yml"):
+            self.assertIn("SMTP_PASS:", (REPO_ROOT / ".github" / "workflows" / wf_nm).read_text(encoding="utf-8"))
 
         # 전 워크플로우 pull_request·upload-artifact 완전 부재 + 경량 인코딩 기본값 검증
         for wf_file in (REPO_ROOT / ".github" / "workflows").glob("*.yml"):

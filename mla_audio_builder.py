@@ -580,8 +580,8 @@ def build_mla_pack_zip_bytes(pack_res, zip_name="", include_meta=False):
     return buf.getvalue(), zip_name, {"audio": audio_cnt, "srt": srt_cnt, "meta": has_meta, "html": has_html}
 
 
-def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_mod=None, is_test=False):
-    """8개국 더빙(.mp3) + 9개국 자막(.srt · 영문 유지 · UTF-8 BOM) 통합 ZIP 전송 (메타는 PC/모바일 복사 페이지 전용)"""
+def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_mod=None, is_test=False, copy_page_url=""):
+    """8개국 더빙(.mp3) + 9개국 자막(.srt · 영문 유지 · UTF-8 BOM) 통합 ZIP 텔레그램 + PC용 이메일 전송"""
     ntf = notif_mod or notifier
     zip_bytes, zname, counts = build_mla_pack_zip_bytes(pack_res, zip_name=zip_name)
     if not zip_bytes:
@@ -591,14 +591,27 @@ def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_
         return False
     mb = len(zip_bytes) / (1024 * 1024)
     test_tag = "🧪 [테스트] " if is_test else ""
-    audio_langs = ", ".join(sorted((pack_res.get("audio_files") or {}).keys())) or "없음"
+    audio_langs_list = sorted((pack_res.get("audio_files") or {}).keys())
+    audio_langs = ", ".join(audio_langs_list) or "없음"
     cap = (
         f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
         f"• 🎙️ 더빙 오디오({counts['audio']}개국·한국어 제외): {audio_langs}\n"
         f"• 💬 자막 파일({counts['srt']}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
         f"• 📋 8개국 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
     )
-    return bool(send_doc(zip_bytes, filename=zname, caption_text=cap, mime_type="application/zip"))
+    tg_ok = bool(send_doc(zip_bytes, filename=zname, caption_text=cap, mime_type="application/zip"))
+    send_mail = getattr(ntf, "send_email_mla_pack", None) or getattr(notifier, "send_email_mla_pack", None)
+    if callable(send_mail):
+        send_mail(
+            label=label_prefix or "B.C.S",
+            copy_page_url=copy_page_url,
+            zip_bytes=zip_bytes,
+            zip_filename=zname,
+            counts=counts,
+            audio_langs=audio_langs_list,
+            is_test=is_test,
+        )
+    return tg_ok
 
 
 def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path, lang):

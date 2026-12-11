@@ -1824,11 +1824,12 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
     mla_zip = out.get("mla_zip_bytes")
     if mla_zip:
         send_doc = getattr(ntf, "send_telegram_document", None) or getattr(_notif_default, "send_telegram_document", None)
+        counts = out.get("mla_counts") or {}
+        langs_list = out.get("mla_audio_langs") or []
+        langs_txt = ", ".join(langs_list) or "없음"
+        mb = len(mla_zip) / (1024 * 1024)
+        zname = out.get("mla_zip_filename") or f"{str(base_lbl).lower()}_signal_mla_dub_srt_pack.zip"
         if callable(send_doc):
-            counts = out.get("mla_counts") or {}
-            langs_txt = ", ".join(out.get("mla_audio_langs") or []) or "없음"
-            mb = len(mla_zip) / (1024 * 1024)
-            zname = out.get("mla_zip_filename") or f"{str(base_lbl).lower()}_signal_mla_dub_srt_pack.zip"
             zcap = (
                 f"{test_tag}🌍 [${base_lbl} 포착영상 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
                 f"• 🎙️ 더빙 오디오({counts.get('audio', 0)}개국·한국어 제외): {langs_txt}\n"
@@ -1836,6 +1837,19 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
                 f"• 📋 8개국 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
             )
             send_doc(mla_zip, filename=zname, caption_text=zcap, mime_type="application/zip")
+        send_mail = getattr(ntf, "send_email_mla_pack", None) or getattr(_notif_default, "send_email_mla_pack", None)
+        ext_url = getattr(_notif_default, "extract_copy_page_url", None)
+        if callable(send_mail):
+            copy_url = ext_url(tg_bundle.get("multilang_reply_markup")) if callable(ext_url) else ""
+            send_mail(
+                label=f"${base_lbl} 포착영상",
+                copy_page_url=copy_url,
+                zip_bytes=mla_zip,
+                zip_filename=zname,
+                counts=counts,
+                audio_langs=langs_list,
+                is_test=is_test,
+            )
     tg_bundle["_video_sent"] = vid_ok
     return tg_bundle
 

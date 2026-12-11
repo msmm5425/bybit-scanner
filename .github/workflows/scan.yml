@@ -107,6 +107,9 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
           STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: python scanner.py --test-chart
 
       - name: Run Replay Video Test (if selected)
@@ -228,4 +231,7 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
           STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: python scanner.py --loop
