@@ -292,7 +292,10 @@ def _evaluate_weekly_daily_pro_filter(
             ppo1w_bear_accel = (p1w_now < 0.0) and (p1w_now < s1w_now) and (h1w_now < h1w_prev)
 
     if mode == "LONG":
-        # [상위 프레임 포착 지원 모드] 역배열·30일 신저가 일괄 차단을 제거하고 1W·1D 반전/추세 정렬을 가점으로 반영
+        # [상위 프레임 포착 지원 모드] 역배열·30일 신저가 차단 제거, 단 주봉 고점 피뢰침 설거지 직후는 차단 유지
+        if has_1w and weekly_blowoff_top:
+            out.update({"allow": False, "block_reason": "1W 주봉 고점 피뢰침 설거지 직후"})
+            return out
         if has_1w:
             if ppo1w_zero_up:
                 out["score_adj"] += 4
@@ -351,7 +354,10 @@ def _evaluate_weekly_daily_pro_filter(
         out["score_adj"] = int(min(5, out["score_adj"]))
         return out
 
-    # [단기 상위 프레임(1W·1D) 포착 지원 모드] 역배열·30일 신저가 차단 및 감점 완전 삭제 → 상승·바닥 반전 시 가점 부여
+    # [단기 상위 프레임(1W·1D) 포착 지원 모드] 역배열·30일 신저가 차단/감점 삭제, 단 주봉 고점 피뢰침 설거지는 차단 유지
+    if has_1w and weekly_blowoff_top:
+        out.update({"allow": False, "block_reason": "1W 주봉 고점 피뢰침 설거지 차단"})
+        return out
     if has_1w and has_1d:
         if (weekly_bull_trend or ppo1w_zero_up) and (daily_bull or ppo1d_zero_up):
             out["score_adj"] = 3

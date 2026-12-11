@@ -448,6 +448,7 @@ def _calc_alt_btc_rs_and_beta(df_1h, btc_df_1h):
 
 def _check_5m_mss_trigger(symbol):
     df_5m = fetch_klines(symbol, interval="5", limit=36)
+    df_5m = trim_unclosed_candle(df_5m, 300_000)
     if df_5m is None or df_5m.empty or len(df_5m) < 12:
         return None
 
@@ -520,10 +521,16 @@ def _calculate_resistance_based_tps(price, df_15m, df_1h, conservative_scale=1.0
     p3_pct, lbl3 = tp3_pool[len(tp3_pool) // 2] if tp3_pool else (float(np.clip(p2_pct * 1.45 + 1.2, tp3_min, 30.0)), "Fib 1.618 클라이맥스")
 
     if conservative_scale < 0.99:
-        p1_pct = max(6.5, p1_pct * conservative_scale)
-        p2_pct = max(p1_pct + 4.5, p2_pct * conservative_scale)
-        lbl1 = f"{lbl1}·보수적"
-        lbl2 = f"{lbl2}·보수적"
+        is_bear_cons = conservative_scale <= 0.82
+        p1_floor = 4.8 if is_bear_cons else 6.5
+        p1_pct = max(p1_floor, p1_pct * conservative_scale)
+        p2_pct = max(p1_pct + (4.0 if is_bear_cons else 4.5), p2_pct * conservative_scale)
+        tag_c = "약반등보수" if is_bear_cons else "보수적"
+        lbl1 = f"{lbl1}·{tag_c}"
+        lbl2 = f"{lbl2}·{tag_c}"
+        if is_bear_cons:
+            p3_pct = max(p2_pct + 5.0, p3_pct * conservative_scale)
+            lbl3 = f"{lbl3}·{tag_c}"
 
     p1_pct, p2_pct, p3_pct = round(float(p1_pct), 1), round(float(p2_pct), 1), round(float(p3_pct), 1)
     tps = [
@@ -586,14 +593,19 @@ def analyze_symbol(
     if df_15m.empty or len(df_15m) < 35 or df_1h.empty or len(df_1h) < 20:
         return None
 
-    # 실시간 형성 중인 5분·15분·1시간봉 즉시 반영 (상승 초입 선행 포착)
+    live_price_tick = to_float(df_15m["close"].iloc[-1], price)
+    # 5분·15분봉은 확정 마감봉 유지 (피뢰침 가짜돌파 차단), 1H는 실시간 형성 봉 유지 (59분 지연 제거)
+    df_15m = trim_unclosed_candle(df_15m, 900_000)
+    if df_15m.empty or len(df_15m) < 35:
+        return None
+
     closes = df_15m["close"].astype(float)
     highs = df_15m["high"].astype(float)
     lows = df_15m["low"].astype(float)
     opens = df_15m["open"].astype(float)
     vols = df_15m["volume"].astype(float).fillna(0.0)
 
-    price = to_float(closes.iloc[-1], price)
+    price = live_price_tick if live_price_tick > 0 else to_float(closes.iloc[-1], price)
 
     hi_24_chk = to_float(highs.iloc[-96:].max(), price)
     lo_24_chk = to_float(lows.iloc[-96:].min(), price)
@@ -1414,7 +1426,9 @@ def analyze_symbol(
     )
     best = verified_candidates[0]
 
-    tp_scale = 0.88 if oi_q["squeeze_warn"] else 1.0
+    # BTC 큰 하락(BTC_BEAR_MACRO) 약반등 포착 단기 종목은 TP 0.78배 보수적 산출
+    is_bear_bounce_entry = bool(is_bear_macro)
+    tp_scale = 0.78 if is_bear_bounce_entry else (0.88 if oi_q["squeeze_warn"] else 1.0)
     tps, tp_pcts, tp_labels = _calculate_resistance_based_tps(price, df_15m, df_1h, conservative_scale=tp_scale)
     stop_price = round_price_sig(price * (1.0 - FIXED_SL_PCT / 100.0))
     final_htf_status = f"{best['htf_tag']} · {htf_status}" if best.get("htf_tag") else htf_status
@@ -1425,6 +1439,7 @@ def analyze_symbol(
         "track_type": best["track_type"],
         "is_long_term": False,
         "macro_regime": macro_regime,
+        "bear_bounce_entry": is_bear_bounce_entry,
         "position_horizon": "단기·스윙 포지션",
         "track_title": best["track_title"],
         "score": best["score"],

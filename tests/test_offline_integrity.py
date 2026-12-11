@@ -743,8 +743,91 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertTrue(mtf_long["allow"])
         self.assertGreaterEqual(mtf_long["score_adj"], 0)
         self.assertEqual(analyzer._get_session_adjustment(), (0, ""))
-        self.assertNotIn("trim_unclosed_candle(df_15m", inspect.getsource(analyzer.analyze_symbol))
-        self.assertNotIn("trim_unclosed_candle(df_5m", inspect.getsource(analyzer._check_5m_mss_trigger))
+        self.assertIn("trim_unclosed_candle(df_5m", inspect.getsource(analyzer._check_5m_mss_trigger))
+        self.assertIn("trim_unclosed_candle(df_15m", inspect.getsource(analyzer.analyze_symbol))
+        self.assertNotIn("trim_unclosed_candle(df_1h", inspect.getsource(analyzer.analyze_symbol))
+
+        # 주봉 설거지(weekly_blowoff_top) 차단 복원 검증
+        df1w_blowoff = pd.DataFrame({
+            "open": [10.0, 10.2, 10.4, 10.6, 12.8],
+            "high": [10.4, 10.6, 10.8, 11.0, 16.0],
+            "low": [9.8, 10.0, 10.2, 10.4, 12.0],
+            "close": [10.2, 10.4, 10.6, 10.8, 12.2],
+            "volume": [1000.0, 1000.0, 1000.0, 1000.0, 5000.0],
+        })
+        self.assertFalse(track_longterm._evaluate_weekly_daily_pro_filter(12.2, df1d_rebound, df1w_blowoff, mode="SHORT")["allow"])
+        self.assertFalse(track_longterm._evaluate_weekly_daily_pro_filter(12.2, df1d_rebound, df1w_blowoff, mode="LONG")["allow"])
+
+        # BTC_BEAR_MACRO 보수적 TP(0.78x) 검증
+        df15_tp = pd.DataFrame({
+            "high": [101.0] * 100, "low": [99.0] * 100, "close": [100.0] * 100,
+        })
+        df1h_tp = pd.DataFrame({
+            "high": [102.0] * 80, "low": [98.0] * 80, "close": [100.0] * 80,
+        })
+        _, pcts_norm, _ = analyzer._calculate_resistance_based_tps(100.0, df15_tp, df1h_tp, conservative_scale=1.0)
+        _, pcts_bear, _ = analyzer._calculate_resistance_based_tps(100.0, df15_tp, df1h_tp, conservative_scale=0.78)
+        self.assertLess(pcts_bear[0], pcts_norm[0])
+        self.assertLess(pcts_bear[2], pcts_norm[2])
+        self.assertGreaterEqual(pcts_bear[0], 4.8)
+
+        # BTC_BEAR_MACRO 유지 중 재약화 시 타이트 익절 보호 가동 vs 상승장/중립장 전환 시 자동 해제 검증
+        import position_tracker
+        t_now = 1_800_005_000
+        c_ts = t_now - 3600
+        df1m_up = pd.DataFrame({
+            "timestamp": [(t_now - 120) * 1000, (t_now - 60) * 1000],
+            "open": [103.5, 104.0], "high": [104.5, 104.5], "low": [103.2, 103.8], "close": [104.0, 104.0],
+        })
+        df15_up = pd.DataFrame({
+            "timestamp": [(c_ts + 900) * 1000, (c_ts + 1800) * 1000],
+            "open": [100.5, 102.0], "high": [103.0, 104.5], "low": [100.2, 101.8], "close": [102.0, 104.0],
+        })
+        tp_p = {"tp1_min_pct": 6.5, "tp2_min_pct": 12.0, "tp3_min_pct": 19.5}
+        base_item = {
+            "created_at": c_ts, "last_checked_ts": c_ts, "track_type": "TRACK_B",
+            "is_long_term": False, "macro_regime": "BTC_BEAR_MACRO", "bear_bounce_entry": True,
+            "entry_price": 100.0, "stop_price": 94.0, "initial_stop_price": 94.0, "sl_pct": 6,
+            "tps": [106.0, 111.0, 118.0], "max_high_price": 104.5, "peak_ts_ms": (t_now - 120) * 1000,
+        }
+        with (
+            mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=df15_up),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_up),
+        ):
+            # 1) 상승장(BTC_BULL_MACRO) 전환 시 BTC 약화가 떠도 약반등 타이트 익절 미발동!
+            item_bull = dict(base_item)
+            position_tracker.evaluate_single_tracked_1m(
+                "TESTUSDT", item_bull, t_now, tp_p,
+                market_regime={"macro_regime": "BTC_BULL_MACRO", "gate_mode": "OPEN", "btc_15m_pct": -0.8, "btc_1h_pct": -1.2},
+            )
+            self.assertFalse(bool(item_bull.get("bear_weak_trail_armed")))
+
+            # 2) 여전히 BTC_BEAR_MACRO 유지 + BTC 재약화 + 수익 +4% => 타이트 트레일링 가동 (고점 -2% / 최소 +1.5%)
+            item_bear = dict(base_item)
+            out_arm = position_tracker.evaluate_single_tracked_1m(
+                "TESTUSDT", item_bear, t_now, tp_p,
+                market_regime={"macro_regime": "BTC_BEAR_MACRO", "gate_mode": "OPEN", "btc_15m_pct": -0.8, "btc_1h_pct": -1.2},
+            )
+            self.assertTrue(bool(item_bear.get("bear_weak_trail_armed")))
+            self.assertAlmostEqual(item_bear["bear_weak_trail_stop"], round(104.5 * 0.98, 4), places=2)
+            self.assertTrue(any("타이트 익절 보호" in m for m in (out_arm or {}).get("messages", [])))
+
+        # 3) 타이트 방어선 이탈 시 BTC_BEAR_MACRO 유지 중이면 즉시 수익 잠금 익절 마감
+        df1m_drop = pd.DataFrame({
+            "timestamp": [(t_now + 60) * 1000, (t_now + 120) * 1000],
+            "open": [103.5, 102.5], "high": [103.6, 102.6], "low": [102.0, 101.8], "close": [102.5, 102.0],
+        })
+        with (
+            mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=df15_up),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_drop),
+        ):
+            out_exit = position_tracker.evaluate_single_tracked_1m(
+                "TESTUSDT", item_bear, t_now + 180, tp_p,
+                market_regime={"macro_regime": "BTC_BEAR_MACRO", "gate_mode": "OPEN", "btc_15m_pct": -0.9, "btc_1h_pct": -1.3},
+            )
+            self.assertTrue(bool(item_bear.get("closed_alerted")))
+            self.assertEqual(item_bear.get("close_type"), "PROFIT_LOCK")
+            self.assertTrue(any("타이트 익절 완료" in m for m in (out_exit or {}).get("messages", [])))
 
     def test_position_tracker_wave_defenses_and_trump_simulation(self):
         import config

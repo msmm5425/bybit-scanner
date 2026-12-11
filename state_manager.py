@@ -62,11 +62,12 @@ ALL_LOCK_FLAGS = (
     "tp1_alerted", "tp2_alerted", "tp3_alerted",
     "tp1_be_armed", "long_stage1a_armed", "long_be_armed", "long_lock15_armed", "be_closed", "be_protected",
     "defense_gap_sl", "ratchet60_alerted", "ratchet100_alerted",
+    "bear_bounce_entry", "bear_weak_trail_armed",
     "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
 )
 _TS_MERGE_FIELDS = (
     "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
-    "long_ratchet_armed_ts_ms", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
+    "long_ratchet_armed_ts_ms", "bear_weak_trail_armed_ts_ms", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
     "be_at", "tp3_at", "sl_at", "expired_at", "closed_at", "last_checked_ts", "peak_ts_ms",
 )
 _CLOSED_UI_TRIM_FIELDS = frozenset({

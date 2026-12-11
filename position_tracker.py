@@ -304,9 +304,9 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
     tp2_p = to_float(tps[1]) if len(tps) > 1 and to_float(tps[1]) > 0 else entry_ref * (1.0 + tp_params["tp2_min_pct"] / 100.0)
     tp3_p = to_float(tps[2]) if len(tps) > 2 and to_float(tps[2]) > 0 else entry_ref * (1.0 + tp_params["tp3_min_pct"] / 100.0)
 
-    g1 = round(max(6.5, (tp1_p - entry_ref) / entry_ref * 100.0), 1)
-    g2 = round(max(12.0, (tp2_p - entry_ref) / entry_ref * 100.0), 1)
-    g3 = round(max(19.5, (tp3_p - entry_ref) / entry_ref * 100.0), 1)
+    g1 = round(max(4.5, (tp1_p - entry_ref) / entry_ref * 100.0), 1)
+    g2 = round(max(8.5, (tp2_p - entry_ref) / entry_ref * 100.0), 1)
+    g3 = round(max(13.5, (tp3_p - entry_ref) / entry_ref * 100.0), 1)
     msgs = []
 
     has_closed_bar = closed_post_tf is not None and not closed_post_tf.empty
@@ -1157,6 +1157,65 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                         sl_basis_override=f"TP1 터치 후 장중 1-A 완충({SHORT_TP1_BUFFER_SL_PCT:+.1f}%) 비상(-3.5%) 하드스탑 이탈",
                         active_stop_p=buf_stop_p,
                     )
+
+    # [BTC 큰 하락(BTC_BEAR_MACRO) 약반등 전용 타이트 익절 보호]:
+    # 포착 당시 BTC_BEAR_MACRO였고 현재도 여전히 BTC_BEAR_MACRO 유지 중일 때만 발동 (중립/상승장 전환 시 자동 해제)
+    is_bear_bounce_pos = (not is_long) and (
+        bool(t_item.get("bear_bounce_entry"))
+        or str(t_item.get("macro_regime") or "").upper() == "BTC_BEAR_MACRO"
+    )
+    live_macro_now = str(regime_dict.get("macro_regime") or "").upper()
+    is_live_bear_now = (live_macro_now == "BTC_BEAR_MACRO")
+    if is_bear_bounce_pos and is_live_bear_now and not t_item.get("closed_alerted"):
+        btc_15m_now = to_float(regime_dict.get("btc_15m_pct"), 0.0)
+        btc_1h_now = to_float(regime_dict.get("btc_1h_pct"), 0.0)
+        gate_mode_now = str(regime_dict.get("gate_mode") or "OPEN").upper()
+        btc_weakening_now = (btc_15m_now <= -0.60) or (btc_1h_now <= -1.00) or (gate_mode_now != "OPEN")
+        live_gain_now = ((last_close - entry_ref) / entry_ref * 100.0) if (has_live_price and last_close > 0) else 0.0
+
+        just_armed_bear_trail = False
+        if (not t_item.get("bear_weak_trail_armed")) and btc_weakening_now and live_gain_now >= 3.0:
+            tight_stop = round_price_sig(max(entry_ref * 1.015, max_high * 0.980))
+            t_item["bear_weak_trail_armed"] = True
+            t_item["bear_weak_trail_armed_ts_ms"] = max(now_ms, peak_ts_ms)
+            t_item["bear_weak_trail_stop"] = max(to_float(t_item.get("bear_weak_trail_stop"), 0.0), tight_stop)
+            just_armed_bear_trail = True
+            t_pct = round((t_item["bear_weak_trail_stop"] - entry_ref) / entry_ref * 100.0, 1)
+            msgs.append(
+                f"🛡️ [BTC 약반등 약화 → 타이트 익절 보호 전환] ${base} ({symbol})\n"
+                f"• 포착금액 {fmt_price(entry_ref)} → 현재 +{live_gain_now:.1f}% (최고 +{max_fav:.1f}%)\n"
+                f"• BTC 하락장 내 재약화(15m {btc_15m_now:+.2f}% / 1H {btc_1h_now:+.2f}%) 감지: 고점 -2.0% · 최소 +1.5% 익절 방어선({fmt_price(t_item['bear_weak_trail_stop'])}, +{t_pct:.1f}%)을 가동합니다. (상승장 전환 시 자동 해제)"
+            )
+
+        if t_item.get("bear_weak_trail_armed") and not just_armed_bear_trail:
+            prev_bt_stop = to_float(t_item.get("bear_weak_trail_stop"), 0.0)
+            new_bt_stop = round_price_sig(max(prev_bt_stop, entry_ref * 1.015, max_high * 0.980))
+            if new_bt_stop > prev_bt_stop and peak_ts_ms > 0:
+                t_item["bear_weak_trail_armed_ts_ms"] = max(
+                    int(to_float(t_item.get("bear_weak_trail_armed_ts_ms"), 0)),
+                    peak_ts_ms,
+                )
+            t_item["bear_weak_trail_stop"] = new_bt_stop
+            bt_arm_ms = int(to_float(t_item.get("bear_weak_trail_armed_ts_ms"), 0))
+            bt_breach_c = 0.0
+            bt_tf_lbl = confirm_tf_lbl
+            if has_closed_bar and bt_arm_ms > 0:
+                bt_after = closed_post_tf[closed_post_tf["close_ts_ms"] > bt_arm_ms]
+                bt_hit = bt_after[(bt_after["close"].astype(float) > 0) & (bt_after["close"].astype(float) <= new_bt_stop)]
+                if not bt_hit.empty:
+                    bt_breach_c = to_float(bt_hit["close"].iloc[0], last_closed_c)
+            if bt_breach_c <= 0 and has_live_price and last_close > 0 and last_ts_ms > bt_arm_ms and last_close <= new_bt_stop:
+                bt_breach_c = last_close
+                bt_tf_lbl = "장중 1m"
+            if bt_breach_c > 0:
+                return _close_by_defense(
+                    bt_breach_c,
+                    win_title=f"🛡️ {horizon_tag}[BTC 약반등 약화 타이트 익절 완료]",
+                    win_close_type="PROFIT_LOCK",
+                    active_stop=new_bt_stop,
+                    breach_tf_lbl=bt_tf_lbl,
+                    pm_win_extra=pm_win_payload,
+                )
 
     # [0단계]: 상위 방어단계 미진입 시 초기 고정 손절선 이탈 감시
     if sl_triggered and sl_trig_price > 0 and not (

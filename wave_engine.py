@@ -38,8 +38,11 @@ def evaluate_wave_bonus(df_15m, df_1h):
     ):
         return 0, ""
 
-    # 실시간 형성 중인 15분봉 즉시 반영 (상승 초입 선행 포착)
-    c15 = pd.to_numeric(df_15m["close"], errors="coerce").ffill().dropna()
+    # 15분봉은 확정 마감봉 유지 (가짜돌파 방지), 1시간봉은 실시간 형성 봉 유지
+    df_15m_c = trim_unclosed_candle(df_15m, 900_000)
+    if df_15m_c is None or df_15m_c.empty or len(df_15m_c) < 30:
+        df_15m_c = df_15m
+    c15 = pd.to_numeric(df_15m_c["close"], errors="coerce").ffill().dropna()
     if c15.isna().all() or len(c15) < 30:
         return 0, ""
 

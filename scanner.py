@@ -1476,6 +1476,7 @@ def main(scan_long_term=True):
             "created_at": now_ts, "last_checked_ts": now_ts, "track_type": res["track_type"],
             "is_long_term": is_res_long,
             "macro_regime": str(res.get("macro_regime") or macro_regime),
+            "bear_bounce_entry": bool(res.get("bear_bounce_entry", (not is_res_long) and (str(res.get("macro_regime") or macro_regime).upper() == "BTC_BEAR_MACRO"))),
             "sub_strategy": str(res.get("sub_strategy") or ""),
             "x_hook_ko": hook_ko,
             "x_hook_jp": hook_jp,
