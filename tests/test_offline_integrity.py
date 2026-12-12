@@ -3323,6 +3323,10 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mla_audio_builder.format_lang_display_list(["pt_br", "ja", "zh_tw"]),
                 "일본, 대만(번체), 브라질(포르투갈)",
             )
+            c_url = mla_audio_builder._build_signal_copy_page_url(
+                {"symbol": "BTCUSDT", "base_coin": "BTC", "price": 100.0, "stop_price": 94.0, "sl_pct": 6}
+            )
+            self.assertIn("copy.html#", c_url)
 
         # STRATEGY_PARAMS_JSON 오버라이드 & 복구 + 공개 로그 마스킹 검증
         orig_params = config.export_current_strategy_params_dict()

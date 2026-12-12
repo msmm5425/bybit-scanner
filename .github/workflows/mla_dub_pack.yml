@@ -13,6 +13,16 @@ on:
         required: false
         default: 'ja,de,zh_tw,es,ar,fr,ru,pt_br'
         type: string
+      email_only:
+        description: 'Send Gmail pack only (skip Telegram & thumbnail rendering)'
+        required: false
+        default: false
+        type: boolean
+      recent_count:
+        description: 'Resend N most recent detected signals (0 = single symbol above)'
+        required: false
+        default: '0'
+        type: string
 
 concurrency:
   group: bcs-mla-dub-pack
@@ -40,6 +50,7 @@ jobs:
         run: pip install -q -r requirements.txt
 
       - name: Cache Playwright Chromium
+        if: ${{ inputs.email_only != true }}
         id: playwright-cache
         uses: actions/cache@v4
         with:
@@ -49,6 +60,7 @@ jobs:
             playwright-chromium-${{ runner.os }}-1.49.1-
 
       - name: Install Playwright Chromium & system deps
+        if: ${{ inputs.email_only != true }}
         run: |
           if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
             playwright install --with-deps chromium
@@ -61,13 +73,17 @@ jobs:
         run: |
           NEED_UPDATE=0
           which ffmpeg >/dev/null 2>&1 || NEED_UPDATE=1
-          fc-list :lang=ko 2>/dev/null | grep -qi noto || NEED_UPDATE=1
-          fc-list :lang=ar 2>/dev/null | grep -qi noto || NEED_UPDATE=1
+          if [ "${{ inputs.email_only }}" != "true" ]; then
+            fc-list :lang=ko 2>/dev/null | grep -qi noto || NEED_UPDATE=1
+            fc-list :lang=ar 2>/dev/null | grep -qi noto || NEED_UPDATE=1
+          fi
           if [ "$NEED_UPDATE" -eq 1 ]; then
             sudo apt-get update -qq
             which ffmpeg >/dev/null 2>&1 || sudo apt-get install -y -qq ffmpeg
-            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk
-            fc-list :lang=ar 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-core fonts-dejavu-core
+            if [ "${{ inputs.email_only }}" != "true" ]; then
+              fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk
+              fc-list :lang=ar 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-core fonts-dejavu-core
+            fi
           fi
 
       - name: Run mla_audio_builder.py
@@ -81,8 +97,18 @@ jobs:
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
           TARGET_SYMBOL: ${{ inputs.symbol }}
           TARGET_LANGS: ${{ inputs.langs }}
-        run: python mla_audio_builder.py --symbol "$TARGET_SYMBOL" --langs "$TARGET_LANGS"
+          EMAIL_ONLY: ${{ inputs.email_only }}
+          RECENT_COUNT: ${{ inputs.recent_count }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "$EMAIL_ONLY" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --email-only"
+          fi
+          if [ -n "$RECENT_COUNT" ] && [ "$RECENT_COUNT" != "0" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --recent $RECENT_COUNT"
+          fi
+          python mla_audio_builder.py --symbol "$TARGET_SYMBOL" --langs "$TARGET_LANGS" $EXTRA_ARGS
 
       - name: Cleanup temporary MLA files (zero artifact policy)
         if: always()
-        run: rm -rf mla_outputs
+        run: rm -rf mla_outputs audio_recipes

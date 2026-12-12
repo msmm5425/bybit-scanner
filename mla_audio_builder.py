@@ -19,6 +19,7 @@ import re
 import glob
 import json
 import html
+import time
 import shutil
 import zipfile
 import argparse
@@ -39,6 +40,7 @@ from copy_master import (
     assert_zero_tip_text,
     build_report_youtube_meta_dict,
     build_signal_youtube_meta_dict,
+    build_v2_unified_signal_post_message,
     contains_simplified_cn,
     get_signal_thumbnail_copy,
 )
@@ -895,9 +897,60 @@ def find_latest_signal_recipe(symbol_arg, recipes_dir=RECIPES_DIR):
     return max(candidates, key=lambda p: (os.path.getmtime(p), p)) if candidates else None
 
 
-def _dispatch_mla_telegram_summary(pack_res):
+def _build_signal_copy_page_url(recipe_doc):
+    """시그널 레시피에서 8개국 다국어 복사 페이지 URL(copy.html#...) 생성."""
+    if not isinstance(recipe_doc, dict):
+        return ""
+    try:
+        uni = build_v2_unified_signal_post_message(
+            recipe_doc,
+            display_tps=recipe_doc.get("display_tps") or None,
+            recipe_doc=recipe_doc,
+        )
+        ext_url = getattr(notifier, "extract_copy_page_url", None)
+        if callable(ext_url):
+            return ext_url((uni or {}).get("reply_markup")) or ""
+    except Exception as exc:
+        print(f"[mla_audio_builder] copy_page_url 생성 경고: {exc}")
+    return ""
+
+
+def list_recent_signal_symbols(limit=6):
+    """bot_state_*.json에서 최근 포착 종목 N개를 중복 제거 후 최신순으로 반환."""
+    n = max(1, int(limit or 6))
+    try:
+        from weekly_report import load_merged_state_readonly
+        st = load_merged_state_readonly()
+    except Exception as exc:
+        print(f"[mla_audio_builder] 최근 종목 조회 실패: {exc}")
+        return []
+    latest_by_sym = {}
+    for sec in ("tracked", "signal_episodes"):
+        for k, v in (st.get(sec) or {}).items():
+            if not isinstance(v, dict):
+                continue
+            sym = str(v.get("symbol") or str(k).split("_")[0]).upper().strip()
+            if not sym:
+                continue
+            ep = to_float(v.get("entry_price") or v.get("price"), 0.0)
+            ts = to_float(v.get("created_at"), 0.0)
+            if ep <= 0 or ts <= 0:
+                continue
+            prev = latest_by_sym.get(sym)
+            if prev is None or ts > prev:
+                latest_by_sym[sym] = ts
+    ranked = sorted(latest_by_sym.items(), key=lambda kv: kv[1], reverse=True)
+    return [sym for sym, _ in ranked[:n]]
+
+
+def _dispatch_mla_telegram_summary(pack_res, copy_page_url=""):
     sym = pack_res.get("base_coin") or pack_res.get("symbol") or "ALT"
-    send_mla_pack_zip_to_telegram(pack_res, label_prefix=f"${sym} 포착영상", notif_mod=notifier)
+    send_mla_pack_zip_to_telegram(
+        pack_res,
+        label_prefix=f"${sym} 포착영상",
+        notif_mod=notifier,
+        copy_page_url=copy_page_url,
+    )
     en_meta = dict((pack_res.get("meta_i18n") or {}).get("en") or {})
     if en_meta.get("title") and en_meta.get("description"):
         yt_copy_html = (
@@ -923,11 +976,35 @@ def _dispatch_mla_telegram_summary(pack_res):
             print(f"[MLA 텔레그램 썸네일 전송 경고] {lang_key}: {e}")
 
 
+def _dispatch_mla_email_only(pack_res, copy_page_url=""):
+    """텔레그램 전송 없이 PC 지메일로만 다국어 복사 URL + 한글 국가명 자막·더빙 ZIP 발송."""
+    sym = pack_res.get("base_coin") or pack_res.get("symbol") or "ALT"
+    zname_default = f"{str(sym).lower()}_signal_mla_dub_srt_pack.zip"
+    zip_bytes, zname, counts = build_mla_pack_zip_bytes(pack_res, zip_name=zname_default)
+    if not zip_bytes:
+        return False
+    audio_langs_list = sorted((pack_res.get("audio_files") or {}).keys(), key=format_lang_sort_key)
+    send_mail = getattr(notifier, "send_email_mla_pack", None)
+    if not callable(send_mail):
+        return False
+    return bool(
+        send_mail(
+            label=f"${sym} 포착영상",
+            copy_page_url=copy_page_url,
+            zip_bytes=zip_bytes,
+            zip_filename=zname,
+            counts=counts,
+            audio_langs=audio_langs_list,
+            is_test=False,
+        )
+    )
+
+
 def _reconstruct_recipe_from_state(symbol_arg, out_root="."):
     """zero-media-in-git 정책으로 audio_recipes/가 비어 있을 때 bot_state_*.json에서 최신 포착 레시피를 즉시 복원."""
     try:
         from weekly_report import load_merged_state_readonly
-        from video_signal_v2 import build_display_tp5_levels, _build_v2_signal_narration_spec
+        from video_signal_v2 import V2_TOTAL_SEC, build_display_tp5_levels, _build_v2_signal_narration_spec
         st = load_merged_state_readonly()
         want = str(symbol_arg or "").upper().strip()
         want_usdt = f"{want}USDT" if (want and not want.endswith("USDT")) else want
@@ -944,23 +1021,47 @@ def _reconstruct_recipe_from_state(symbol_arg, out_root="."):
                     pool.append(rec_c)
         if not pool:
             return None
-        pool.sort(key=lambda x: to_float(x.get("created_at"), 0.0), reverse=True)
+        pool.sort(key=lambda x: (to_float(x.get("created_at"), 0.0), 1 if isinstance(x.get("display_tps"), list) and len(x.get("display_tps") or []) >= 5 else 0), reverse=True)
         picked = pool[0]
         sym = picked["symbol"]
         base = _base_coin_str(sym)
         price = to_float(picked.get("entry_price") or picked.get("price"), 1.0)
         res_eff = dict(picked, price=price, base_coin=base, symbol=sym)
-        disp_tps = build_display_tp5_levels(res_eff)
-        meta = {"symbol": sym, "base_coin": base, "sector": "Perpetual Altcoin", "summary_en": f"{base} perpetual futures breakout alert."}
-        spec = _build_v2_signal_narration_spec(res_eff, meta, disp_tps, total_sec=102.0)
+        saved_tps = picked.get("display_tps")
+        if (
+            isinstance(saved_tps, list)
+            and len(saved_tps) >= 5
+            and all(isinstance(x, dict) and to_float(x.get("price"), 0.0) > 0 and x.get("tts_en") for x in saved_tps[:5])
+        ):
+            disp_tps = [dict(x) for x in saved_tps[:5]]
+        else:
+            disp_tps = build_display_tp5_levels(res_eff)
+        try:
+            meta = fetch_coin_meta(sym) or {}
+        except Exception:
+            meta = {}
+        meta = dict(meta)
+        meta.setdefault("symbol", sym)
+        meta.setdefault("base_coin", base)
+        meta.setdefault("sector", "Perpetual Altcoin")
+        meta.setdefault("summary_en", f"{base} perpetual futures breakout alert.")
+        spec = _build_v2_signal_narration_spec(res_eff, meta, disp_tps, total_sec=V2_TOTAL_SEC)
         rec_doc = {
             "symbol": sym,
             "base_coin": base,
             "created_at": int(to_float(picked.get("created_at"), time.time())),
             "price": price,
-            "stop_price": to_float(picked.get("stop_price"), price * 0.94),
+            "entry_price": price,
+            "entry_low": to_float(picked.get("entry_low"), price * 0.992),
+            "entry_high": to_float(picked.get("entry_high"), price * 1.005),
+            "stop_price": to_float(picked.get("stop_price") or picked.get("initial_stop_price"), price * 0.94),
             "sl_pct": int(round(to_float(picked.get("sl_pct"), 6))),
-            "total_sec": to_float(spec.get("total_sec"), 102.0),
+            "is_long_term": bool(picked.get("is_long_term") or str(picked.get("track_type") or "").upper() == "TRACK_D"),
+            "track_type": str(picked.get("track_type") or ""),
+            "sub_strategy": str(picked.get("sub_strategy") or ""),
+            "score": int(round(to_float(picked.get("score"), 88))),
+            "reasons": list(picked.get("reasons") or []),
+            "total_sec": to_float(spec.get("total_sec"), V2_TOTAL_SEC),
             "chapters": spec.get("chapters") or [],
             "sfx_schedule": spec.get("sfx_schedule") or [],
             "display_tps": [{k: v for k, v in lv.items() if k != "yScaled"} for lv in disp_tps],
@@ -989,27 +1090,71 @@ def main():
         help="Comma-separated target MLA dub languages (default Tier 1~3: ja,de,zh_tw,es,ar,fr,ru,pt_br)",
     )
     parser.add_argument("--no-telegram", action="store_true", help="Skip Telegram notification")
+    parser.add_argument("--email-only", action="store_true", help="Send Gmail MLA pack only (skip Telegram & thumbnail render)")
+    parser.add_argument("--recent", type=int, default=0, help="Process N most recent detected signals from bot_state_*.json")
     args = parser.parse_args()
 
-    recipes_dir = os.path.join(args.out_root, RECIPES_DIR)
-    recipe_path = args.recipe or find_latest_signal_recipe(args.symbol, recipes_dir=recipes_dir)
-    if not recipe_path or not os.path.exists(recipe_path):
-        recipe_path = _reconstruct_recipe_from_state(args.symbol, out_root=args.out_root)
-    if not recipe_path or not os.path.exists(recipe_path):
-        print(f"[mla_audio_builder] 레시피 JSON을 찾을 수 없습니다 (symbol={args.symbol}, dir={recipes_dir})")
-        raise SystemExit(1)
-
-    with open(recipe_path, "r", encoding="utf-8") as rf:
-        rec_meta = json.load(rf)
-    sym = _base_coin_str(rec_meta.get("base_coin") or rec_meta.get("symbol") or args.symbol or "ALT")
-    day_tag = datetime.now(KST).strftime("%Y%m%d")
-    out_dir = os.path.join(args.out_root, MLA_OUTPUTS_DIR, f"{sym}_{day_tag}")
     langs = tuple(canonical_lang(x.strip()) for x in str(args.langs).split(",") if x.strip()) or SIGNAL_MLA_DUB_LANGS
+    recipes_dir = os.path.join(args.out_root, RECIPES_DIR)
+    day_tag = datetime.now(KST).strftime("%Y%m%d")
 
-    res = build_signal_mla_pack(recipe_path, out_dir=out_dir, langs=langs)
-    print(f"[mla_audio_builder] 완료: {json.dumps({'out_dir': res['out_dir'], 'audio': list(res['audio_files'].keys()), 'thumbs': list(res['thumb_files'].keys()), 'errors': res['errors']}, ensure_ascii=False)}")
-    if not args.no_telegram:
-        _dispatch_mla_telegram_summary(res)
+    if int(args.recent or 0) > 0:
+        # 오래된 순 -> 최신 순으로 보내서 가장 최근 포착 종목이 메일함 최상단에 오도록 정렬
+        target_symbols = list(reversed(list_recent_signal_symbols(limit=int(args.recent))))
+        if not target_symbols:
+            print("[mla_audio_builder] bot_state_*.json에서 최근 포착 종목을 찾지 못했습니다.")
+            raise SystemExit(1)
+        print(f"[mla_audio_builder] 최근 {len(target_symbols)}개 종목 일괄 처리 시작: {', '.join(target_symbols)}")
+    else:
+        target_symbols = [args.symbol]
+
+    any_ok = False
+    for sym_arg in target_symbols:
+        recipe_path = (args.recipe if len(target_symbols) == 1 else "") or find_latest_signal_recipe(sym_arg, recipes_dir=recipes_dir)
+        if not recipe_path or not os.path.exists(recipe_path):
+            recipe_path = _reconstruct_recipe_from_state(sym_arg, out_root=args.out_root)
+        if not recipe_path or not os.path.exists(recipe_path):
+            print(f"[mla_audio_builder] 레시피 JSON을 찾을 수 없습니다 (symbol={sym_arg}, dir={recipes_dir})")
+            continue
+
+        with open(recipe_path, "r", encoding="utf-8") as rf:
+            rec_meta = json.load(rf)
+        sym = _base_coin_str(rec_meta.get("base_coin") or rec_meta.get("symbol") or sym_arg or "ALT")
+        out_dir = os.path.join(args.out_root, MLA_OUTPUTS_DIR, f"{sym}_{day_tag}")
+        copy_url = _build_signal_copy_page_url(rec_meta)
+
+        res = build_signal_mla_pack(
+            recipe_path,
+            out_dir=out_dir,
+            langs=langs,
+            render_thumbs=not args.email_only,
+        )
+        print(
+            f"[mla_audio_builder] 완료({sym}): "
+            + json.dumps(
+                {
+                    "out_dir": res["out_dir"],
+                    "audio": list(res["audio_files"].keys()),
+                    "srt": len(res["srt_files"]),
+                    "has_copy_url": bool(copy_url),
+                    "errors": res["errors"],
+                },
+                ensure_ascii=False,
+            )
+        )
+        if args.email_only:
+            ok_em = _dispatch_mla_email_only(res, copy_page_url=copy_url)
+            print(f"[mla_audio_builder] 이메일 전용 발송({sym}): {'성공' if ok_em else '실패'}")
+            if ok_em:
+                any_ok = True
+        elif not args.no_telegram:
+            _dispatch_mla_telegram_summary(res, copy_page_url=copy_url)
+            any_ok = True
+        else:
+            any_ok = True
+
+    if not any_ok:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
