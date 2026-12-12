@@ -1395,7 +1395,9 @@ def generate_signal_chart_video_bytes_v2(
         narration_spec = _build_v2_signal_narration_spec(
             res_eff, coin_meta, display_tps, total_sec=V2_TOTAL_SEC, measured_durs=measured_durs
         )
-        total_sec = narration_spec["total_sec"]
+        # 입력 프레임(V2_IN_FPS=8) 정수 경계 정렬 -> 영상 스트림과 마스터/더빙 오디오 길이 0ms 오차 보장
+        total_sec = round(float(narration_spec["total_sec"]) * V2_IN_FPS) / float(V2_IN_FPS)
+        narration_spec["total_sec"] = total_sec
         assert total_sec >= 100.0
 
         def _ensure_macro_df(df_cand, tf_key, step_ms_val, n_bars_target, anchor_px):
@@ -1618,51 +1620,6 @@ def generate_signal_chart_video_bytes_v2(
             if include_mla_zip is None
             else bool(include_mla_zip)
         )
-        if want_mla_zip and is_en and os.path.exists(recipe_path):
-            try:
-                from mla_audio_builder import (
-                    _synthesize_lang_mixed_audio,
-                    build_signal_youtube_meta_i18n,
-                    write_youtube_meta_files,
-                    write_multilang_srt_files,
-                    build_mla_pack_zip_bytes,
-                    format_audio_filename,
-                    format_lang_sort_key,
-                )
-                with open(recipe_path, "r", encoding="utf-8") as rjf:
-                    rec_for_mla = json.load(rjf)
-                mla_tmp = os.path.join(tmpdir, "mla_pack")
-                os.makedirs(mla_tmp, exist_ok=True)
-                mla_audio_files = {}
-                if os.path.exists(bed_wav):
-                    def _dub_v2_lang(canon_l):
-                        out_mp3_l = os.path.join(mla_tmp, format_audio_filename(canon_l))
-                        ok_m, _ = _synthesize_lang_mixed_audio(
-                            narration_spec["segments"], bed_wav, total_sec, out_mp3_l, canon_l
-                        )
-                        return canon_l, out_mp3_l, ok_m
-
-                    with ThreadPoolExecutor(max_workers=2) as mla_ex:
-                        for c_l, p_l, ok_m in mla_ex.map(_dub_v2_lang, SIGNAL_MLA_DUB_LANGS):
-                            if ok_m and os.path.exists(p_l):
-                                mla_audio_files[c_l] = p_l
-                meta_langs = tuple(["en"] + [c for c in SIGNAL_MLA_DUB_LANGS if c != "en"])
-                meta_dict = build_signal_youtube_meta_i18n(rec_for_mla, langs=meta_langs)
-                meta_txt_p, _ = write_youtube_meta_files(meta_dict, mla_tmp)
-                srt_files = write_multilang_srt_files(narration_spec["segments"], mla_tmp, langs=meta_langs)
-                pack_obj = {
-                    "symbol": symbol,
-                    "base_coin": base,
-                    "audio_files": mla_audio_files,
-                    "srt_files": srt_files,
-                    "meta_txt_path": meta_txt_p,
-                }
-                mla_zip_bytes, mla_zip_filename, mla_counts = build_mla_pack_zip_bytes(
-                    pack_obj, zip_name=f"{base.lower()}_signal_mla_dub_srt_pack.zip"
-                )
-                mla_audio_langs = sorted(mla_audio_files.keys(), key=format_lang_sort_key)
-            except Exception as mla_ex:
-                print(f"[V2 다국어 자막·더빙 ZIP 경고] {symbol}: {mla_ex}")
 
         html_path = os.path.join(tmpdir, f"v2_{canon}.html")
         with open(html_path, "w", encoding="utf-8") as hf:
@@ -1754,6 +1711,69 @@ def generate_signal_chart_video_bytes_v2(
             print(f"[video_signal_v2 실패] {symbol} ({lang}): {enc_err}")
             return None
 
+        # 완성된 MP4의 실제 컨테이너 재생 길이를 ffprobe로 측정하여 다국어 더빙 길이를 100% 일치시킴
+        probed_mp4_dur = probe_audio_duration_sec(out_mp4, default_sec=total_sec)
+        actual_mp4_dur = (
+            float(probed_mp4_dur)
+            if (probed_mp4_dur > 0.0 and abs(float(probed_mp4_dur) - float(total_sec)) <= 5.0)
+            else float(total_sec)
+        )
+        if os.path.exists(recipe_path):
+            try:
+                with open(recipe_path, "r", encoding="utf-8") as rrf:
+                    rec_upd = json.load(rrf)
+                rec_upd["total_sec"] = round(actual_mp4_dur, 3)
+                with open(recipe_path, "w", encoding="utf-8") as rwf:
+                    json.dump(rec_upd, rwf, ensure_ascii=False, separators=(",", ":"))
+            except Exception:
+                pass
+
+        if want_mla_zip and is_en and os.path.exists(recipe_path):
+            try:
+                from mla_audio_builder import (
+                    _synthesize_lang_mixed_audio,
+                    build_signal_youtube_meta_i18n,
+                    write_youtube_meta_files,
+                    write_multilang_srt_files,
+                    build_mla_pack_zip_bytes,
+                    format_audio_filename,
+                    format_lang_sort_key,
+                )
+                with open(recipe_path, "r", encoding="utf-8") as rjf:
+                    rec_for_mla = json.load(rjf)
+                mla_tmp = os.path.join(tmpdir, "mla_pack")
+                os.makedirs(mla_tmp, exist_ok=True)
+                mla_audio_files = {}
+                if os.path.exists(bed_wav):
+                    def _dub_v2_lang(canon_l):
+                        out_mp3_l = os.path.join(mla_tmp, format_audio_filename(canon_l))
+                        ok_m, _ = _synthesize_lang_mixed_audio(
+                            narration_spec["segments"], bed_wav, actual_mp4_dur, out_mp3_l, canon_l
+                        )
+                        return canon_l, out_mp3_l, ok_m
+
+                    with ThreadPoolExecutor(max_workers=2) as mla_ex:
+                        for c_l, p_l, ok_m in mla_ex.map(_dub_v2_lang, SIGNAL_MLA_DUB_LANGS):
+                            if ok_m and os.path.exists(p_l):
+                                mla_audio_files[c_l] = p_l
+                meta_langs = tuple(["en"] + [c for c in SIGNAL_MLA_DUB_LANGS if c != "en"])
+                meta_dict = build_signal_youtube_meta_i18n(rec_for_mla, langs=meta_langs)
+                meta_txt_p, _ = write_youtube_meta_files(meta_dict, mla_tmp)
+                srt_files = write_multilang_srt_files(narration_spec["segments"], mla_tmp, langs=meta_langs)
+                pack_obj = {
+                    "symbol": symbol,
+                    "base_coin": base,
+                    "audio_files": mla_audio_files,
+                    "srt_files": srt_files,
+                    "meta_txt_path": meta_txt_p,
+                }
+                mla_zip_bytes, mla_zip_filename, mla_counts = build_mla_pack_zip_bytes(
+                    pack_obj, zip_name=f"{base.lower()}_signal_mla_dub_srt_pack.zip"
+                )
+                mla_audio_langs = sorted(mla_audio_files.keys(), key=format_lang_sort_key)
+            except Exception as mla_ex:
+                print(f"[V2 다국어 자막·더빙 ZIP 경고] {symbol}: {mla_ex}")
+
     return {
         "video": video_bytes,
         "thumb_bytes": thumb_bytes,
@@ -1762,7 +1782,8 @@ def generate_signal_chart_video_bytes_v2(
         "unified_platforms": ["x", "rumble", "youtube"] if is_en else [canon],
         "width": VIDEO_W_16X9,
         "height": VIDEO_H_16X9,
-        "duration": round(total_sec, 1),
+        "duration": round(actual_mp4_dur, 3),
+        "measured_durs": {k: round(float(v), 3) for k, v in measured_durs.items()},
         "snapshot_path": snap_path,
         "recipe_path": recipe_path,
         "display_tps": display_tps,

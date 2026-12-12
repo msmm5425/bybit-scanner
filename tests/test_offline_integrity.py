@@ -3443,8 +3443,11 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn(tok, v2_src)
         for tok in ("lastReplayDataKey", "lastReplayMarkerKey", "lastReplayZoneKey", "ThreadPoolExecutor(max_workers=4)"):
             self.assertIn(tok, rep_src)
-        for tok in ("ThreadPoolExecutor(max_workers=4)", "ThreadPoolExecutor(max_workers=2)"):
+        for tok in ("ThreadPoolExecutor(max_workers=4)", "ThreadPoolExecutor(max_workers=2)", "video_measured_durs"):
             self.assertIn(tok, mla_src)
+        self.assertIn("video_duration_sec", scn_src)
+        self.assertIn("atrim=0:", (REPO_ROOT / "voice_bull_v2.py").read_text(encoding="utf-8"))
+        self.assertIn("probed_mp4_dur", v2_src)
         self.assertNotIn("컷{min_score_short}", scn_src)
         self.assertIs(api._get_http_session(), api._get_http_session())
         with mock.patch.object(api.requests, "get", return_value="PATCHED_OK") as m_get:

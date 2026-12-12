@@ -413,11 +413,11 @@ def _mix_audio_layers(out_path, total_sec, base_audio=None, base_vol=1.0, tracks
         in_idx += 1
 
     if len(mix_labels) == 1:
-        fc.append("[abase]alimiter=limit=0.95[aout]")
+        fc.append(f"[abase]alimiter=limit=0.95,atrim=0:{safe_sec:.6f},asetpts=PTS-STARTPTS[aout]")
     else:
         fc.append(
             f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0,"
-            f"alimiter=limit=0.95[aout]"
+            f"alimiter=limit=0.95,atrim=0:{safe_sec:.6f},asetpts=PTS-STARTPTS[aout]"
         )
 
     out_dir = os.path.dirname(os.path.abspath(out_path))
@@ -431,7 +431,7 @@ def _mix_audio_layers(out_path, total_sec, base_audio=None, base_vol=1.0, tracks
         "-map", "[aout]",
         "-ar", "48000", "-ac", "2",
         *enc_flags,
-        "-t", f"{safe_sec:.3f}",
+        "-t", f"{safe_sec:.6f}",
         out_path,
     ]
     try:
@@ -517,18 +517,18 @@ def encode_16x9_mp4_with_audio(
                 *v_filter_args, *v_flags,
                 "-map", "0:v:0", "-map", "1:a:0",
                 "-c:a", "aac", "-b:a", str(ab_v), "-ar", "48000",
-                "-t", f"{safe_sec:.3f}",
+                "-t", f"{safe_sec:.6f}",
                 out_mp4,
             ]
         else:
             cmd = [
                 "ffmpeg", "-y", "-loglevel", "error",
-                "-f", "lavfi", "-i", f"aevalsrc=0:s=48000:c=stereo:d={safe_sec:.3f}",
+                "-f", "lavfi", "-i", f"aevalsrc=0:s=48000:c=stereo:d={safe_sec:.6f}",
                 "-framerate", str(int(in_fps)), "-i", img_pattern,
                 *v_filter_args, *v_flags,
                 "-map", "1:v:0", "-map", "0:a:0",
                 "-c:a", "aac", "-b:a", str(ab_v), "-ar", "48000",
-                "-t", f"{safe_sec:.3f}",
+                "-t", f"{safe_sec:.6f}",
                 out_mp4,
             ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=360)

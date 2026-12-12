@@ -734,6 +734,8 @@ def _send_signal_media_and_forms(res, is_test=False):
                             "snapshot_path": "",
                             "recipe_path": "",
                             "display_tps": disp_tps,
+                            "video_duration_sec": round(to_float(v2_out.get("duration"), 0.0), 3),
+                            "video_measured_durs": dict(v2_out.get("measured_durs") or {}),
                         }
                     print(f"[V2 포착 영상 전송 실패 → V1 안전 폴백] {sym}")
                 else:
@@ -1517,13 +1519,19 @@ def main(scan_long_term=True):
                 snap_p = str(media_meta.get("snapshot_path") or "").strip()
                 rec_p = str(media_meta.get("recipe_path") or "").strip()
                 disp_tps = media_meta.get("display_tps") or []
-                if snap_p or rec_p or disp_tps:
+                vid_dur = to_float(media_meta.get("video_duration_sec"), 0.0)
+                vid_mdurs = media_meta.get("video_measured_durs") or {}
+                if snap_p or rec_p or disp_tps or vid_dur > 0:
                     if snap_p:
                         tracked[sym]["snapshot_path"] = snap_p
                     if rec_p:
                         tracked[sym]["recipe_path"] = rec_p
                     if disp_tps:
                         tracked[sym]["display_tps"] = disp_tps
+                    if vid_dur > 0:
+                        tracked[sym]["video_duration_sec"] = round(vid_dur, 3)
+                    if isinstance(vid_mdurs, dict) and vid_mdurs:
+                        tracked[sym]["video_measured_durs"] = vid_mdurs
                     sync_episode_ledger(signal_episodes, sym, tracked[sym], sl_history)
                     save_state(state)
             new_sent += 1

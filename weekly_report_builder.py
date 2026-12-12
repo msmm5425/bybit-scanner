@@ -51,7 +51,7 @@ from mla_audio_builder import (
     build_report_mla_pack,
     send_mla_pack_zip_to_telegram,
 )
-from video_assets_3d import BRAND_NAME, BRAND_FULL, WATERMARK_HANDLE, get_bull_3d_js
+from video_assets_3d import BRAND_NAME, BRAND_FULL, WATERMARK_HANDLE, get_bull_3d_js, probe_audio_duration_sec
 from video_signal import _ensure_playwright, _fetch_replay_klines_window, _get_lw_charts_script_tags
 from video_signal_v2 import (
     V2_CHART_CANDLE_LIMIT,
@@ -2605,10 +2605,16 @@ def generate_weekly_report(
 
     mla_res = {}
     if render_mla:
+        mla_total_sec = total_sec
+        en_mp4_p = videos_map.get("en")
+        if en_mp4_p and os.path.exists(en_mp4_p):
+            probed_r = probe_audio_duration_sec(en_mp4_p, default_sec=total_sec)
+            if probed_r > 0.0 and abs(float(probed_r) - float(total_sec)) <= 5.0:
+                mla_total_sec = float(probed_r)
         mla_res = build_report_mla_pack(
             bundle,
             bed_wav_path=bed_wav_path,
-            total_sec=total_sec,
+            total_sec=mla_total_sec,
             out_dir=out_dir,
             mode=m,
             langs=SIGNAL_MLA_DUB_LANGS,

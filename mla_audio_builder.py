@@ -700,7 +700,7 @@ def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path
             total_sec=to_float(total_sec, 102.0),
             out_audio_path=out_mp3_path,
             codec="mp3",
-            bitrate="128k",
+            bitrate="96k",
         )
         return ok_m, err_m
 
@@ -1000,11 +1000,17 @@ def _dispatch_mla_email_only(pack_res, copy_page_url=""):
     )
 
 
-def _reconstruct_recipe_from_state(symbol_arg, out_root="."):
-    """zero-media-in-git 정책으로 audio_recipes/가 비어 있을 때 bot_state_*.json에서 최신 포착 레시피를 즉시 복원."""
+def _reconstruct_recipe_from_state(symbol_arg, out_root=".", duration_override=0.0):
+    """zero-media-in-git 정책으로 audio_recipes/가 비어 있을 때 bot_state_*.json에서 최신 포착 레시피를 원본 영상 길이와 정확히 일치하게 복원."""
     try:
         from weekly_report import load_merged_state_readonly
-        from video_signal_v2 import V2_TOTAL_SEC, build_display_tp5_levels, _build_v2_signal_narration_spec
+        from video_signal_v2 import (
+            V2_IN_FPS,
+            V2_TOTAL_SEC,
+            V2_VOICE_TEMPO,
+            build_display_tp5_levels,
+            _build_v2_signal_narration_spec,
+        )
         st = load_merged_state_readonly()
         want = str(symbol_arg or "").upper().strip()
         want_usdt = f"{want}USDT" if (want and not want.endswith("USDT")) else want
@@ -1045,7 +1051,39 @@ def _reconstruct_recipe_from_state(symbol_arg, out_root="."):
         meta.setdefault("base_coin", base)
         meta.setdefault("sector", "Perpetual Altcoin")
         meta.setdefault("summary_en", f"{base} perpetual futures breakout alert.")
-        spec = _build_v2_signal_narration_spec(res_eff, meta, disp_tps, total_sec=V2_TOTAL_SEC)
+
+        # 원본 영상(video_signal_v2.py)과 100% 동일한 영문 TTS 발화 실측(measured_durs)을 사용해 길이·자막 타임스탬프 일치 보장
+        measured_durs = dict(picked.get("video_measured_durs") or {}) if isinstance(picked.get("video_measured_durs"), dict) else {}
+        if not measured_durs:
+            prelim_spec = _build_v2_signal_narration_spec(res_eff, meta, disp_tps, total_sec=V2_TOTAL_SEC)
+            with tempfile.TemporaryDirectory() as en_tmp:
+                def _measure_en_seg(idx_sg):
+                    idx_i, sg_i = idx_sg
+                    txt_i = str(sg_i.get("tts_en") or "").strip()
+                    mp3_i = os.path.join(en_tmp, f"en_m_{idx_i:02d}.mp3")
+                    ok_v, dur_v, _ = synth_bull_voice_v2(
+                        txt_i, mp3_i, lang="en", max_slot_sec=None, fixed_atempo=V2_VOICE_TEMPO
+                    )
+                    return sg_i["key"], ok_v, dur_v
+
+                with ThreadPoolExecutor(max_workers=4) as en_ex:
+                    for seg_key, ok_v, dur_v in en_ex.map(_measure_en_seg, enumerate(prelim_spec["segments"])):
+                        if ok_v and dur_v > 0:
+                            measured_durs[seg_key] = dur_v
+
+        spec = _build_v2_signal_narration_spec(
+            res_eff, meta, disp_tps, total_sec=V2_TOTAL_SEC, measured_durs=measured_durs or None
+        )
+        calc_total = to_float(spec.get("total_sec"), V2_TOTAL_SEC)
+        saved_dur = to_float(picked.get("video_duration_sec"), 0.0)
+        if to_float(duration_override, 0.0) > 10.0:
+            exact_total = float(to_float(duration_override, calc_total))
+        elif saved_dur > 10.0:
+            exact_total = float(saved_dur)
+        else:
+            # video_signal_v2.py의 total_frames = round(total_sec * V2_IN_FPS) 프레임 길이와 동일 경계로 정밀 맞춤
+            exact_total = round(calc_total * V2_IN_FPS) / float(V2_IN_FPS)
+
         rec_doc = {
             "symbol": sym,
             "base_coin": base,
@@ -1061,7 +1099,7 @@ def _reconstruct_recipe_from_state(symbol_arg, out_root="."):
             "sub_strategy": str(picked.get("sub_strategy") or ""),
             "score": int(round(to_float(picked.get("score"), 88))),
             "reasons": list(picked.get("reasons") or []),
-            "total_sec": to_float(spec.get("total_sec"), V2_TOTAL_SEC),
+            "total_sec": round(exact_total, 3),
             "chapters": spec.get("chapters") or [],
             "sfx_schedule": spec.get("sfx_schedule") or [],
             "display_tps": [{k: v for k, v in lv.items() if k != "yScaled"} for lv in disp_tps],
@@ -1092,6 +1130,7 @@ def main():
     parser.add_argument("--no-telegram", action="store_true", help="Skip Telegram notification")
     parser.add_argument("--email-only", action="store_true", help="Send Gmail MLA pack only (skip Telegram & thumbnail render)")
     parser.add_argument("--recent", type=int, default=0, help="Process N most recent detected signals from bot_state_*.json")
+    parser.add_argument("--duration-sec", type=float, default=0.0, help="Optional exact target audio duration in seconds (for single-symbol override)")
     args = parser.parse_args()
 
     langs = tuple(canonical_lang(x.strip()) for x in str(args.langs).split(",") if x.strip()) or SIGNAL_MLA_DUB_LANGS
@@ -1112,7 +1151,8 @@ def main():
     for sym_arg in target_symbols:
         recipe_path = (args.recipe if len(target_symbols) == 1 else "") or find_latest_signal_recipe(sym_arg, recipes_dir=recipes_dir)
         if not recipe_path or not os.path.exists(recipe_path):
-            recipe_path = _reconstruct_recipe_from_state(sym_arg, out_root=args.out_root)
+            dur_ov = float(args.duration_sec or 0.0) if len(target_symbols) == 1 else 0.0
+            recipe_path = _reconstruct_recipe_from_state(sym_arg, out_root=args.out_root, duration_override=dur_ov)
         if not recipe_path or not os.path.exists(recipe_path):
             print(f"[mla_audio_builder] 레시피 JSON을 찾을 수 없습니다 (symbol={sym_arg}, dir={recipes_dir})")
             continue
@@ -1134,6 +1174,7 @@ def main():
             + json.dumps(
                 {
                     "out_dir": res["out_dir"],
+                    "total_sec": round(to_float(rec_meta.get("total_sec"), 0.0), 3),
                     "audio": list(res["audio_files"].keys()),
                     "srt": len(res["srt_files"]),
                     "has_copy_url": bool(copy_url),
