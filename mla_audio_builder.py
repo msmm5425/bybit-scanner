@@ -62,6 +62,54 @@ META_LANGS = SIGNAL_YOUTUBE_ACTIVE_LANGS
 RECIPES_DIR = "audio_recipes"
 MLA_OUTPUTS_DIR = "mla_outputs"
 
+# 다국어 복사 페이지(copy.html)와 동일한 00~08 순서 · 순수 한글 국가명 라벨 (YouTube Studio는 파일명 코드 무관)
+LANG_FILE_LABELS = {
+    "en": ("00", "미국_영어", "미국(영어)"),
+    "ja": ("01", "일본", "일본"),
+    "de": ("02", "독일", "독일"),
+    "zh_tw": ("03", "대만_번체", "대만(번체)"),
+    "es": ("04", "스페인", "스페인"),
+    "ar": ("05", "아랍", "아랍"),
+    "fr": ("06", "프랑스", "프랑스"),
+    "ru": ("07", "러시아", "러시아"),
+    "pt_br": ("08", "브라질_포르투갈", "브라질(포르투갈)"),
+    "ko": ("99", "한국", "한국"),
+}
+
+
+def format_lang_sort_key(lang):
+    canon = canonical_lang(lang)
+    ord_str = LANG_FILE_LABELS.get(canon, ("98", canon, canon))[0]
+    return (ord_str, canon)
+
+
+def format_srt_filename(lang):
+    """예: 'ja' -> '01_일본_자막.srt'"""
+    canon = canonical_lang(lang)
+    ord_str, ko_tag, _ = LANG_FILE_LABELS.get(canon, ("98", canon, canon))
+    return f"{ord_str}_{ko_tag}_자막.srt"
+
+
+def format_audio_filename(lang):
+    """예: 'ja' -> '01_일본_음성.mp3'"""
+    canon = canonical_lang(lang)
+    ord_str, ko_tag, _ = LANG_FILE_LABELS.get(canon, ("98", canon, canon))
+    return f"{ord_str}_{ko_tag}_음성.mp3"
+
+
+def format_lang_display_list(langs):
+    """예: ['ja', 'de'] -> '일본, 독일' (copy.html 국가 순서 정렬)"""
+    items = []
+    seen = set()
+    for raw_l in sorted(langs or [], key=format_lang_sort_key):
+        canon = canonical_lang(raw_l)
+        if canon in seen:
+            continue
+        seen.add(canon)
+        disp = LANG_FILE_LABELS.get(canon, ("98", canon, canon))[2]
+        items.append(disp)
+    return ", ".join(items)
+
 
 def _fmt_timestamp(sec):
     s = max(0, int(round(to_float(sec, 0.0))))
@@ -532,7 +580,7 @@ def write_multilang_srt_files(segments, out_dir, langs=SIGNAL_YOUTUBE_ACTIVE_LAN
         seen.add(canon)
         srt_txt = build_srt_text_from_segments(segments, lang=canon)
         if srt_txt:
-            out_p = os.path.join(out_dir, f"sub_{canon}.srt")
+            out_p = os.path.join(out_dir, format_srt_filename(canon))
             # 스마트폰 뷰어·유튜브 모두 깨짐 없이 열리도록 UTF-8 BOM(utf-8-sig) 저장
             with open(out_p, "w", encoding="utf-8-sig", newline="\n") as sf:
                 sf.write(srt_txt)
@@ -541,7 +589,7 @@ def write_multilang_srt_files(segments, out_dir, langs=SIGNAL_YOUTUBE_ACTIVE_LAN
 
 
 def build_mla_pack_zip_bytes(pack_res, zip_name="", include_meta=False):
-    """다국어 8종 더빙 MP3 + 9종 SRT 자막(영문 유지 · UTF-8 BOM)을 인메모리 경량 ZIP으로 패키징 (제목·설명은 PC/모바일 공용 복사 페이지 제공)"""
+    """다국어 8종 더빙 MP3 + 9종 SRT 자막(영문 유지 · UTF-8 BOM · 국가명 기재)을 인메모리 경량 ZIP으로 패키징"""
     if not isinstance(pack_res, dict):
         return b"", "", {}
     audio_files = dict(pack_res.get("audio_files") or {})
@@ -556,13 +604,13 @@ def build_mla_pack_zip_bytes(pack_res, zip_name="", include_meta=False):
     buf = io.BytesIO()
     audio_cnt, srt_cnt, has_meta, has_html = 0, 0, False, False
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for lg, p in sorted(audio_files.items()):
+        for lg, p in sorted(audio_files.items(), key=lambda kv: format_lang_sort_key(kv[0])):
             if p and os.path.exists(p):
-                zf.write(p, arcname=f"dub_audio/audio_{lg}.mp3", compress_type=zipfile.ZIP_STORED)
+                zf.write(p, arcname=f"음성_더빙/{format_audio_filename(lg)}", compress_type=zipfile.ZIP_STORED)
                 audio_cnt += 1
-        for lg, p in sorted(srt_files.items()):
+        for lg, p in sorted(srt_files.items(), key=lambda kv: format_lang_sort_key(kv[0])):
             if p and os.path.exists(p):
-                zf.write(p, arcname=f"subtitles/sub_{lg}.srt", compress_type=zipfile.ZIP_DEFLATED)
+                zf.write(p, arcname=f"자막/{format_srt_filename(lg)}", compress_type=zipfile.ZIP_DEFLATED)
                 srt_cnt += 1
         if include_meta and meta_txt and os.path.exists(meta_txt):
             zf.write(meta_txt, arcname="youtube_meta_i18n.txt", compress_type=zipfile.ZIP_DEFLATED)
@@ -591,8 +639,8 @@ def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_
         return False
     mb = len(zip_bytes) / (1024 * 1024)
     test_tag = "🧪 [테스트] " if is_test else ""
-    audio_langs_list = sorted((pack_res.get("audio_files") or {}).keys())
-    audio_langs = ", ".join(audio_langs_list) or "없음"
+    audio_langs_list = sorted((pack_res.get("audio_files") or {}).keys(), key=format_lang_sort_key)
+    audio_langs = format_lang_display_list(audio_langs_list) or "없음"
     cap = (
         f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
         f"• 🎙️ 더빙 오디오({counts['audio']}개국·한국어 제외): {audio_langs}\n"
@@ -710,7 +758,7 @@ def build_signal_mla_pack(
                 errors.append(f"bed:{err_bed}")
         if os.path.exists(bed_wav_path):
             def _dub_sig_lang(canon_l):
-                out_mp3 = os.path.join(out_dir, f"audio_{canon_l}.mp3")
+                out_mp3 = os.path.join(out_dir, format_audio_filename(canon_l))
                 try:
                     ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon_l)
                     return canon_l, out_mp3, ok_m, err_m
@@ -787,7 +835,7 @@ def build_report_mla_pack(
 
     if synth_audio and bed_wav_path and os.path.exists(bed_wav_path):
         def _dub_rep_lang(canon_l):
-            out_mp3 = os.path.join(out_dir, f"audio_{canon_l}.mp3")
+            out_mp3 = os.path.join(out_dir, format_audio_filename(canon_l))
             ok_m, err_m = _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3, canon_l)
             return canon_l, out_mp3, ok_m, err_m
 

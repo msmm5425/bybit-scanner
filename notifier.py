@@ -564,7 +564,24 @@ def send_email_mla_pack(
     subject = f"{test_tag}[B.C.S] {safe_label} 다국어 업로드 팩"
 
     c_map = counts if isinstance(counts, dict) else {}
-    langs_str = ", ".join(str(x) for x in (audio_langs or [])) or "8개국"
+    _email_lang_map = {
+        "en": ("00", "미국(영어)"),
+        "ja": ("01", "일본"),
+        "de": ("02", "독일"),
+        "zh_tw": ("03", "대만(번체)"),
+        "es": ("04", "스페인"),
+        "ar": ("05", "아랍"),
+        "fr": ("06", "프랑스"),
+        "ru": ("07", "러시아"),
+        "pt_br": ("08", "브라질(포르투갈)"),
+    }
+    _norm_langs = []
+    for _x in (audio_langs or []):
+        _k = str(_x or "").strip().lower().replace("-", "_")
+        if _k:
+            _norm_langs.append(_email_lang_map.get(_k, ("98", str(_x))))
+    _norm_langs.sort(key=lambda it: it[0])
+    langs_str = ", ".join(lbl for _, lbl in _norm_langs) or "8개국"
     zbytes = bytes(zip_bytes or b"")
     zname = str(zip_filename or "bcs_mla_pack.zip").strip() or "bcs_mla_pack.zip"
     mb = len(zbytes) / (1024 * 1024) if zbytes else 0.0

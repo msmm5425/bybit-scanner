@@ -1626,6 +1626,8 @@ def generate_signal_chart_video_bytes_v2(
                     write_youtube_meta_files,
                     write_multilang_srt_files,
                     build_mla_pack_zip_bytes,
+                    format_audio_filename,
+                    format_lang_sort_key,
                 )
                 with open(recipe_path, "r", encoding="utf-8") as rjf:
                     rec_for_mla = json.load(rjf)
@@ -1634,7 +1636,7 @@ def generate_signal_chart_video_bytes_v2(
                 mla_audio_files = {}
                 if os.path.exists(bed_wav):
                     def _dub_v2_lang(canon_l):
-                        out_mp3_l = os.path.join(mla_tmp, f"audio_{canon_l}.mp3")
+                        out_mp3_l = os.path.join(mla_tmp, format_audio_filename(canon_l))
                         ok_m, _ = _synthesize_lang_mixed_audio(
                             narration_spec["segments"], bed_wav, total_sec, out_mp3_l, canon_l
                         )
@@ -1658,7 +1660,7 @@ def generate_signal_chart_video_bytes_v2(
                 mla_zip_bytes, mla_zip_filename, mla_counts = build_mla_pack_zip_bytes(
                     pack_obj, zip_name=f"{base.lower()}_signal_mla_dub_srt_pack.zip"
                 )
-                mla_audio_langs = sorted(mla_audio_files.keys())
+                mla_audio_langs = sorted(mla_audio_files.keys(), key=format_lang_sort_key)
             except Exception as mla_ex:
                 print(f"[V2 다국어 자막·더빙 ZIP 경고] {symbol}: {mla_ex}")
 
@@ -1880,7 +1882,11 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
         send_doc = getattr(ntf, "send_telegram_document", None) or getattr(_notif_default, "send_telegram_document", None)
         counts = out.get("mla_counts") or {}
         langs_list = out.get("mla_audio_langs") or []
-        langs_txt = ", ".join(langs_list) or "없음"
+        try:
+            from mla_audio_builder import format_lang_display_list as _fmt_mla_langs
+            langs_txt = _fmt_mla_langs(langs_list) or "없음"
+        except Exception:
+            langs_txt = ", ".join(langs_list) or "없음"
         mb = len(mla_zip) / (1024 * 1024)
         zname = out.get("mla_zip_filename") or f"{str(base_lbl).lower()}_signal_mla_dub_srt_pack.zip"
         if callable(send_doc):

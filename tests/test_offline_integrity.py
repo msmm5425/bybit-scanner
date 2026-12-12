@@ -3306,14 +3306,23 @@ class TestOfflineIntegrity(unittest.TestCase):
             en_srt = Path(srts["en"]).read_text(encoding="utf-8-sig")
             self.assertIn("00:00:01,000 --> 00:00:06,500", en_srt)
             self.assertIn("BTC breakout alert", en_srt)
+            fake_ja = os.path.join(srt_tmp, mla_audio_builder.format_audio_filename("ja"))
+            Path(fake_ja).write_bytes(b"ID3fake")
             zbytes, zname, zcnt = mla_audio_builder.build_mla_pack_zip_bytes(
-                {"base_coin": "BTC", "audio_files": {}, "srt_files": srts, "meta_txt_path": ""}
+                {"base_coin": "BTC", "audio_files": {"ja": fake_ja}, "srt_files": srts, "meta_txt_path": ""}
             )
             self.assertTrue(len(zbytes) > 0 and zname.endswith(".zip"))
             self.assertEqual(zcnt["srt"], 9)
+            self.assertEqual(zcnt["audio"], 1)
             with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
-                self.assertIn("subtitles/sub_en.srt", zf.namelist())
-                self.assertIn("subtitles/sub_zh_tw.srt", zf.namelist())
+                znames = zf.namelist()
+                self.assertIn("자막/00_미국_영어_자막.srt", znames)
+                self.assertIn("자막/03_대만_번체_자막.srt", znames)
+                self.assertIn("음성_더빙/01_일본_음성.mp3", znames)
+            self.assertEqual(
+                mla_audio_builder.format_lang_display_list(["pt_br", "ja", "zh_tw"]),
+                "일본, 대만(번체), 브라질(포르투갈)",
+            )
 
         # STRATEGY_PARAMS_JSON 오버라이드 & 복구 + 공개 로그 마스킹 검증
         orig_params = config.export_current_strategy_params_dict()
@@ -3391,6 +3400,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual((h_used, p_used), ("smtp.gmail.com", 465))
             self.assertEqual(em_obj["To"], "test@gmail.com")
             self.assertIn(ext_u, em_obj.get_body(preferencelist=("plain",)).get_content())
+            self.assertIn("일본, 독일", em_obj.get_body(preferencelist=("plain",)).get_content())
             self.assertIn(ext_u, em_obj.get_body(preferencelist=("html",)).get_content())
             atts = list(em_obj.iter_attachments())
             self.assertEqual(len(atts), 1)
@@ -3699,10 +3709,10 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertFalse(zc["html"])
             with zipfile.ZipFile(io.BytesIO(zb), "r") as zf:
                 names = set(zf.namelist())
-                self.assertIn("subtitles/sub_en.srt", names)
+                self.assertIn("자막/00_미국_영어_자막.srt", names)
                 self.assertNotIn("youtube_meta_i18n.txt", names)
                 self.assertNotIn("youtube_metadata_mobile.html", names)
-                self.assertTrue(zf.read("subtitles/sub_en.srt").startswith(b"\xef\xbb\xbf"))
+                self.assertTrue(zf.read("자막/00_미국_영어_자막.srt").startswith(b"\xef\xbb\xbf"))
 
         # 6) notifier.send_telegram_photo_with_caption prefers sendPhoto for gallery save & falls back to sendDocument on 400
         called_urls = []
