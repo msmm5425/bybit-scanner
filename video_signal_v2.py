@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 import config as cfg
-from config import FIXED_SL_PCT, LONGTERM_SL_PCT, KST, to_float
+from config import FIXED_SL_PCT, LONGTERM_SL_PCT, KST, to_float, round_price_sig
 from video_assets_3d import (
     BRAND_NAME,
     BRAND_FULL,
@@ -92,8 +92,8 @@ def _fmt_usd_compact(v):
 
 def build_display_tp5_levels(res, df_1h=None, df_1d=None):
     """
-    내부 실전 TP1~TP3은 그대로 유지하고, 영상 표시 전용 TP4(일봉 매물대/Fib2.618)·TP5(주봉 확장/Fib3.618) 및
-    각 저항선별 구체적 가격·도달거리·차트 구조 근거를 산출 (스캐너 진입 비밀 조건은 미노출).
+    내부 실전 TP1~TP3은 그대로 유지하고, 영상 표시 전용 TP4(종목별 1D 스윙 매물대·볼륨 쉘프/변동성 Fib)·
+    TP5(종목별 매크로 전고점·상단 매물대/확장 Fib)를 각 종목 실제 차트 구조 분석으로 개별 산출.
     """
     price = max(to_float(res.get("price"), 1.0), 1e-8)
     is_long = bool(res.get("is_long_term") or str(res.get("track_type", "")).upper() == "TRACK_D")
@@ -102,34 +102,88 @@ def build_display_tp5_levels(res, df_1h=None, df_1d=None):
     tp1_p, tp2_p, tp3_p = float(tps3[0]), float(tps3[1]), float(tps3[2])
     p1, p2, p3 = round(float(pcts3[0]), 1), round(float(pcts3[1]), 1), round(float(pcts3[2]), 1)
 
-    wave_span = max(tp3_p - price, price * (0.45 if is_long else 0.18))
-    swing_1d_hi = price * (2.35 if is_long else 1.48)
-    if df_1d is not None and not getattr(df_1d, "empty", True) and "high" in df_1d.columns:
-        cand_d = to_float(df_1d["high"].astype(float).max(), 0.0)
-        if cand_d > tp3_p * 1.10:
-            swing_1d_hi = cand_d
-    elif df_1h is not None and not getattr(df_1h, "empty", True) and "high" in df_1h.columns:
-        cand_h = to_float(df_1h["high"].astype(float).max(), 0.0) * (1.55 if is_long else 1.25)
-        if cand_h > tp3_p * 1.10:
-            swing_1d_hi = cand_h
+    struct_pcts = []
+    atr_1d_pct = 0.0
 
-    tp4_min_pct = 120.0 if is_long else 38.0
-    tp4_max_pct = 180.0 if is_long else 65.0
-    tp4_raw_pct = max(
-        ((swing_1d_hi - price) / price) * 100.0,
-        (((price + wave_span * (2.2 if is_long else 1.6)) - price) / price) * 100.0,
-    )
-    p4 = round(max(p3 + (25.0 if is_long else 12.0), float(np.clip(tp4_raw_pct, tp4_min_pct, tp4_max_pct))), 1)
-    tp4_p = round(price * (1.0 + p4 / 100.0), 6)
+    # 1) 종목별 실제 일봉(1D) 스윙 전고점 + 상단 거래량 매물대(Volume Shelf) + ATR 변동성 추출
+    if df_1d is not None and not getattr(df_1d, "empty", True) and "high" in df_1d.columns and len(df_1d) >= 5:
+        h1d = df_1d["high"].astype(float).values
+        l1d = df_1d["low"].astype(float).values if "low" in df_1d.columns else h1d
+        c1d = df_1d["close"].astype(float).values if "close" in df_1d.columns else h1d
+        v1d = df_1d["volume"].astype(float).fillna(0.0).values if "volume" in df_1d.columns else np.ones_like(h1d)
 
-    tp5_min_pct = 220.0 if is_long else 75.0
-    tp5_max_pct = 400.0 if is_long else 140.0
-    tp5_raw_pct = max(
-        p4 * (1.85 if is_long else 1.95),
-        (((price + wave_span * (3.6 if is_long else 2.6)) - price) / price) * 100.0,
-    )
-    p5 = round(max(p4 + (50.0 if is_long else 22.0), float(np.clip(tp5_raw_pct, tp5_min_pct, tp5_max_pct))), 1)
-    tp5_p = round(price * (1.0 + p5 / 100.0), 6)
+        tail_n = min(len(h1d), 20)
+        c_tail = np.where(c1d[-tail_n:] > 0, c1d[-tail_n:], price)
+        atr_1d_pct = float(np.mean((h1d[-tail_n:] - l1d[-tail_n:]) / c_tail) * 100.0)
+
+        # 일봉 로컬 스윙 피크(5봉 기준 전고점 저항)
+        for i in range(2, len(h1d) - 2):
+            hv = float(h1d[i])
+            if hv > tp3_p * 1.04 and hv >= float(np.max(h1d[i - 2 : i + 3])):
+                struct_pcts.append(((hv - price) / price) * 100.0)
+        # 최근 30일·60일·90일 구간 고점 저항 후보
+        for w_days in (30, 60, 90):
+            if len(h1d) >= max(7, w_days // 3):
+                wh = float(np.max(h1d[-min(len(h1d), w_days):]))
+                if wh > tp3_p * 1.04:
+                    struct_pcts.append(((wh - price) / price) * 100.0)
+        # 상단 거래량 집중 매물대(Volume Profile 상위 3개 빈)
+        tp_1d = (h1d + l1d + c1d) / 3.0
+        above_mask = (tp_1d > tp3_p * 1.05) & (v1d > 0)
+        if int(np.sum(above_mask)) >= 4:
+            ab_p = tp_1d[above_mask]
+            ab_v = v1d[above_mask]
+            lo_a, hi_a = float(np.min(ab_p)), float(np.max(ab_p))
+            if hi_a > lo_a * 1.03:
+                hist_v, edges = np.histogram(ab_p, bins=min(18, max(6, len(ab_p) // 2)), range=(lo_a, hi_a), weights=ab_v)
+                top_bins = np.argsort(hist_v)[::-1][:3]
+                for bi in top_bins:
+                    if hist_v[bi] > 0:
+                        mid_p = 0.5 * (float(edges[bi]) + float(edges[bi + 1]))
+                        struct_pcts.append(((mid_p - price) / price) * 100.0)
+
+    # 2) 종목별 1H 스윙 저항선 + 1H ATR 보조 (신규상장·일봉 부족 종목 보완)
+    if df_1h is not None and not getattr(df_1h, "empty", True) and "high" in df_1h.columns and len(df_1h) >= 8:
+        h1h = df_1h["high"].astype(float).values
+        l1h = df_1h["low"].astype(float).values if "low" in df_1h.columns else h1h
+        c1h = df_1h["close"].astype(float).values if "close" in df_1h.columns else h1h
+        if atr_1d_pct <= 0.5:
+            tn = min(len(h1h), 24)
+            ch_t = np.where(c1h[-tn:] > 0, c1h[-tn:], price)
+            atr_1d_pct = float(np.mean((h1h[-tn:] - l1h[-tn:]) / ch_t) * 100.0) * 3.4
+        for i in range(3, len(h1h) - 2):
+            hv = float(h1h[i])
+            if hv > tp3_p * 1.04 and hv >= float(np.max(h1h[i - 3 : i + 3])):
+                struct_pcts.append(((hv - price) / price) * 100.0)
+
+    if atr_1d_pct <= 0.5:
+        atr_1d_pct = max(3.5, min(14.0, (p3 - p1) * 0.42))
+    vol_scale = float(np.clip(atr_1d_pct / 5.8, 0.72, 1.42))
+
+    # 3) TP4: 종목별 실제 일봉 매물대·전고점 우선 매칭, 부재 시 종목 변동성·파동폭 기반 Fib 확장
+    tp4_lo = max(p3 + (25.0 if is_long else 10.0), 105.0 if is_long else 32.0)
+    tp4_hi = max(tp4_lo + (45.0 if is_long else 18.0), 195.0 if is_long else 72.0)
+    tp4_pool = sorted(x for x in struct_pcts if tp4_lo <= x <= tp4_hi)
+    if tp4_pool:
+        p4_raw = tp4_pool[int(len(tp4_pool) * 0.40)]
+    else:
+        wave_step = max(p3 - p1, p3 * 0.45)
+        fib4_mult = (1.42 if is_long else 1.48) + 0.24 * vol_scale
+        p4_raw = float(np.clip(p3 * fib4_mult + wave_step * 0.35, tp4_lo, tp4_hi))
+    p4 = round(float(p4_raw), 1)
+    tp4_p = round_price_sig(price * (1.0 + p4 / 100.0))
+
+    # 4) TP5: 종목별 매크로 저항대 우선 매칭, 부재 시 종목별 변동성·확장폭 기반 Fib 3.618 산출
+    tp5_lo = max(p4 + (45.0 if is_long else 18.0), 195.0 if is_long else 62.0)
+    tp5_hi = max(tp5_lo + (80.0 if is_long else 35.0), 380.0 if is_long else 145.0)
+    tp5_pool = sorted(x for x in struct_pcts if tp5_lo <= x <= tp5_hi)
+    if tp5_pool:
+        p5_raw = tp5_pool[len(tp5_pool) // 2]
+    else:
+        fib5_mult = (1.52 if is_long else 1.56) + 0.28 * vol_scale
+        p5_raw = float(np.clip(p4 * fib5_mult + max(p4 - p2, 8.0) * 0.25, tp5_lo, tp5_hi))
+    p5 = round(float(p5_raw), 1)
+    tp5_p = round_price_sig(price * (1.0 + p5 / 100.0))
 
     rr1 = max(0.5, round(p1 / sl_pct, 1))
     rr2 = max(1.0, round(p2 / sl_pct, 1))
@@ -152,7 +206,7 @@ def build_display_tp5_levels(res, df_1h=None, df_1d=None):
         lv_dict = {
             "tier": idx,
             "code": f"TP{idx}",
-            "price": round(px, 6),
+            "price": round_price_sig(px),
             "price_str": _px(px),
             "pct": pct,
         }

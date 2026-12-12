@@ -1913,6 +1913,25 @@ class TestOfflineIntegrity(unittest.TestCase):
             tps5 = video_signal_v2.build_display_tp5_levels(sample_res)
             self.assertEqual(len(tps5), 5)
             self.assertEqual(sample_res["tps"], [1.06, 1.12, 1.20])
+            # 서로 다른 일봉 저항 구조를 가진 두 종목은 180일 고점이 모두 +200%여도 TP4·TP5가 동일 클램프(65%/126.8%)되지 않고 개별 산출
+            df1d_coin_a = pd.DataFrame({
+                "high": [3.20] + [1.10] * 10 + [1.41] + [1.12] * 10 + [1.84] + [1.05] * 17,
+                "low": [2.80] + [1.00] * 10 + [1.28] + [1.02] * 10 + [1.65] + [0.97] * 17,
+                "close": [3.00] + [1.05] * 10 + [1.35] + [1.06] * 10 + [1.75] + [1.00] * 17,
+                "volume": [1000.0] * 40,
+            })
+            df1d_coin_b = pd.DataFrame({
+                "high": [3.50] + [1.10] * 10 + [1.58] + [1.12] * 10 + [2.15] + [1.05] * 17,
+                "low": [3.00] + [1.00] * 10 + [1.42] + [1.02] * 10 + [1.90] + [0.97] * 17,
+                "close": [3.20] + [1.05] * 10 + [1.50] + [1.06] * 10 + [2.05] + [1.00] * 17,
+                "volume": [1000.0] * 40,
+            })
+            tps5_a = video_signal_v2.build_display_tp5_levels(sample_res, df_1d=df1d_coin_a)
+            tps5_b = video_signal_v2.build_display_tp5_levels(sample_res, df_1d=df1d_coin_b)
+            self.assertNotEqual(tps5_a[3]["pct"], tps5_b[3]["pct"])
+            self.assertNotEqual(tps5_a[4]["pct"], tps5_b[4]["pct"])
+            self.assertAlmostEqual(tps5_a[3]["pct"], 41.0, delta=6.0)
+            self.assertAlmostEqual(tps5_b[3]["pct"], 58.0, delta=6.0)
             for k in range(4):
                 self.assertLess(tps5[k]["price"], tps5[k + 1]["price"])
 
