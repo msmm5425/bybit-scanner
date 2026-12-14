@@ -150,16 +150,26 @@ def _strip_angle_and_ctrl(text: str, keep_newlines: bool = False) -> str:
 
 
 def sanitize_youtube_title(title: str, fallback: str = "B.C.S Live Chart Scan") -> str:
-    """<, > 및 제어문자/줄바꿈 제거, 100자 경계 절단, 빈 문자열 방지."""
+    """<, > 및 제어문자/줄바꿈 제거, 100자 초과 시 단어/구분자 경계 절단(수치·티커·UTF-8 · 원형 보존)."""
     cleaned = _strip_angle_and_ctrl(title, keep_newlines=False)
     if not cleaned:
         cleaned = _strip_angle_and_ctrl(fallback, keep_newlines=False) or "B.C.S Live Chart Scan"
-    clamped = clamp_upload_title(cleaned, max_len=100)
-    if len(clamped) > 100:
-        cut = clamped[:99].rsplit(" ", 1)[0].rstrip(" ·|-,(/")
-        clamped = (cut if len(cut) >= 40 else clamped[:99].rstrip()) + "…"
-    assert_zero_tip_text(clamped)
-    return clamped[:100]
+    if len(cleaned) > 100:
+        tail = " | B.C.S" if cleaned.endswith(" | B.C.S") else ""
+        budget = 100 - len(tail) - 1  # '…' 포함 정확히 100자 이내
+        head_raw = cleaned[:-len(tail)].rstrip() if tail else cleaned
+        if len(head_raw) > budget:
+            chunk = head_raw[:budget]
+            # 단어 또는 구분자(공백, ·, |, -, ,) 경계에서 안전 절단
+            m_sep = re.search(r"[\s·|\-,]+[^\s·|\-,]*$", chunk)
+            if m_sep and m_sep.start() >= max(24, budget // 2):
+                chunk = chunk[:m_sep.start()]
+            chunk = chunk.rstrip(" ·|-,(/")
+            cleaned = f"{chunk}…{tail}"
+        else:
+            cleaned = f"{head_raw}{tail}"
+    assert_zero_tip_text(cleaned)
+    return cleaned[:100]
 
 
 def sanitize_youtube_description(description: str, max_len: int = 5000) -> str:
