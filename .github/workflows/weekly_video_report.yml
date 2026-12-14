@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write
     concurrency:
       group: bcs-weekly-video-report
       cancel-in-progress: false
@@ -142,6 +142,14 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          YT_AUTO_UPLOAD_ENABLED: ${{ vars.YT_AUTO_UPLOAD_ENABLED || 'false' }}
+          YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS || 'private' }}
+          YT_LOCALE_MODE: ${{ vars.YT_LOCALE_MODE || 'growth' }}
+          YT_DAILY_MAX_UPLOADS: ${{ vars.YT_DAILY_MAX_UPLOADS || '7' }}
+          GENERATE_MULTILANG_DUB_AUDIO: ${{ vars.GENERATE_MULTILANG_DUB_AUDIO || 'false' }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           INPUT_MODE: ${{ github.event.inputs.mode }}
           INPUT_LANG: ${{ github.event.inputs.lang }}
           MANUAL_CMD: ${{ github.event.inputs.manual_cmd }}
@@ -154,6 +162,23 @@ jobs:
             python weekly_report_builder.py --mode "$MODE" --lang "$LANG_VAL"
           fi
 
+      - name: Sync state/yt_quota_state.json (only if changed)
+        if: always()
+        run: |
+          if [ -f state/yt_quota_state.json ] && ! git diff --quiet -- state/yt_quota_state.json; then
+            git config --local user.email "actions@github.com"
+            git config --local user.name "GitHub Actions"
+            cp state/yt_quota_state.json /tmp/yt_quota_local.json
+            git fetch origin main
+            git reset --hard origin/main
+            python -c "import json, youtube_uploader as y; loc=json.load(open('/tmp/yt_quota_local.json', encoding='utf-8')); rem=y.load_yt_quota_state(); y.save_yt_quota_state(y.merge_yt_quota_states(loc, rem))"
+            git add state/yt_quota_state.json
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: update yt quota state [skip ci]"
+              git push origin HEAD:main || true
+            fi
+          fi
+
       - name: Cleanup temporary rendered media (zero artifact policy)
         if: always()
-        run: rm -rf weekly_outputs snapshots audio_recipes
+        run: rm -rf weekly_outputs snapshots audio_recipes output

@@ -643,11 +643,16 @@ def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_
     test_tag = "🧪 [테스트] " if is_test else ""
     audio_langs_list = sorted((pack_res.get("audio_files") or {}).keys(), key=format_lang_sort_key)
     audio_langs = format_lang_display_list(audio_langs_list) or "없음"
-    cap = (
-        f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
+    dub_line = (
         f"• 🎙️ 더빙 오디오({counts['audio']}개국·한국어 제외): {audio_langs}\n"
+        if counts.get("audio", 0) > 0
+        else "• 🎙️ 더빙 오디오: 유튜브 자동 더빙 활용(커스텀 .mp3 생략)\n"
+    )
+    cap = (
+        f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 팩] ({mb:.1f} MB)\n"
+        f"{dub_line}"
         f"• 💬 자막 파일({counts['srt']}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
-        f"• 📋 8개국 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
+        f"• 📋 다국어 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
     )
     tg_ok = bool(send_doc(zip_bytes, filename=zname, caption_text=cap, mime_type="application/zip"))
     send_mail = getattr(ntf, "send_email_mla_pack", None) or getattr(notifier, "send_email_mla_pack", None)

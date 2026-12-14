@@ -191,6 +191,120 @@ SIGNAL_YOUTUBE_ACTIVE_LANGS = tuple(row["key"] for row in YOUTUBE_LOCALE_SPECS i
 SIGNAL_MLA_DUB_LANGS = tuple(row["key"] for row in YOUTUBE_LOCALE_SPECS if row["active"] and not row["is_original"])
 ALL_KNOWN_LOCALE_KEYS = tuple(row["key"] for row in YOUTUBE_LOCALE_SPECS)
 
+# =============================================================================
+# 1-B. YouTube Data API v3 무인 업로드 단일 진실 원천 (한국어 전면 차단 · 자동 더빙 대응)
+# =============================================================================
+YT_DEFAULT_LANGUAGE = "en"
+YT_DEFAULT_AUDIO_LANGUAGE = "en"
+YT_BLOCKED_LOCALES = {"ko", "ko-kr", "ko_kr"}
+
+# 자막(.srt) API 업로드 고정 3개국 (일일 공용 할당량 400 x 3 = 1,200유닛 최적화)
+YT_SUBTITLE_LOCALES = ["es", "pt-BR", "ja"]
+
+# 제목·설명(localizations) 등록 대상 (영어 원본 자동 더빙 공식 지원 언어 기준, 추가 0유닛)
+YT_LOCALIZATION_LOCALES_REVENUE = ["es", "pt-BR", "ja", "de", "fr", "it", "nl", "pl", "ar"]
+YT_LOCALIZATION_LOCALES_GROWTH = [
+    "es", "pt-BR", "ja", "de", "fr", "it", "nl", "pl", "ar",
+    "id", "hi", "ru", "uk", "bn",
+]
+
+# YouTube BCP-47 코드 <-> 내부 키 명시적 양방향 매핑
+YT_BCP47_TO_INTERNAL_KEY = {
+    "en": "en",
+    "es": "es",
+    "pt-br": "pt_br",
+    "pt_br": "pt_br",
+    "pt": "pt_br",
+    "ja": "ja",
+    "de": "de",
+    "fr": "fr",
+    "it": "it",
+    "nl": "nl",
+    "pl": "pl",
+    "ar": "ar",
+    "id": "id",
+    "hi": "hi",
+    "ru": "ru",
+    "uk": "uk",
+    "bn": "bn",
+    "zh-tw": "zh_tw",
+    "zh_tw": "zh_tw",
+    "ko": "ko",
+    "ko-kr": "ko",
+    "ko_kr": "ko",
+}
+
+INTERNAL_KEY_TO_YT_BCP47 = {
+    "en": "en",
+    "es": "es",
+    "pt_br": "pt-BR",
+    "ja": "ja",
+    "de": "de",
+    "fr": "fr",
+    "it": "it",
+    "nl": "nl",
+    "pl": "pl",
+    "ar": "ar",
+    "id": "id",
+    "hi": "hi",
+    "ru": "ru",
+    "uk": "uk",
+    "bn": "bn",
+    "zh_tw": "zh-TW",
+    "ko": "ko",
+}
+
+
+def is_blocked_yt_locale(code):
+    """한국어(ko, ko-KR, ko_KR) 등 차단 대상 로케일 여부(대소문자 무시)."""
+    norm = str(code or "").strip().lower().replace("_", "-")
+    if not norm:
+        return False
+    return (
+        norm in {x.lower().replace("_", "-") for x in YT_BLOCKED_LOCALES}
+        or norm == "ko"
+        or norm.startswith("ko-")
+    )
+
+
+def normalize_yt_bcp47_code(code):
+    """임의 로케일 키를 YouTube Data API v3 표준 BCP-47 코드로 정규화 (예: pt_br -> pt-BR)."""
+    raw = str(code or "").strip()
+    if not raw:
+        return ""
+    low = raw.lower()
+    if is_blocked_yt_locale(low):
+        return "ko"
+    internal = YT_BCP47_TO_INTERNAL_KEY.get(low) or YT_BCP47_TO_INTERNAL_KEY.get(low.replace("-", "_"))
+    if internal and internal in INTERNAL_KEY_TO_YT_BCP47:
+        return INTERNAL_KEY_TO_YT_BCP47[internal]
+    return raw
+
+
+def yt_bcp47_to_internal_key(code):
+    """YouTube BCP-47 코드 -> copy_master 내부 키 변환 (예: pt-BR -> pt_br)."""
+    low = str(code or "").strip().lower()
+    return YT_BCP47_TO_INTERNAL_KEY.get(low) or YT_BCP47_TO_INTERNAL_KEY.get(low.replace("-", "_")) or low.replace("-", "_")
+
+
+def get_active_yt_localization_locales(mode=None):
+    """YT_LOCALE_MODE('growth' 14개국 기본 / 'revenue' 9개국)에 따른 활성 YouTube localizations 목록 반환."""
+    m = str(mode if mode is not None else os.getenv("YT_LOCALE_MODE", "growth") or "growth").strip().lower()
+    raw_list = list(YT_LOCALIZATION_LOCALES_REVENUE if m == "revenue" else YT_LOCALIZATION_LOCALES_GROWTH)
+    cleaned = []
+    seen = set()
+    # 정합성 규칙: YT_SUBTITLE_LOCALES 전 언어는 반드시 활성 localizations에 포함
+    for c in list(YT_SUBTITLE_LOCALES) + raw_list:
+        if is_blocked_yt_locale(c):
+            print(f"[YT 언어 가드 경고] 차단 로케일({c}) 자동 제거")
+            continue
+        bcp = normalize_yt_bcp47_code(c)
+        if not bcp or is_blocked_yt_locale(bcp) or bcp in seen:
+            continue
+        seen.add(bcp)
+        cleaned.append(bcp)
+    return cleaned
+
 
 def export_youtube_locale_json_array(include_inactive=False):
     """IDE/설정 복붙용 표준 로케일 배열 반환."""
@@ -1083,15 +1197,142 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
             "tags": [base, symbol, "바이비트", "알트코인", "선물차트", "스캐너", BRAND_NAME],
             "ko_summary": f"${base} 한국어 기준",
         },
+        "it": {
+            "locale": "it-IT",
+            "yt_code": "it",
+            "title": f"{'[Lungo Termine] ' if is_long else ''}${base} ({symbol}) Rilevamento Live · Max TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
+            "description": (
+                f"🔺 Rilevamento scanner in tempo reale su {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
+                f"- Prezzo rilevato: {e_low_s} ~ {e_high_s} USDT\n"
+                f"- Risultato massimo di riferimento (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
+                f"Guarda tutti i dettagli esatti all'interno di questo video!\n"
+                f"- Iscriviti e attiva la campanella per guardare i video live in tempo reale.\n\n"
+                + (f"Capitoli:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Crypto #Altcoin #Bybit #AnalisiTecnica #BCS\n\n"
+                f"I prezzi rilevati, SL e livelli TP sono solo output algoritmici dello scanner e non costituiscono consulenza finanziaria o garanzia di profitto (NFA). {WATERMARK_HANDLE}"
+            ),
+            "tags": [base, symbol, "Crypto", "Bybit", "Altcoin", "AnalisiTecnica", BRAND_NAME],
+            "ko_summary": f"${base} 이탈리아어 (it-IT)",
+        },
+        "nl": {
+            "locale": "nl-NL",
+            "yt_code": "nl",
+            "title": f"{'[Lange Termijn] ' if is_long else ''}${base} ({symbol}) Live Scanner · Max TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
+            "description": (
+                f"🔺 Live scannerdetectie op {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
+                f"- Gedetecteerde prijs: {e_low_s} ~ {e_high_s} USDT\n"
+                f"- Maximaal referentieresultaat (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
+                f"Bekijk de exacte details direct in deze video!\n"
+                f"- Abonneer je en zet meldingen aan om live video's direct te bekijken.\n\n"
+                + (f"Hoofdstukken:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Crypto #Altcoin #Bybit #TechnischeAnalyse #BCS\n\n"
+                f"Gedetecteerde prijzen, SL en TP-niveaus zijn uitsluitend algoritmische scanneruitvoer en geen financieel advies of winstgarantie (NFA). {WATERMARK_HANDLE}"
+            ),
+            "tags": [base, symbol, "Crypto", "Bybit", "Altcoin", "TechnischeAnalyse", BRAND_NAME],
+            "ko_summary": f"${base} 네덜란드어 (nl-NL)",
+        },
+        "pl": {
+            "locale": "pl-PL",
+            "yt_code": "pl",
+            "title": f"{'[Długi Termin] ' if is_long else ''}${base} ({symbol}) Wykrycie Live · Max TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
+            "description": (
+                f"🔺 Wykrycie skanera na żywo w {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
+                f"- Wykryta cena: {e_low_s} ~ {e_high_s} USDT\n"
+                f"- Maksymalny wynik referencyjny (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
+                f"Sprawdź dokładne szczegóły w tym materiale wideo!\n"
+                f"- Zasubskrybuj i włącz powiadomienia, aby oglądać sygnały na żywo.\n\n"
+                + (f"Rozdziały:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Krypto #Altcoin #Bybit #AnalizaTechniczna #BCS\n\n"
+                f"Wykryte ceny, poziomy SL i TP są wyłącznie danymi algorytmicznymi skanera i nie stanowią porady inwestycyjnej ani gwarancji zysku (NFA). {WATERMARK_HANDLE}"
+            ),
+            "tags": [base, symbol, "Krypto", "Bybit", "Altcoin", "AnalizaTechniczna", BRAND_NAME],
+            "ko_summary": f"${base} 폴란드어 (pl-PL)",
+        },
+        "id": {
+            "locale": "id-ID",
+            "yt_code": "id",
+            "title": f"{'[Jangka Panjang] ' if is_long else ''}${base} ({symbol}) Deteksi Live · Maks TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
+            "description": (
+                f"🔺 Deteksi pemindai real-time di {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
+                f"- Harga terdeteksi: {e_low_s} ~ {e_high_s} USDT\n"
+                f"- Hasil referensi maksimum (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
+                f"Lihat detail lengkapnya langsung di dalam video ini!\n"
+                f"- Subscribe dan aktifkan notifikasi untuk menonton video live secara real-time.\n\n"
+                + (f"Bab:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Kripto #Altcoin #Bybit #AnalisisTeknikal #BCS\n\n"
+                f"Harga deteksi, SL, dan level TP hanya merupakan data keluaran algoritma pemindai dan bukan saran keuangan atau jaminan keuntungan (NFA). {WATERMARK_HANDLE}"
+            ),
+            "tags": [base, symbol, "Kripto", "Bybit", "Altcoin", "AnalisisTeknikal", BRAND_NAME],
+            "ko_summary": f"${base} 인도네시아어 (id-ID)",
+        },
+        "hi": {
+            "locale": "hi-IN",
+            "yt_code": "hi",
+            "title": f"{'[लॉन्ग-टर्म] ' if is_long else ''}${base} ({symbol}) लाइव स्कैनर · अधिकतम TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
+            "description": (
+                f"🔺 {BRAND_FULL} ({BRAND_NAME}) पर लाइव स्कैनर डिटेक्शन\n\n"
+                f"${base} ({symbol})\n"
+                f"- डिटेक्ट कीमत: {e_low_s} ~ {e_high_s} USDT\n"
+                f"- अधिकतम रेफरेंस परिणाम (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
+                f"सटीक चार्ट विवरण इस वीडियो के अंदर देखें!\n"
+                f"- लाइव वीडियो तुरंत देखने के लिए सब्सक्राइब करें और नोटिफिकेशन चालू करें।\n\n"
+                + (f"अध्याय:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Crypto #Altcoin #Bybit #ChartAnalysis #BCS\n\n"
+                f"डिटेक्ट की गई कीमत, SL और TP स्तर केवल एल्गोरिदमिक स्कैनर डेटा आउटपुट हैं और यह वित्तीय सलाह या लाभ की गारंटी नहीं है (NFA)। {WATERMARK_HANDLE}"
+            ),
+            "tags": [base, symbol, "Crypto", "Bybit", "Altcoin", "ChartAnalysis", BRAND_NAME],
+            "ko_summary": f"${base} 힌디어 (hi-IN)",
+        },
+        "uk": {
+            "locale": "uk-UA",
+            "yt_code": "uk",
+            "title": f"{'[Довгострок] ' if is_long else ''}${base} ({symbol}) Сигнал сканера · Макс TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
+            "description": (
+                f"🔺 Виявлення сканером у реальному часі на {BRAND_FULL} ({BRAND_NAME})\n\n"
+                f"${base} ({symbol})\n"
+                f"- Ціна виявлення: {e_low_s} ~ {e_high_s} USDT\n"
+                f"- Максимальний орієнтир (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
+                f"Дивіться точні деталі графіка всередині цього відео!\n"
+                f"- Підпишіться та увімкніть сповіщення, щоб переглядати відео наживо.\n\n"
+                + (f"Розділи:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Крипто #Альткоїни #Bybit #Теханаліз #BCS\n\n"
+                f"Зазначені ціни виявлення, SL та рівні TP є лише алгоритмічними даними сканера і не є фінансовою порадою чи гарантією прибутку (NFA). {WATERMARK_HANDLE}"
+            ),
+            "tags": [base, symbol, "Крипто", "Bybit", "Альткоїни", "Теханаліз", BRAND_NAME],
+            "ko_summary": f"${base} 우크라이나어 (uk-UA)",
+        },
+        "bn": {
+            "locale": "bn-BD",
+            "yt_code": "bn",
+            "title": f"{'[দীর্ঘমেয়াদী] ' if is_long else ''}${base} ({symbol}) লাইভ স্ক্যানার · সর্বোচ্চ TP5 +{tp5_pct:.1f}% | {BRAND_NAME}",
+            "description": (
+                f"🔺 {BRAND_FULL} ({BRAND_NAME}) লাইভ স্ক্যানার শনাক্তকরণ\n\n"
+                f"${base} ({symbol})\n"
+                f"- শনাক্তকৃত মূল্য: {e_low_s} ~ {e_high_s} USDT\n"
+                f"- সর্বোচ্চ রেফারেন্স ফলাফল (TP5): +{tp5_pct:.1f}% ({tp5_px_s})\n\n"
+                f"সম্পূর্ণ চার্ট বিবরণ সরাসরি এই ভিডিওতে দেখুন!\n"
+                f"- লাইভ ভিডিও তাৎক্ষণিক দেখতে সাবস্ক্রাইব করুন এবং নোটিফিকেশন চালু করুন।\n\n"
+                + (f"অধ্যায়:\n{ts_lines}\n\n" if ts_lines else "")
+                + f"#{base} #Crypto #Altcoin #Bybit #ChartAnalysis #BCS\n\n"
+                f"শনাক্তকৃত মূল্য, SL এবং TP স্তর শুধুমাত্র অ্যালগরিদমিক স্ক্যানার ডেটা আউটপুট এবং কোনো আর্থিক পরামর্শ বা মুনাফার নিশ্চয়তা নয় (NFA)। {WATERMARK_HANDLE}"
+            ),
+            "tags": [base, symbol, "Crypto", "Bybit", "Altcoin", "ChartAnalysis", BRAND_NAME],
+            "ko_summary": f"${base} 벵골어 (bn-BD)",
+        },
     }
 
     selected = {}
     for lang_key in langs:
-        blk = dict(all_meta.get(lang_key) or all_meta["en"])
+        norm_k = yt_bcp47_to_internal_key(lang_key)
+        blk = dict(all_meta.get(norm_k) or all_meta.get(lang_key) or all_meta["en"])
         blk["title"] = clamp_upload_title(blk["title"], UPLOAD_TITLE_MAX_LEN)
         assert_zero_tip_text(blk["title"])
         assert_zero_tip_text(blk["description"])
-        if lang_key == "zh_tw" and contains_simplified_cn(blk["title"] + blk["description"]):
+        if norm_k == "zh_tw" and contains_simplified_cn(blk["title"] + blk["description"]):
             raise ValueError("Simplified Chinese character detected in zh_tw metadata")
         selected[lang_key] = blk
     return selected
@@ -1438,6 +1679,97 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 ),
                 "tags": ["Cripto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
             },
+            "it": {
+                "locale": "it-IT", "yt_code": "it",
+                "title": f"TOP 3 Picchi ({syms_pct_int}) · Condizioni Scanner Rivelate | {BRAND_NAME}",
+                "description": (
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK ({date_str})\n{syms_pct_full}\n\n"
+                    f"Guarda il replay reale delle candele Bybit oltre TP1-TP3 e le condizioni esatte dello scanner rivelate al superamento di TP3!\n"
+                    f"Iscriviti e attiva le notifiche per il prossimo segnale.\n\n"
+                    + (f"Capitoli:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Crypto #Altcoin #Bybit #Top3 #BCS\n\n"
+                    f"I livelli mostrati sono solo output algoritmici dello scanner e non costituiscono consulenza finanziaria (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["Crypto", "Bybit", "Top3", "Altcoin", BRAND_NAME],
+            },
+            "nl": {
+                "locale": "nl-NL", "yt_code": "nl",
+                "title": f"TOP 3 Pieken ({syms_pct_int}) · Scannervoorwaarden Onthuld | {BRAND_NAME}",
+                "description": (
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK ({date_str})\n{syms_pct_full}\n\n"
+                    f"Bekijk de echte Bybit-candlereplay voorbij TP1-TP3 en de exacte scannervoorwaarden die bij TP3 worden onthuld!\n"
+                    f"Abonneer je en zet meldingen aan voor de volgende uitbraakscan.\n\n"
+                    + (f"Hoofdstukken:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Crypto #Altcoin #Bybit #Top3 #BCS\n\n"
+                    f"Alle niveaus zijn uitsluitend algoritmische scanneruitvoer en geen financieel advies (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["Crypto", "Bybit", "Top3", "Altcoin", BRAND_NAME],
+            },
+            "pl": {
+                "locale": "pl-PL", "yt_code": "pl",
+                "title": f"TOP 3 Szczyty ({syms_pct_int}) · Warunki Skanera Ujawnione | {BRAND_NAME}",
+                "description": (
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK ({date_str})\n{syms_pct_full}\n\n"
+                    f"Zobacz powtórkę świec Bybit powyżej TP1-TP3 oraz dokładne warunki skanera ujawniane po wybiciu TP3!\n"
+                    f"Zasubskrybuj i włącz powiadomienia na kolejne wykrycia.\n\n"
+                    + (f"Rozdziały:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Krypto #Altcoin #Bybit #Top3 #BCS\n\n"
+                    f"Prezentowane poziomy to wyłącznie dane algorytmiczne skanera, nie porada inwestycyjna (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["Krypto", "Bybit", "Top3", "Altcoin", BRAND_NAME],
+            },
+            "id": {
+                "locale": "id-ID", "yt_code": "id",
+                "title": f"TOP 3 Puncak ({syms_pct_int}) · Kondisi Pemindai Diungkap | {BRAND_NAME}",
+                "description": (
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK ({date_str})\n{syms_pct_full}\n\n"
+                    f"Tonton tayangan ulang candle Bybit menembus TP1-TP3 serta kondisi pemindai yang diungkap saat mencapai TP3!\n"
+                    f"Subscribe dan aktifkan notifikasi untuk pemindaian berikutnya.\n\n"
+                    + (f"Bab:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Kripto #Altcoin #Bybit #Top3 #BCS\n\n"
+                    f"Level yang ditampilkan hanya keluaran algoritma pemindai dan bukan saran keuangan (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["Kripto", "Bybit", "Top3", "Altcoin", BRAND_NAME],
+            },
+            "hi": {
+                "locale": "hi-IN", "yt_code": "hi",
+                "title": f"TOP 3 पीक ({syms_pct_int}) · स्कैनर शर्तें पहली बार | {BRAND_NAME}",
+                "description": (
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK ({date_str})\n{syms_pct_full}\n\n"
+                    f"TP1-TP3 के पार लाइव Bybit कैंडल रीप्ले और TP3 ब्रेकआउट पर स्कैनर शर्तों का विवरण देखें!\n"
+                    f"अगले सिग्नल के लिए सब्सक्राइब करें और नोटिफिकेशन चालू करें।\n\n"
+                    + (f"अध्याय:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Crypto #Altcoins #Bybit #Top3 #BCS\n\n"
+                    f"सभी स्तर केवल एल्गोरिदमिक स्कैनर डेटा आउटपुट हैं और वित्तीय सलाह नहीं हैं (NFA)। {WATERMARK_HANDLE}"
+                ),
+                "tags": ["Crypto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
+            },
+            "uk": {
+                "locale": "uk-UA", "yt_code": "uk",
+                "title": f"ТОП-3 Піки ({syms_pct_int}) · Умови сканера на TP3 | {BRAND_NAME}",
+                "description": (
+                    f"🏆 {BRAND_FULL} — ТОП-3 PEAK ({date_str})\n{syms_pct_full}\n\n"
+                    f"Дивіться повтор реальних свічок Bybit вище TP1-TP3 та точні умови сканера після пробою TP3!\n"
+                    f"Підпишіться та увімкніть сповіщення для наступних сигналів.\n\n"
+                    + (f"Розділи:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Крипто #Альткоїни #Bybit #Top3 #BCS\n\n"
+                    f"Показані рівні є лише алгоритмічними даними сканера і не є фінансовою порадою (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["Крипто", "Bybit", "Top3", "Альткоїни", BRAND_NAME],
+            },
+            "bn": {
+                "locale": "bn-BD", "yt_code": "bn",
+                "title": f"TOP 3 শীর্ষ ({syms_pct_int}) · স্ক্যানার শর্ত প্রকাশ | {BRAND_NAME}",
+                "description": (
+                    f"🏆 {BRAND_FULL} — TOP 3 PEAK ({date_str})\n{syms_pct_full}\n\n"
+                    f"TP1-TP3 অতিক্রম করা লাইভ Bybit ক্যান্ডেল রিপ্লে এবং TP3-এ প্রকাশিত স্ক্যানার শর্তগুলো দেখুন!\n"
+                    f"পরবর্তী স্ক্যানের জন্য সাবস্ক্রাইব করুন এবং নোটিফিকেশন চালু করুন।\n\n"
+                    + (f"অধ্যায়:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Crypto #Altcoins #Bybit #Top3 #BCS\n\n"
+                    f"প্রদর্শিত স্তরগুলো শুধুমাত্র অ্যালগরিদমিক স্ক্যানার ডেটা আউটপুট এবং আর্থিক পরামর্শ নয় (NFA)। {WATERMARK_HANDLE}"
+                ),
+                "tags": ["Crypto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
+            },
         }
     else:
         top2 = list(report_bundle.get("top2") or [])[:2]
@@ -1597,15 +1929,190 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 ),
                 "tags": ["ResumoSemanal", "Cripto", "Bybit", BRAND_NAME],
             },
+            "it": {
+                "locale": "it-IT", "yt_code": "it",
+                "title": f"Report Settimanale ({date_str}): TOP 2 ({t2_int}) & 2 SL ({m2_int}) | {BRAND_NAME}",
+                "description": (
+                    f"📊 {BRAND_FULL} — Analisi Quantitativa Settimanale ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 Stop Analizzati: {m2_full}\n\n"
+                    f"Replay completo delle candele, condizioni TP3 e lezioni delle 24 ore successive allo stop!\n"
+                    f"Iscriviti e attiva le notifiche per gli scan della prossima settimana.\n\n"
+                    + (f"Capitoli:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#ReportSettimanale #Crypto #Bybit #Altcoin #BCS\n\n"
+                    f"Solo output algoritmici dello scanner. Non è consulenza finanziaria (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["ReportSettimanale", "Crypto", "Bybit", BRAND_NAME],
+            },
+            "nl": {
+                "locale": "nl-NL", "yt_code": "nl",
+                "title": f"Weekoverzicht ({date_str}): TOP 2 ({t2_int}) & 2 SL ({m2_int}) | {BRAND_NAME}",
+                "description": (
+                    f"📊 {BRAND_FULL} — Kwantitatief Weekoverzicht ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 Stop-Loss Lessen: {m2_full}\n\n"
+                    f"Volledige candlereplay, TP3-scannervoorwaarden en 24-uurs lessen na stop-loss!\n"
+                    f"Abonneer je en zet meldingen aan voor de scans van volgende week.\n\n"
+                    + (f"Hoofdstukken:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#Weekoverzicht #Crypto #Bybit #Altcoin #BCS\n\n"
+                    f"Uitsluitend algoritmische scanneruitvoer. Geen financieel advies (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["Weekoverzicht", "Crypto", "Bybit", BRAND_NAME],
+            },
+            "pl": {
+                "locale": "pl-PL", "yt_code": "pl",
+                "title": f"Przegląd Tygodnia ({date_str}): TOP 2 ({t2_int}) i 2 SL ({m2_int}) | {BRAND_NAME}",
+                "description": (
+                    f"📊 {BRAND_FULL} — Tygodniowy Raport Ilościowy ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 Lekcje SL: {m2_full}\n\n"
+                    f"Pełna powtórka świec, ujawnienie warunków TP3 oraz wnioski z 24H po stop-loss!\n"
+                    f"Zasubskrybuj i włącz powiadomienia przed skanami kolejnego tygodnia.\n\n"
+                    + (f"Rozdziały:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#PrzegladTygodnia #Krypto #Bybit #Altcoin #BCS\n\n"
+                    f"Wyłącznie dane algorytmiczne skanera. Nie jest poradą inwestycyjną (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["PrzegladTygodnia", "Krypto", "Bybit", BRAND_NAME],
+            },
+            "id": {
+                "locale": "id-ID", "yt_code": "id",
+                "title": f"Ulasan Mingguan ({date_str}): TOP 2 ({t2_int}) & 2 SL ({m2_int}) | {BRAND_NAME}",
+                "description": (
+                    f"📊 {BRAND_FULL} — Ulasan Kuantitatif Mingguan ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 Pelajaran SL: {m2_full}\n\n"
+                    f"Tayangan ulang candle lengkap, pengungkapan kondisi TP3, dan pelajaran 24 jam pasca-SL!\n"
+                    f"Subscribe dan aktifkan notifikasi untuk pemindaian minggu depan.\n\n"
+                    + (f"Bab:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#UlasanMingguan #Kripto #Bybit #Altcoin #BCS\n\n"
+                    f"Hanya keluaran algoritma pemindai. Bukan saran keuangan (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["UlasanMingguan", "Kripto", "Bybit", BRAND_NAME],
+            },
+            "hi": {
+                "locale": "hi-IN", "yt_code": "hi",
+                "title": f"साप्ताहिक समीक्षा ({date_str}): TOP 2 ({t2_int}) और 2 SL ({m2_int}) | {BRAND_NAME}",
+                "description": (
+                    f"📊 {BRAND_FULL} — साप्ताहिक क्वांटिटेटिव समीक्षा ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 SL समीक्षा: {m2_full}\n\n"
+                    f"पूर्ण कैंडल रीप्ले, TP3 स्कैनर शर्तें और स्टॉप के बाद 24H चार्ट सबक देखें!\n"
+                    f"अगले सप्ताह के स्कैन के लिए सब्सक्राइब करें और नोटिफिकेशन चालू करें।\n\n"
+                    + (f"अध्याय:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#WeeklyReview #Crypto #Bybit #Altcoins #BCS\n\n"
+                    f"केवल एल्गोरिदमिक स्कैनर आउटपुट। यह वित्तीय सलाह नहीं है (NFA)। {WATERMARK_HANDLE}"
+                ),
+                "tags": ["WeeklyReview", "Crypto", "Bybit", BRAND_NAME],
+            },
+            "uk": {
+                "locale": "uk-UA", "yt_code": "uk",
+                "title": f"Огляд тижня ({date_str}): ТОП-2 ({t2_int}) та 2 SL ({m2_int}) | {BRAND_NAME}",
+                "description": (
+                    f"📊 {BRAND_FULL} — Щотижневий кількісний огляд ({date_str})\n"
+                    f"▲ ТОП-2 PEAK: {t2_full}\n▼ 2 розбори SL: {m2_full}\n\n"
+                    f"Повний повтор свічок, розкриття умов на TP3 та уроки 24-годинного руху після стопу!\n"
+                    f"Підпишіться та увімкніть сповіщення для сигналів наступного тижня.\n\n"
+                    + (f"Розділи:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#ОглядТижня #Крипто #Bybit #Альткоїни #BCS\n\n"
+                    f"Лише алгоритмічні дані сканера. Не є фінансовою порадою (NFA). {WATERMARK_HANDLE}"
+                ),
+                "tags": ["ОглядТижня", "Крипто", "Bybit", BRAND_NAME],
+            },
+            "bn": {
+                "locale": "bn-BD", "yt_code": "bn",
+                "title": f"সাপ্তাহিক পর্যালোচনা ({date_str}): TOP 2 ({t2_int}) ও 2 SL ({m2_int}) | {BRAND_NAME}",
+                "description": (
+                    f"📊 {BRAND_FULL} — সাপ্তাহিক কোয়ান্ট পর্যালোচনা ({date_str})\n"
+                    f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 SL শিক্ষা: {m2_full}\n\n"
+                    f"সম্পূর্ণ ক্যান্ডেল রিপ্লে, TP3 স্ক্যানার শর্ত প্রকাশ এবং SL-পরবর্তী 24H চার্ট বিশ্লেষণ দেখুন!\n"
+                    f"আগামী সপ্তাহের স্ক্যানের জন্য সাবস্ক্রাইব করুন এবং নোটিফিকেশন চালু করুন।\n\n"
+                    + (f"অধ্যায়:\n{ts_lines}\n\n" if ts_lines else "")
+                    + "#WeeklyReview #Crypto #Bybit #Altcoins #BCS\n\n"
+                    f"শুধুমাত্র অ্যালগরিদমিক স্ক্যানার ডেটা আউটপুট। আর্থিক পরামর্শ নয় (NFA)। {WATERMARK_HANDLE}"
+                ),
+                "tags": ["WeeklyReview", "Crypto", "Bybit", BRAND_NAME],
+            },
         }
 
     selected = {}
     for lang_key in langs:
-        blk = dict(all_meta.get(lang_key) or all_meta["en"])
+        norm_k = yt_bcp47_to_internal_key(lang_key)
+        blk = dict(all_meta.get(norm_k) or all_meta.get(lang_key) or all_meta["en"])
         blk["title"] = clamp_upload_title(blk["title"], UPLOAD_TITLE_MAX_LEN)
         assert_zero_tip_text(blk["title"])
         assert_zero_tip_text(blk["description"])
-        if lang_key == "zh_tw" and contains_simplified_cn(blk["title"] + blk["description"]):
+        if norm_k == "zh_tw" and contains_simplified_cn(blk["title"] + blk["description"]):
             raise ValueError("Simplified Chinese character detected in zh_tw report metadata")
         selected[lang_key] = blk
     return selected
+
+
+def build_youtube_meta_i18n_json_payload(
+    *,
+    upload_key,
+    symbol,
+    video_path,
+    thumbnail_path,
+    meta_by_lang,
+    subtitle_paths_by_lang=None,
+    locale_mode=None,
+    category_id="27",
+):
+    """YouTube Data API v3 무인 업로드용 구조화 JSON 스키마 생성 (UTF-8 무-BOM · 한국어 이중 차단)."""
+    mode_eff = str(locale_mode if locale_mode is not None else os.getenv("YT_LOCALE_MODE", "growth") or "growth").strip().lower()
+    mode_eff = "revenue" if mode_eff == "revenue" else "growth"
+    active_bcp47 = get_active_yt_localization_locales(mode_eff)
+
+    src_map = dict(meta_by_lang or {})
+    en_blk = dict(src_map.get("en") or {})
+    default_meta = {
+        "title": clamp_upload_title(str(en_blk.get("title") or f"{symbol} Live Scan | {BRAND_NAME}"), UPLOAD_TITLE_MAX_LEN),
+        "description": str(en_blk.get("description") or f"{RUMBLE_DISCLAIMER_EN_COPY} (NFA)"),
+        "tags": list(en_blk.get("tags") or ["crypto", "technical analysis", "chart scanner"]),
+    }
+
+    localizations = {}
+    for bcp in active_bcp47:
+        if is_blocked_yt_locale(bcp):
+            continue
+        ikey = yt_bcp47_to_internal_key(bcp)
+        blk = src_map.get(bcp) or src_map.get(ikey)
+        if not isinstance(blk, dict):
+            continue
+        t_val = clamp_upload_title(str(blk.get("title") or ""), UPLOAD_TITLE_MAX_LEN)
+        d_val = str(blk.get("description") or "")
+        if not t_val:
+            continue
+        assert_zero_tip_text(t_val)
+        assert_zero_tip_text(d_val)
+        localizations[bcp] = {"title": t_val, "description": d_val}
+
+    sub_src = dict(subtitle_paths_by_lang or {})
+    subtitles = {}
+    for bcp in YT_SUBTITLE_LOCALES:
+        if is_blocked_yt_locale(bcp):
+            continue
+        ikey = yt_bcp47_to_internal_key(bcp)
+        sp = sub_src.get(bcp) or sub_src.get(ikey)
+        if sp:
+            subtitles[bcp] = str(sp)
+
+    return {
+        "upload_key": str(upload_key or "").strip(),
+        "symbol": str(symbol or "BCS").upper().strip(),
+        "video_path": str(video_path or ""),
+        "thumbnail_path": str(thumbnail_path or ""),
+        "default_language": YT_DEFAULT_LANGUAGE,
+        "default_audio_language": YT_DEFAULT_AUDIO_LANGUAGE,
+        "category_id": str(category_id or "27"),
+        "locale_mode": mode_eff,
+        "default_meta": default_meta,
+        "localizations": localizations,
+        "subtitles": subtitles,
+    }
+
+
+def write_youtube_meta_i18n_json(payload, out_path):
+    """UTF-8 (BOM 없음, ensure_ascii=False)로 youtube_meta_i18n.json 저장."""
+    parent = os.path.dirname(os.path.abspath(out_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8", newline="\n") as jf:
+        json.dump(payload, jf, ensure_ascii=False, indent=2)
+        jf.write("\n")
+    return out_path

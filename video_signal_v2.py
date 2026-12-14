@@ -1615,6 +1615,7 @@ def generate_signal_chart_video_bytes_v2(
         mla_zip_filename = ""
         mla_counts = {}
         mla_audio_langs = []
+        yt_upload_result = {}
         want_mla_zip = (
             bool(getattr(cfg, "AUTO_SEND_SIGNAL_MLA_ZIP", True))
             if include_mla_zip is None
@@ -1739,12 +1740,23 @@ def generate_signal_chart_video_bytes_v2(
                     format_audio_filename,
                     format_lang_sort_key,
                 )
+                from copy_master import (
+                    YT_SUBTITLE_LOCALES,
+                    build_signal_youtube_meta_dict,
+                    build_youtube_meta_i18n_json_payload,
+                    get_active_yt_localization_locales,
+                    write_youtube_meta_i18n_json,
+                    yt_bcp47_to_internal_key,
+                )
+                import youtube_uploader
+
                 with open(recipe_path, "r", encoding="utf-8") as rjf:
                     rec_for_mla = json.load(rjf)
                 mla_tmp = os.path.join(tmpdir, "mla_pack")
                 os.makedirs(mla_tmp, exist_ok=True)
                 mla_audio_files = {}
-                if os.path.exists(bed_wav):
+                gen_dub_audio = youtube_uploader.is_multilang_dub_audio_enabled()
+                if gen_dub_audio and os.path.exists(bed_wav):
                     def _dub_v2_lang(canon_l):
                         out_mp3_l = os.path.join(mla_tmp, format_audio_filename(canon_l))
                         ok_m, _ = _synthesize_lang_mixed_audio(
@@ -1756,10 +1768,16 @@ def generate_signal_chart_video_bytes_v2(
                         for c_l, p_l, ok_m in mla_ex.map(_dub_v2_lang, SIGNAL_MLA_DUB_LANGS):
                             if ok_m and os.path.exists(p_l):
                                 mla_audio_files[c_l] = p_l
+
+                srt_langs = (
+                    tuple(["en"] + [c for c in SIGNAL_MLA_DUB_LANGS if c != "en"])
+                    if gen_dub_audio
+                    else tuple(["en"] + [yt_bcp47_to_internal_key(c) for c in YT_SUBTITLE_LOCALES])
+                )
                 meta_langs = tuple(["en"] + [c for c in SIGNAL_MLA_DUB_LANGS if c != "en"])
                 meta_dict = build_signal_youtube_meta_i18n(rec_for_mla, langs=meta_langs)
                 meta_txt_p, _ = write_youtube_meta_files(meta_dict, mla_tmp)
-                srt_files = write_multilang_srt_files(narration_spec["segments"], mla_tmp, langs=meta_langs)
+                srt_files = write_multilang_srt_files(narration_spec["segments"], mla_tmp, langs=srt_langs)
                 pack_obj = {
                     "symbol": symbol,
                     "base_coin": base,
@@ -1771,8 +1789,39 @@ def generate_signal_chart_video_bytes_v2(
                     pack_obj, zip_name=f"{base.lower()}_signal_mla_dub_srt_pack.zip"
                 )
                 mla_audio_langs = sorted(mla_audio_files.keys(), key=format_lang_sort_key)
+
+                # YouTube Data API v3 무인 업로드 (YT_AUTO_UPLOAD_ENABLED=true일 때만 실행, 실패 시 안전 격리)
+                if youtube_uploader.is_yt_auto_upload_enabled():
+                    yt_mode = youtube_uploader.get_yt_locale_mode()
+                    yt_active = get_active_yt_localization_locales(yt_mode)
+                    yt_meta_all = build_signal_youtube_meta_dict(rec_for_mla, langs=["en"] + list(yt_active))
+                    yt_thumb_p = os.path.join(mla_tmp, "thumb.png")
+                    if thumb_bytes:
+                        with open(yt_thumb_p, "wb") as ytf:
+                            ytf.write(thumb_bytes)
+                    else:
+                        yt_thumb_p = ""
+                    yt_srt_map = {}
+                    for bcp_s in YT_SUBTITLE_LOCALES:
+                        ik_s = yt_bcp47_to_internal_key(bcp_s)
+                        if srt_files.get(ik_s) and os.path.exists(srt_files[ik_s]):
+                            yt_srt_map[bcp_s] = srt_files[ik_s]
+                    from datetime import timezone as _dt_tz
+                    ts_utc_str = datetime.fromtimestamp(ts_tag, tz=_dt_tz.utc).strftime("%Y%m%dT%H%MZ")
+                    yt_payload = build_youtube_meta_i18n_json_payload(
+                        upload_key=f"{symbol}_{ts_utc_str}_signal",
+                        symbol=symbol,
+                        video_path=out_mp4,
+                        thumbnail_path=yt_thumb_p,
+                        meta_by_lang=yt_meta_all,
+                        subtitle_paths_by_lang=yt_srt_map,
+                        locale_mode=yt_mode,
+                        category_id="27",
+                    )
+                    yt_json_p = write_youtube_meta_i18n_json(yt_payload, os.path.join(mla_tmp, "youtube_meta_i18n.json"))
+                    yt_upload_result = youtube_uploader.upload_from_meta_json(yt_json_p, cleanup_temp_files=True)
             except Exception as mla_ex:
-                print(f"[V2 다국어 자막·더빙 ZIP 경고] {symbol}: {mla_ex}")
+                print(f"[V2 다국어 자막·더빙/YT 경고] {symbol}: {cfg.sanitize_public_log(mla_ex)}")
 
     return {
         "video": video_bytes,
@@ -1794,6 +1843,7 @@ def generate_signal_chart_video_bytes_v2(
         "mla_zip_filename": mla_zip_filename,
         "mla_counts": mla_counts,
         "mla_audio_langs": mla_audio_langs,
+        "yt_upload_result": yt_upload_result,
     }
 
 
@@ -1911,11 +1961,16 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
         mb = len(mla_zip) / (1024 * 1024)
         zname = out.get("mla_zip_filename") or f"{str(base_lbl).lower()}_signal_mla_dub_srt_pack.zip"
         if callable(send_doc):
-            zcap = (
-                f"{test_tag}🌍 [${base_lbl} 포착영상 유튜브 다국어 자막·더빙 통합 팩] ({mb:.1f} MB)\n"
+            dub_line = (
                 f"• 🎙️ 더빙 오디오({counts.get('audio', 0)}개국·한국어 제외): {langs_txt}\n"
+                if counts.get("audio", 0) > 0
+                else "• 🎙️ 더빙 오디오: 유튜브 자동 더빙 활용(커스텀 .mp3 생략)\n"
+            )
+            zcap = (
+                f"{test_tag}🌍 [${base_lbl} 포착영상 유튜브 다국어 자막·더빙 팩] ({mb:.1f} MB)\n"
+                f"{dub_line}"
                 f"• 💬 자막 파일({counts.get('srt', 0)}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
-                f"• 📋 8개국 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
+                f"• 📋 다국어 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
             )
             send_doc(mla_zip, filename=zname, caption_text=zcap, mime_type="application/zip")
         send_mail = getattr(ntf, "send_email_mla_pack", None) or getattr(_notif_default, "send_email_mla_pack", None)

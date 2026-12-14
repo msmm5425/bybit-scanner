@@ -2786,6 +2786,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_video_with_caption", side_effect=lambda *a, **kw: tg_videos.append(kw) or True),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_photo_with_caption", side_effect=lambda *a, **kw: tg_photos.append(kw) or True),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_single", side_effect=lambda *a, **kw: tg_texts.append((a[0], kw)) or True),
+                mock.patch.dict(os.environ, {"GENERATE_MULTILANG_DUB_AUDIO": "true"}, clear=False),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_document", side_effect=lambda b, **kw: tg_docs.append((b, kw)) or True),
             ):
                 unified_rep = weekly_report_builder.generate_weekly_report(

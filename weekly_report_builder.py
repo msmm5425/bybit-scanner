@@ -2604,25 +2604,76 @@ def generate_weekly_report(
                     videos_map[rlang] = out_mp4
 
     mla_res = {}
+    yt_upload_result = {}
     if render_mla:
+        import youtube_uploader
+        from copy_master import (
+            YT_SUBTITLE_LOCALES,
+            build_report_youtube_meta_dict,
+            build_youtube_meta_i18n_json_payload,
+            get_active_yt_localization_locales,
+            write_youtube_meta_i18n_json,
+            yt_bcp47_to_internal_key,
+        )
+
         mla_total_sec = total_sec
         en_mp4_p = videos_map.get("en")
         if en_mp4_p and os.path.exists(en_mp4_p):
             probed_r = probe_audio_duration_sec(en_mp4_p, default_sec=total_sec)
             if probed_r > 0.0 and abs(float(probed_r) - float(total_sec)) <= 5.0:
                 mla_total_sec = float(probed_r)
+        gen_dub_audio = youtube_uploader.is_multilang_dub_audio_enabled()
+        rep_langs = (
+            SIGNAL_MLA_DUB_LANGS
+            if gen_dub_audio
+            else tuple(yt_bcp47_to_internal_key(c) for c in YT_SUBTITLE_LOCALES)
+        )
         mla_res = build_report_mla_pack(
             bundle,
             bed_wav_path=bed_wav_path,
             total_sec=mla_total_sec,
             out_dir=out_dir,
             mode=m,
-            langs=SIGNAL_MLA_DUB_LANGS,
-            synth_audio=render_video,
+            langs=rep_langs,
+            synth_audio=bool(render_video and gen_dub_audio),
             render_thumbs=bool(render_video and not (thumb_path and os.path.exists(thumb_path))),
         )
         if thumb_path and os.path.exists(thumb_path) and isinstance(mla_res, dict):
             mla_res.setdefault("thumb_files", {})["en"] = thumb_path
+
+        # YouTube Data API v3 무인 업로드 (TOP 3 / 주간 TOP 2 공용 · 실패 시 안전 격리 & 기존 수동 흐름 유지)
+        if render_video and youtube_uploader.is_yt_auto_upload_enabled() and en_mp4_p and os.path.exists(en_mp4_p):
+            try:
+                yt_mode = youtube_uploader.get_yt_locale_mode()
+                yt_active = get_active_yt_localization_locales(yt_mode)
+                yt_meta_all = build_report_youtube_meta_dict(bundle, mode=m, langs=["en"] + list(yt_active))
+                srt_map_in = (mla_res or {}).get("srt_files") or {}
+                yt_srt_map = {}
+                for bcp_s in YT_SUBTITLE_LOCALES:
+                    ik_s = yt_bcp47_to_internal_key(bcp_s)
+                    if srt_map_in.get(ik_s) and os.path.exists(srt_map_in[ik_s]):
+                        yt_srt_map[bcp_s] = srt_map_in[ik_s]
+                yt_thumb_p = thumb_path if (thumb_path and os.path.exists(thumb_path)) else str(((mla_res or {}).get("thumb_files") or {}).get("en") or "")
+                yt_payload = build_youtube_meta_i18n_json_payload(
+                    upload_key=f"{m.upper()}_{day_tag}_report",
+                    symbol=f"BCS_{m.upper()}",
+                    video_path=en_mp4_p,
+                    thumbnail_path=yt_thumb_p,
+                    meta_by_lang=yt_meta_all,
+                    subtitle_paths_by_lang=yt_srt_map,
+                    locale_mode=yt_mode,
+                    category_id="27",
+                )
+                yt_json_p = write_youtube_meta_i18n_json(yt_payload, os.path.join(out_dir, "youtube_meta_i18n.json"))
+                # 텔레그램/이메일 병행 전송(2B)을 위해 영상/썸네일/자막은 유지하고 메타 JSON만 즉시 정리
+                yt_upload_result = youtube_uploader.upload_from_meta_json(yt_json_p, cleanup_temp_files=False)
+                try:
+                    if os.path.exists(yt_json_p):
+                        os.remove(yt_json_p)
+                except Exception:
+                    pass
+            except Exception as yt_rep_ex:
+                print(f"[리포트 YouTube 자동 업로드 예외 -> 폴백] {m}: {youtube_uploader.sanitize_log(yt_rep_ex)}")
 
     up_path = _write_upload_texts(out_dir, m, bundle, mla_res.get("meta_i18n"))
     x_copy = _build_report_x_copy(m, bundle)
@@ -2650,6 +2701,7 @@ def generate_weekly_report(
         "rumble_copy": rumble_copy,
         "youtube_copy": youtube_copy,
         "mla": mla_res,
+        "yt_upload_result": yt_upload_result,
         "dispatch_ok": None,
     }
     if send_telegram:

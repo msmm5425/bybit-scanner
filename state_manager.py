@@ -833,6 +833,30 @@ def _git_sync_state(state_ref=None, force_short_sync=False):
                     pm_merged = local_pm or remote_pm
                 _write_json_atomic(GIT_PM_STAGE_TMP, pm_merged)
 
+            yt_quota_rel = "state/yt_quota_state.json"
+            yt_quota_tmp = os.path.join(tempfile.gettempdir(), "bybit_yt_quota_stage.json")
+            yt_quota_merged = None
+            local_ytq = _read_json(yt_quota_rel) if os.path.exists(yt_quota_rel) else {}
+            remote_ytq = {}
+            show_ytq = subprocess.run(["git", "show", f"origin/main:{yt_quota_rel}"], capture_output=True, text=True, check=False, timeout=20)
+            if show_ytq.returncode == 0 and show_ytq.stdout:
+                try:
+                    parsed_rytq = json.loads(show_ytq.stdout)
+                    if isinstance(parsed_rytq, dict):
+                        remote_ytq = parsed_rytq
+                except Exception:
+                    pass
+            if local_ytq or remote_ytq:
+                try:
+                    import youtube_uploader as _ytu
+                    yt_quota_merged = _ytu.merge_yt_quota_states(local_ytq, remote_ytq)
+                except Exception:
+                    yt_quota_merged = local_ytq or remote_ytq
+                if yt_quota_merged != remote_ytq:
+                    _write_json_atomic(yt_quota_tmp, yt_quota_merged)
+                else:
+                    yt_quota_merged = None
+
             reset_r = subprocess.run(["git", "reset", "--hard", "origin/main"], capture_output=True, text=True, check=False, timeout=30)
             if reset_r.returncode != 0:
                 print(f"[Git 동기화 경고 attempt={attempt + 1}] git reset 실패 (rc={reset_r.returncode})")
@@ -871,6 +895,13 @@ def _git_sync_state(state_ref=None, force_short_sync=False):
                 subprocess.run(["git", "add", POSTMORTEM_DB_FILE], check=False, timeout=20)
                 if postmortem is not None and hasattr(postmortem, "invalidate_cache"):
                     postmortem.invalidate_cache()
+
+            if yt_quota_merged and os.path.exists(yt_quota_tmp):
+                os.makedirs(os.path.dirname(yt_quota_rel), exist_ok=True)
+                with open(yt_quota_tmp, "r", encoding="utf-8") as ys:
+                    yt_txt = ys.read()
+                if _write_text_atomic(yt_quota_rel, yt_txt):
+                    subprocess.run(["git", "add", yt_quota_rel], check=False, timeout=20)
 
             if subprocess.run(["git", "diff", "--staged", "--quiet"], check=False, timeout=20).returncode != 0:
                 commit_r = subprocess.run(

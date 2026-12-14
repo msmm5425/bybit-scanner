@@ -17,6 +17,11 @@ on:
         required: false
         default: ''
         type: string
+      yt_upload_test:
+        description: 'YouTube API private 업로드 격리 테스트 실행 (시크릿 등록 후 1편 검증용)'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: bcs-test-v2-media
@@ -97,10 +102,18 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          YT_AUTO_UPLOAD_ENABLED: ${{ inputs.yt_upload_test == true && 'true' || vars.YT_AUTO_UPLOAD_ENABLED || 'false' }}
+          YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS || 'private' }}
+          YT_LOCALE_MODE: ${{ vars.YT_LOCALE_MODE || 'growth' }}
+          YT_DAILY_MAX_UPLOADS: ${{ vars.YT_DAILY_MAX_UPLOADS || '7' }}
+          GENERATE_MULTILANG_DUB_AUDIO: ${{ vars.GENERATE_MULTILANG_DUB_AUDIO || 'false' }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           TARGET_LANG: ${{ inputs.lang }}
           TARGET_SYMBOL: ${{ inputs.symbol }}
         run: python video_signal_v2.py --test --lang "$TARGET_LANG" --symbol "$TARGET_SYMBOL"
 
       - name: Cleanup temporary test media (zero artifact policy)
         if: always()
-        run: rm -rf snapshots audio_recipes
+        run: rm -rf snapshots audio_recipes output
