@@ -191,10 +191,10 @@
     "btc_regime": "BEAR",
     "sample_count": 3,
     "missed_count": 3,
-    "updated_at": 1797205866,
+    "updated_at": 1797292252,
     "total_sample_count": 11
   },
-  "updated_at": 1797205866,
+  "updated_at": 1797292252,
   "regime_formulas": {
     "BEAR_DNA": {
       "enabled": false,
@@ -202,7 +202,7 @@
       "btc_regime": "BEAR",
       "sample_count": 3,
       "missed_count": 3,
-      "updated_at": 1797205866
+      "updated_at": 1797292252
     },
     "BULL_DNA": {
       "enabled": false,
@@ -210,7 +210,7 @@
       "btc_regime": "BULL",
       "sample_count": 0,
       "missed_count": 0,
-      "updated_at": 1797205866
+      "updated_at": 1797292252
     },
     "LEGACY_CLEAN": {
       "enabled": true,
@@ -218,7 +218,7 @@
       "btc_regime": "LEGACY_CLEAN",
       "sample_count": 8,
       "missed_count": 6,
-      "updated_at": 1797205866,
+      "updated_at": 1797292252,
       "dominant_tag": "초응축 돌파 폭발",
       "bb_width_max": 7.86,
       "vol_dry_max": 0.72,
