@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
+import config as cfg
 from config import KST, to_float
 from coin_meta_fetcher import normalize_base_coin, fetch_coin_meta, download_coin_icon_b64
 from voice_bull_v2 import (
