@@ -154,6 +154,7 @@ ENABLE_STEALTH_ACCUM_BONUS = True
 
 # STEP 1 / STEP 4 전환 스위치: 개별 익절 리플레이 영상 자동 발송 기본 비활성화 (Top3·주간 합본 전환 준비)
 AUTO_SEND_SINGLE_PROFIT_VIDEO = False
+TOP3_WIN_MIN_REALIZED_PCT = 3.0  # 3종 익절 합본 영상 포함 최소 최종 확정 수익률 (%) · 마감 완료 종목만 포함
 
 # V2 통합 포착영상(16:9 공용 영문차트 · 하트 황소 썸네일 · X버튼/럼블·유튜브 1탭 복사) 실전 스캐너 연결 스위치
 # 기본 활성화(True), 필요 시 환경변수 USE_SIGNAL_VIDEO_V2=false 로 즉시 V1 복귀 가능
@@ -192,7 +193,6 @@ _STRATEGY_SCALAR_CASTERS = {
     "LONG_STAGE2_MFE": float,
     "LONG_STAGE2_LOCK_PCT": float,
     "LONG_TP3_PARTIAL_WEIGHT": float,
-    "ROUNDTRIP_FEE_SLIPPAGE_PCT": float,
     "BTC_DUMP_DROP_15M_PCT": float,
     "BTC_DUMP_DROP_1H_PCT": float,
     "BTC_CRASH_15M_PCT": float,
@@ -200,8 +200,8 @@ _STRATEGY_SCALAR_CASTERS = {
 }
 
 
-# 실전 원장 정산용 왕복 테이커 수수료 + 슬리피지 보정치 (%)
-ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.15
+# 왕복 수수료·슬리피지 차감 미적용 (0.0% · 실체결가 기준 정산, STRATEGY_PARAMS_JSON 재주입 차단)
+ROUNDTRIP_FEE_SLIPPAGE_PCT = 0.0
 
 # BTC 3단계 마켓 레짐 게이트 임계치 (%) — 공개 중립 기본값 (실전 수치는 STRATEGY_PARAMS_JSON으로 주입)
 BTC_DUMP_DROP_15M_PCT = -1.50

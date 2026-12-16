@@ -995,7 +995,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             res_trump = position_tracker.evaluate_single_tracked_1m("TRUMPUSDT", trump_item, t0 + 2760, tp_params, market_regime=neutral_regime)
         self.assertTrue(trump_item.get("tp3_completed"))
         self.assertIsNone(res_trump["video_payload"])
-        self.assertAlmostEqual(trump_item.get("realized_weighted_pct"), round((22.0 * 0.35 + 30.0 * 0.65) - 0.15, 2), places=2)
+        self.assertAlmostEqual(trump_item.get("realized_weighted_pct"), round(22.0 * 0.35 + 30.0 * 0.65, 2), places=2)
 
         trump_vid_item = {
             "symbol": "TRUMPVIDUSDT", "track_type": "TRACK_A", "is_long_term": False,
@@ -1525,7 +1525,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertTrue(ckb_item.get("trailing_closed"))
         self.assertEqual(ckb_item.get("close_type"), "PROFIT_LOCK")
         self.assertGreater(ckb_item.get("tp3_at", 0), 0)
-        self.assertAlmostEqual(ckb_item.get("realized_weighted_pct"), 97.85, places=2)
+        self.assertAlmostEqual(ckb_item.get("realized_weighted_pct"), 98.0, places=2)
         self.assertIsNone(res_ckb_exit["video_payload"])
 
         # 3) $ELSA(+16.97%) 장기 수익 잠금 & 4) 본절(-0.2% BE_PROTECTED vs +0.8% BE_PROFIT) + 6) 장중 +10.5% 급락 비상 마감
@@ -1550,7 +1550,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(elsa_item.get("close_type"), "PROFIT_LOCK")
         self.assertGreater(elsa_item.get("tp3_at", 0), 0)
         self.assertGreater(elsa_item.get("closed_at", 0), 0)
-        self.assertAlmostEqual(elsa_item.get("realized_weighted_pct"), 16.97, places=2)
+        self.assertAlmostEqual(elsa_item.get("realized_weighted_pct"), 17.12, places=2)
         self.assertIsNone(res_elsa["video_payload"])
 
         be_prot_item = {
@@ -1597,7 +1597,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             res_em_prof = position_tracker.evaluate_single_tracked_1m("LONGEMPROFUSDT", long_em_prof_item, t0 + 4600, tp_params, market_regime=neutral_regime)
         self.assertTrue(long_em_prof_item.get("trailing_closed"))
         self.assertEqual(long_em_prof_item.get("close_type"), "PROFIT_LOCK")
-        self.assertAlmostEqual(long_em_prof_item.get("realized_weighted_pct"), 10.35, places=2)
+        self.assertAlmostEqual(long_em_prof_item.get("realized_weighted_pct"), 10.5, places=2)
         self.assertIsNone(res_em_prof["video_payload"])
 
         # 5) 마감 5분 뒤 즉시 재포착 차단(_closed_profit_recently / is_closed_profit_recently) + state_manager 라운드트립
@@ -3344,7 +3344,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             "signal_episodes": {
                 f"AAAUSDT_{now_ts - 5000}": {"symbol": "AAAUSDT", "entry_price": 1.0, "created_at": now_ts - 5000, "closed_at": now_ts - 2000, "max_favorable_pct": 31.0, "tp3_completed": True, "realized_weighted_pct": 22.0, "score": 92},
                 f"BBBUSDT_{now_ts - 4000}": {"symbol": "BBBUSDT", "entry_price": 2.0, "created_at": now_ts - 4000, "closed_at": now_ts - 1500, "max_favorable_pct": 24.0, "trailing_closed": True, "realized_weighted_pct": 16.5, "score": 90},
-                f"CCCUSDT_{now_ts - 3000}": {"symbol": "CCCUSDT", "entry_price": 3.0, "created_at": now_ts - 3000, "closed_at": now_ts - 1000, "max_favorable_pct": 18.0, "tp2_hit": True, "realized_weighted_pct": 12.0, "score": 89},
+                f"CCCUSDT_{now_ts - 3000}": {"symbol": "CCCUSDT", "entry_price": 3.0, "created_at": now_ts - 3000, "closed_at": now_ts - 1000, "max_favorable_pct": 18.0, "trailing_closed": True, "closed_alerted": True, "realized_weighted_pct": 12.0, "score": 89},
+                f"OPENUSDT_{now_ts - 2800}": {"symbol": "OPENUSDT", "entry_price": 1.5, "created_at": now_ts - 2800, "max_favorable_pct": 55.0, "tp2_hit": True, "tp3_hit": True, "score": 95},
+                f"TINYUSDT_{now_ts - 2600}": {"symbol": "TINYUSDT", "entry_price": 1.2, "created_at": now_ts - 2600, "closed_at": now_ts - 800, "max_favorable_pct": 14.0, "trailing_closed": True, "closed_alerted": True, "realized_weighted_pct": 2.9, "score": 94},
                 f"SLXUSDT_{now_ts - 2500}": {"symbol": "SLXUSDT", "entry_price": 4.0, "created_at": now_ts - 2500, "closed_at": now_ts - 500, "max_favorable_pct": 40.0, "sl_alerted": True, "score": 95},
             },
         }
@@ -3727,9 +3729,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             "tracked": {},
             "weekly_meta": {"top3_last_sent_at": now_t - 600, "top3_published_keys": []},
             "signal_episodes": {
-                f"N1USDT_{now_t - 500}": {"symbol": "N1USDT", "entry_price": 1.0, "created_at": now_t - 500, "closed_at": now_t - 100, "max_favorable_pct": 30.0, "tp3_completed": True, "score": 92},
-                f"N2USDT_{now_t - 400}": {"symbol": "N2USDT", "entry_price": 1.0, "created_at": now_t - 400, "closed_at": now_t - 100, "max_favorable_pct": 25.0, "tp3_completed": True, "score": 91},
-                f"N3USDT_{now_t - 300}": {"symbol": "N3USDT", "entry_price": 1.0, "created_at": now_t - 300, "closed_at": now_t - 100, "max_favorable_pct": 20.0, "tp3_completed": True, "score": 90},
+                f"N1USDT_{now_t - 500}": {"symbol": "N1USDT", "entry_price": 1.0, "created_at": now_t - 500, "closed_at": now_t - 100, "max_favorable_pct": 30.0, "tp3_completed": True, "realized_weighted_pct": 18.0, "score": 92},
+                f"N2USDT_{now_t - 400}": {"symbol": "N2USDT", "entry_price": 1.0, "created_at": now_t - 400, "closed_at": now_t - 100, "max_favorable_pct": 25.0, "tp3_completed": True, "realized_weighted_pct": 14.0, "score": 91},
+                f"N3USDT_{now_t - 300}": {"symbol": "N3USDT", "entry_price": 1.0, "created_at": now_t - 300, "closed_at": now_t - 100, "max_favorable_pct": 20.0, "tp3_completed": True, "realized_weighted_pct": 10.0, "score": 90},
             },
         }
         with mock.patch.object(scanner, "generate_weekly_report") as m_gen_rep:

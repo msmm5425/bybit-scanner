@@ -16,7 +16,7 @@ from config import (
 RETENTION_SEC = 14 * 86400
 ENGINE_VER = "v3"
 MAX_PENALTY_CAP = 12
-FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
+FEE_SLIPPAGE_PCT = 0.0
 LOWVOL_EXEMPT_TRACKS = {"TRACK_D", "TRACK_C", "TRACK_F", "TRACK_G"}
 
 _DB_LOCK = threading.RLock()
@@ -39,17 +39,17 @@ def invalidate_cache():
 
 
 def _calc_actual_sl_pct(rec):
-    """실정산 손실률(actual_sl_pct) 누락 시 진입가·이탈가 + 왕복비용(0.15%) 기준으로 정확 산출"""
+    """실정산 손실률(actual_sl_pct) 누락 시 진입가·이탈가 기준으로 정확 산출"""
     saved = _to_float(rec.get("actual_sl_pct"), 0.0)
     if saved < 0.0:
         return round(saved, 2)
     entry_p = _to_float(rec.get("entry_price"), 0.0)
     trig_p = _to_float(rec.get("sl_trigger_price") or rec.get("stop_price"), 0.0)
     if entry_p > 0.0 and trig_p > 0.0:
-        return round(((trig_p - entry_p) / entry_p * 100.0) - FEE_SLIPPAGE_PCT, 2)
+        return round((trig_p - entry_p) / entry_p * 100.0, 2)
     tk = str(rec.get("track_type", "TRACK_A")).upper()
     sl_pct = _to_float(rec.get("sl_pct"), 20.0 if tk == "TRACK_D" else 6.0)
-    return round(-abs(sl_pct) - FEE_SLIPPAGE_PCT, 2)
+    return round(-abs(sl_pct), 2)
 
 
 def _normalize_sl_record(rec):

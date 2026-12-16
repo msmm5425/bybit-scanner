@@ -41,7 +41,7 @@ def _make_tr_df(tr_pcts, base_close=100.0):
 
 class TestAdaptiveTrailingCallback(unittest.TestCase):
     def test_01_algo_low_vol_callback_and_tp1_net_profit(self):
-        """[1] 동적 콜백(1월 스위치) 대형 저변동성 $ALGO: 1H 1.9% / 1D 5.1% -> 7.0% 콜백 + TP1(+8.0%) 후 반락 시 +0.29% 순수익 마감."""
+        """[1] 동적 콜백(1월 스위치) 대형 저변동성 $ALGO: 1H 1.9% / 1D 5.1% -> 7.0% 콜백 + TP1(+8.0%) 후 반락 시 +0.44% 수익 마감(비용차감 0)."""
         df_1h = _make_tr_df([1.9] * 20)
         df_1d = _make_tr_df([5.1] * 20)
         with mock.patch.object(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True):
@@ -51,7 +51,7 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
         self.assertIn("1D체급 5.1%", basis)
         self.assertIn("-> 7%", basis)
 
-        # TP1(+8.0%) 터치 후 반락 시 7.0% 트레일링 체결(100.44) -> 비용(0.15%) 반영 +0.29% 순수익!
+        # TP1(+8.0%) 터치 후 반락 시 7.0% 트레일링 체결(100.44) -> 원가 기준 +0.44% 순수익 (비용차감 삭제 검증)
         t_now = 1_800_010_000
         c_ts = t_now - 1800
         tp_p = {"tp1_min_pct": 8.0, "tp2_min_pct": 14.0, "tp3_min_pct": 21.0}
@@ -90,9 +90,10 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
         self.assertTrue(item.get("closed_alerted"))
         self.assertEqual(item.get("close_type"), "TRAILING_100_PROFIT")
         self.assertEqual(item.get("trailing_callback_pct"), 7.0)
-        self.assertAlmostEqual(item.get("realized_weighted_pct"), 0.29, places=2)
+        self.assertAlmostEqual(item.get("realized_weighted_pct"), 0.44, places=2)
         self.assertIsNotNone(out.get("pm_win_payload"))
         self.assertTrue(any("-7%" in m for m in out.get("messages", [])))
+        self.assertFalse(any("비용반영" in m for m in out.get("messages", [])))
 
     def test_02_init_squeeze_volatility_expansion_floor(self):
         """[2] 동적 콜백(1월 스위치) 횡보 스퀴즈 직후 급등주 $INIT: 1H 1.5% / 1D 11.4% -> 1D/3=3.8% 바닥선 작동으로 11.5% 산출."""
@@ -601,6 +602,119 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
         self.assertIn("발동 시 방어선 -6.0%", brief_tight)
         self.assertIn("• 콜백 산출 근거: 일반 단기(시총 120M · 변동 3.1%) -> 11.5%", brief_tight)
         self.assertNotIn("11.5%", post_templates.build_x_post_message(res_tight))
+
+    def test_15_top3_win_closed_only_min_3pct_and_zero_fee_deduction(self):
+        """[15] 3종 익절 합본 엄격 기준(마감 완료 전용 & 최종 수익률 >= 3.0%) + 0.15% 비용차감 완전 삭제 교차검증."""
+        import postmortem
+
+        # (A) 0.15% 비용 차감 삭제 & STRATEGY_PARAMS_JSON 재주입 차단 검증
+        self.assertEqual(cfg.ROUNDTRIP_FEE_SLIPPAGE_PCT, 0.0)
+        self.assertEqual(position_tracker.FEE_SLIPPAGE_PCT, 0.0)
+        self.assertEqual(postmortem.FEE_SLIPPAGE_PCT, 0.0)
+        self.assertEqual(weekly_report.FEE_SLIPPAGE_PCT, 0.0)
+        cfg.apply_strategy_params_override({"ROUNDTRIP_FEE_SLIPPAGE_PCT": 0.15})
+        self.assertEqual(cfg.ROUNDTRIP_FEE_SLIPPAGE_PCT, 0.0)
+
+        # postmortem 손실률 원가 기준 산출 (0.15% 추가 차감 없음)
+        self.assertAlmostEqual(
+            postmortem._calc_actual_sl_pct({"entry_price": 100.0, "sl_trigger_price": 94.0}),
+            -6.0,
+            places=2,
+        )
+        self.assertAlmostEqual(postmortem._calc_actual_sl_pct({"track_type": "TRACK_A", "sl_pct": 6}), -6.0, places=2)
+
+        # weekly_report 실체결가 수익률 산출 (0.15% 차감 없음) + 헤더 '왕복비용 0.15%' 미노출
+        ep_raw = {"entry_price": 100.0, "exit_price": 110.0, "trailing_closed": True, "closed_alerted": True, "trailing_mode": "SIMPLE_100"}
+        cls_raw = weekly_report.classify_episode_by_actual_flags(ep_raw)
+        self.assertAlmostEqual(weekly_report.calc_weighted_realized_pct(ep_raw, cls_raw), 10.0, places=2)
+
+        sent_wk = []
+        t_now = 1_800_100_000
+        with (
+            mock.patch.object(weekly_report.time, "time", return_value=t_now),
+            mock.patch.object(weekly_report, "load_merged_state_readonly", return_value={"tracked": {}, "signal_episodes": {}, "sl_history": {}}),
+            mock.patch.object(weekly_report, "backfill_in_memory_only"),
+            mock.patch.object(weekly_report, "get_scanner_candidates", return_value=([], 0.0, {})),
+            mock.patch.object(weekly_report, "send_telegram_weekly", side_effect=lambda txt: sent_wk.append(txt) or True),
+        ):
+            weekly_report.main()
+        self.assertEqual(len(sent_wk), 1)
+        self.assertIn("(실체결가 기준)", sent_wk[0])
+        self.assertNotIn("0.15%", sent_wk[0])
+        self.assertNotIn("왕복비용", sent_wk[0])
+
+        # (B) 3종 익절 합본 엄격 필터: 마감 완료 전용 + 최종 수익률 >= 3.0% (미마감 TP2/TP3·<3%·BE·SL·만료 전부 차단)
+        self.assertEqual(cfg.TOP3_WIN_MIN_REALIZED_PCT, 3.0)
+        st = {
+            "tracked": {},
+            "weekly_meta": {},
+            "signal_episodes": {
+                # 1) 미마감 진행 중(TP2/TP3 돌파 + PEAK +80%여도 미마감이면 절대 제외!)
+                f"OPEN1USDT_{t_now - 5000}": {
+                    "symbol": "OPEN1USDT", "entry_price": 1.0, "created_at": t_now - 5000,
+                    "max_favorable_pct": 80.0, "tp1_hit": True, "tp2_hit": True, "tp3_hit": True, "score": 96,
+                },
+                # 2) 마감 완료이나 최종 수익률 2.99% (< 3.0% 제외!)
+                f"LOW299USDT_{t_now - 4800}": {
+                    "symbol": "LOW299USDT", "entry_price": 1.0, "exit_price": 1.0299,
+                    "created_at": t_now - 4800, "closed_at": t_now - 1000,
+                    "max_favorable_pct": 14.0, "trailing_closed": True, "closed_alerted": True,
+                    "close_type": "TRAILING_100_PROFIT", "realized_weighted_pct": 2.99, "score": 94,
+                },
+                # 3) 본절 마감(BE · 고점 +25%여도 제외!)
+                f"BE25USDT_{t_now - 4600}": {
+                    "symbol": "BE25USDT", "entry_price": 1.0, "exit_price": 1.0,
+                    "created_at": t_now - 4600, "closed_at": t_now - 900,
+                    "max_favorable_pct": 25.0, "be_closed": True, "closed_alerted": True,
+                    "close_type": "TRAILING_100_BE", "realized_weighted_pct": 0.0, "score": 93,
+                },
+                # 4) 상폐/만료 자동 마감(수익 5%여도 익절 마감이 아니므로 제외!)
+                f"EXP5USDT_{t_now - 4500}": {
+                    "symbol": "EXP5USDT", "entry_price": 1.0, "exit_price": 1.05,
+                    "created_at": t_now - 4500, "closed_at": t_now - 850,
+                    "max_favorable_pct": 12.0, "expired_closed": True, "closed_alerted": True,
+                    "realized_weighted_pct": 5.0, "score": 91,
+                },
+                # 5) 손실 축소 마감(TRAILING_100_REDUCED_SL 제외!)
+                f"RSLUSDT_{t_now - 4400}": {
+                    "symbol": "RSLUSDT", "entry_price": 1.0, "exit_price": 0.972,
+                    "created_at": t_now - 4400, "closed_at": t_now - 800,
+                    "max_favorable_pct": 8.5, "sl_alerted": True, "trailing_reduced_sl": True,
+                    "closed_alerted": True, "close_type": "TRAILING_100_REDUCED_SL", "realized_weighted_pct": -2.8, "score": 92,
+                },
+                # 6) [합격 1] 정확히 최종 수익률 3.00% 경계값 통과
+                f"WIN300USDT_{t_now - 4200}": {
+                    "symbol": "WIN300USDT", "entry_price": 1.0, "exit_price": 1.03,
+                    "created_at": t_now - 4200, "closed_at": t_now - 700,
+                    "max_favorable_pct": 14.5, "trailing_closed": True, "closed_alerted": True,
+                    "close_type": "TRAILING_100_PROFIT", "realized_weighted_pct": 3.0, "score": 91,
+                },
+                # 7) [합격 2] realized_weighted_pct 누락이지만 exit_price/entry_price=+5.0% 마감 완료 통과
+                f"WIN500USDT_{t_now - 4000}": {
+                    "symbol": "WIN500USDT", "entry_price": 2.0, "exit_price": 2.10,
+                    "created_at": t_now - 4000, "closed_at": t_now - 600,
+                    "max_favorable_pct": 18.0, "trailing_closed": True, "closed_alerted": True,
+                    "close_type": "TRAILING_100_PROFIT", "score": 92,
+                },
+            },
+        }
+        # 합격 종목이 2개뿐이면 3개 미만 -> 빈 리스트 반환 (미마감/2.99%/BE/만료/SL 절대 채워넣지 않음!)
+        p_only2, k_only2 = weekly_report_builder.find_pending_top3_win_batch(st, now_ts=t_now, min_count=3)
+        self.assertEqual(p_only2, [])
+        self.assertEqual(k_only2, [])
+
+        # 3번째 최종 마감(+12.4%) 추가 시 비로소 3종 선정!
+        st["signal_episodes"][f"WIN1240USDT_{t_now - 3800}"] = {
+            "symbol": "WIN1240USDT", "entry_price": 1.0, "exit_price": 1.124,
+            "created_at": t_now - 3800, "closed_at": t_now - 500,
+            "max_favorable_pct": 24.0, "trailing_closed": True, "closed_alerted": True,
+            "close_type": "TRAILING_100_PROFIT", "realized_weighted_pct": 12.4, "score": 93,
+        }
+        p_ok3, k_ok3 = weekly_report_builder.find_pending_top3_win_batch(st, now_ts=t_now, min_count=3)
+        self.assertEqual([p["symbol"] for p in p_ok3], ["WIN1240USDT", "WIN500USDT", "WIN300USDT"])
+        self.assertEqual(len(k_ok3), 3)
+        for bad_sym in ("OPEN1USDT", "LOW299USDT", "BE25USDT", "EXP5USDT", "RSLUSDT"):
+            self.assertNotIn(bad_sym, [p["symbol"] for p in p_ok3])
 
 
 if __name__ == "__main__":

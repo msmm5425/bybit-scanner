@@ -44,7 +44,7 @@ except Exception:
 ELITE_SCORE_THRESHOLD = int(SCORE_THRESHOLD)
 DEFAULT_FIXED_SL_PCT = int(FIXED_SL_PCT)
 DEFAULT_LONGTERM_SL_PCT = int(LONGTERM_SL_PCT)
-FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
+FEE_SLIPPAGE_PCT = 0.0
 
 
 def _build_pm_win_payload(symbol, t_item, now_ts, max_fav):
@@ -161,7 +161,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         t_item["last_checked_ts"] = now_ts
         if last_known_p > 0 and entry_ref > 0:
             t_item["exit_price"] = round_price_sig(last_known_p)
-            t_item["realized_weighted_pct"] = round(((last_known_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+            t_item["realized_weighted_pct"] = round((last_known_p - entry_ref) / entry_ref * 100.0, 2)
         delist_en = (
             f"ℹ️ {horizon_en}[Auto-Closed · Delisted] ${base} ({symbol})\n"
             f"• Unavailable on Bybit Futures for 3 consecutive scans. Tracking closed."
@@ -405,7 +405,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         actual_sl_pct = (
             float(realized_override)
             if realized_override is not None
-            else round(((trig_price - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+            else round((trig_price - entry_ref) / entry_ref * 100.0, 2)
         )
         t_item["sl_alerted"] = True
         t_item["closed_alerted"] = True
@@ -512,7 +512,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         exit_g = (
             float(realized_override)
             if realized_override is not None
-            else round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+            else round((breach_c - entry_ref) / entry_ref * 100.0, 2)
         )
         if exit_g > 0.0:
             t_item["trailing_closed"] = True
@@ -527,12 +527,12 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             t_item["realized_weighted_pct"] = exit_g
             body = win_body_line or (
                 f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(eff_stop)})을 {breach_tf_lbl} 기준({fmt_price(breach_c)})으로 이탈하여 마감합니다.\n"
-                f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% 달성 (비용반영)"
+                f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% 달성"
             )
             e_title = en_title or f"🎯 {horizon_en}[Take-Profit Closed]"
             e_body = en_body_line or (
                 f"• Peak +{max_fav:.1f}% -> Closed at {fmt_price(breach_c)} ({tf_en}, Stop {fmt_price(eff_stop)})\n"
-                f"• 💰 Net Result: {exit_g:+.2f}% (incl. fees)"
+                f"• 💰 Final Result: {exit_g:+.2f}%"
             )
             _push_alert(
                 f"{win_title} ${base} ({symbol})\n{body}",
@@ -956,7 +956,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     t_item["tp3_hit"] = True
 
                 # 5. 최종 트레일링 체결 시 3갈래 실정산 분류 & postmortem 승리 누락 수정
-                exit_g = round(((fill_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+                exit_g = round((fill_p - entry_ref) / entry_ref * 100.0, 2)
                 if exit_g > 0.0:
                     t_item["trailing_closed"] = True
                     t_item["tp3_completed"] = True
@@ -973,12 +973,12 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                         (
                             f"🎯 {horizon_tag}[100% 트레일링 스탑(-{callback_pct:g}%) 수익 마감] ${base} ({symbol})\n"
                             f"• 포착 {fmt_price(entry_ref)} -> 최고 {fmt_price(t_item['max_high_price'])} (+{t_item['max_favorable_pct']:.1f}%) -> 체결 {fmt_price(fill_p)}\n"
-                            f"• 💰 [최종 확정 수익률]: {exit_g:+.2f}% (100% 전량 · 비용반영 · 보유 {hold_min}분)"
+                            f"• 💰 [최종 확정 수익률]: {exit_g:+.2f}% (100% 전량 · 보유 {hold_min}분)"
                         ),
                         (
                             f"🎯 {horizon_en}[100% Trailing Stop (-{callback_pct:g}%) Profit Closed] ${base} ({symbol})\n"
                             f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(t_item['max_high_price'])} (+{t_item['max_favorable_pct']:.1f}%) -> Fill {fmt_price(fill_p)}\n"
-                            f"• 💰 Net: {exit_g:+.2f}% (100% full · {hold_min}m held)"
+                            f"• 💰 Result: {exit_g:+.2f}% (100% full · {hold_min}m held)"
                         ),
                     )
                     allow_vid = bool(getattr(cfg, "AUTO_SEND_SINGLE_PROFIT_VIDEO", False))
@@ -1467,16 +1467,16 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 exit_raw = round((breach_c - entry_ref) / entry_ref * 100.0, 2)
                 w3 = round(g3 * tp3_w, 2)
                 w_rem = round(exit_raw * rem_w, 2)
-                total_cum = round((w3 + w_rem) - FEE_SLIPPAGE_PCT, 2)
+                total_cum = round(w3 + w_rem, 2)
                 tp3_body = (
                     f"• 포착금액 {fmt_price(entry_ref)} → 최고가 {fmt_price(max_high)} (+{max_fav:.1f}%) → {tp3_tf_lbl} 종가 마감 {fmt_price(breach_c)} (트레일링선 {fmt_price(stop_p)})\n"
                     f"• 📊 [최종 익절 내역]: 3차({tp3_w_pct}%) +{g3:.1f}%(+{w3:.2f}%) + 잔여({rem_w_pct}%) {exit_raw:+.1f}%({w_rem:+.2f}%)\n"
-                    f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산 · 비용반영)"
+                    f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산)"
                 )
                 tp3_body_en = (
                     f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%) -> Close {fmt_price(breach_c)} ({tp3_tf_lbl})\n"
                     f"• TP3({tp3_w_pct}%) +{g3:.1f}% + Rem({rem_w_pct}%) {exit_raw:+.1f}%\n"
-                    f"• 💰 Net: {total_cum:+.2f}% (incl. fees)"
+                    f"• 💰 Result: {total_cum:+.2f}%"
                 )
                 return _close_by_defense(
                     breach_c,
@@ -1498,16 +1498,16 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 exit_raw = round((breach_c - entry_ref) / entry_ref * 100.0, 2)
                 w3 = round(g3 * tp3_w, 2)
                 w_rem = round(exit_raw * rem_w, 2)
-                total_cum = round((w3 + w_rem) - FEE_SLIPPAGE_PCT, 2)
+                total_cum = round(w3 + w_rem, 2)
                 tp3_body = (
                     f"• 포착금액 {fmt_price(entry_ref)} → 최고가 {fmt_price(max_high)} (+{max_fav:.1f}%) → 장중 비상 마감 {fmt_price(breach_c)} ({em_tp3_lbl})\n"
                     f"• 📊 [최종 익절 내역]: 3차({tp3_w_pct}%) +{g3:.1f}%(+{w3:.2f}%) + 잔여({rem_w_pct}%) {exit_raw:+.1f}%({w_rem:+.2f}%)\n"
-                    f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산 · 비용반영)"
+                    f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산)"
                 )
                 tp3_body_en = (
                     f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%) -> Exit {fmt_price(breach_c)} (1m Gap)\n"
                     f"• TP3({tp3_w_pct}%) +{g3:.1f}% + Rem({rem_w_pct}%) {exit_raw:+.1f}%\n"
-                    f"• 💰 Net: {total_cum:+.2f}% (incl. fees)"
+                    f"• 💰 Result: {total_cum:+.2f}%"
                 )
                 return _close_by_defense(
                     breach_c,
@@ -1658,10 +1658,10 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 elif tp2_confirmed:
                     w_title = f"🔒 {horizon_tag}[100% 최종 익절 완료]"
                     e_title_2 = f"🔒 {horizon_en}[100% Final Take-Profit Complete]"
-                    est_g = round(((breach_c - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+                    est_g = round((breach_c - entry_ref) / entry_ref * 100.0, 2)
                     w_body = (
                         f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(stop_p)})을 {confirm_tf_lbl} 종가({fmt_price(breach_c)})로 이탈하여 익절 마감합니다.\n"
-                        f"• 💰 [최종 수익률(결과값)]: {est_g:+.2f}% 달성 (100% 전량 익절 · 비용반영)"
+                        f"• 💰 [최종 수익률(결과값)]: {est_g:+.2f}% 달성 (100% 전량 익절)"
                     )
                 else:
                     w_title = f"🛡️ {horizon_tag}[수익 잠금(+{LONG_STAGE2_LOCK_PCT:.0f}% 방어) 마감]"

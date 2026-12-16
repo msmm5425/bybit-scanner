@@ -29,7 +29,7 @@ except Exception:
     postmortem = None
 
 SCHEME = "ht" + "tps://"
-FEE_SLIPPAGE_PCT = float(ROUNDTRIP_FEE_SLIPPAGE_PCT)
+FEE_SLIPPAGE_PCT = 0.0
 STATE_CANDIDATE_FILES = list(dict.fromkeys([
     SHORT_STATE_FILE, LONGTERM_STATE_FILE, STATE_FILE, LEGACY_DUPLICATE_STATE_FILE,
 ]))
@@ -110,7 +110,7 @@ def _merge_record_safe(prev_sv, sv):
 
 
 def calc_weighted_realized_pct(e, c):
-    """실체결가(exit_price) 및 왕복 수수료·슬리피지(0.15%)가 반영된 실현 수익률 산출"""
+    """실체결가(exit_price) 기준 실현 수익률 산출 (별도 비용 차감 없음)"""
     is_long = bool(e.get("is_long_term") or e.get("track_type") == "TRACK_D")
     entry_ref = max(to_float(e.get("entry_price")), 1e-8)
     saved_w = to_float(e.get("realized_weighted_pct"), 0.0)
@@ -120,15 +120,15 @@ def calc_weighted_realized_pct(e, c):
         if saved_w < 0:
             return round(saved_w, 2)
         if exit_p > 0 and entry_ref > 0:
-            return round(((exit_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+            return round((exit_p - entry_ref) / entry_ref * 100.0, 2)
         sl_base = float(int(round(to_float(e.get("sl_pct"), LONGTERM_SL_PCT if is_long else FIXED_SL_PCT))))
-        return round(-sl_base - FEE_SLIPPAGE_PCT, 2)
+        return round(-sl_base, 2)
 
     if c["expired"]:
         if abs(saved_w) > 0:
             return round(saved_w, 2)
         if exit_p > 0 and entry_ref > 0:
-            return round(((exit_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+            return round((exit_p - entry_ref) / entry_ref * 100.0, 2)
         return 0.0
 
     if abs(saved_w) > 0:
@@ -138,7 +138,7 @@ def calc_weighted_realized_pct(e, c):
     is_simple_100 = (str(e.get("trailing_mode") or "").upper() == "SIMPLE_100") or ct_u.startswith("TRAILING_100_")
     if is_simple_100:
         if exit_p > 0 and entry_ref > 0:
-            return round(((exit_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+            return round((exit_p - entry_ref) / entry_ref * 100.0, 2)
         return round(c["fav"], 2) if c["tp1"] else 0.0
 
     trail_drop = 12.0 if is_long else 5.5
@@ -154,19 +154,19 @@ def calc_weighted_realized_pct(e, c):
     if c["tp3"]:
         if c["trailing_closed"] and exit_p > 0:
             trail_exit_g = round((exit_p - entry_ref) / entry_ref * 100.0, 2)
-            return round((g3 * 0.35 + trail_exit_g * 0.65) - FEE_SLIPPAGE_PCT, 2)
+            return round(g3 * 0.35 + trail_exit_g * 0.65, 2)
         trail_est_g = max(g2, round(c["fav"] - trail_drop, 1))
-        return round((g3 * 0.35 + trail_est_g * 0.65) - FEE_SLIPPAGE_PCT, 2)
+        return round(g3 * 0.35 + trail_est_g * 0.65, 2)
 
     if c["tp2"]:
         if c["trailing_closed"]:
             if exit_p > 0:
-                return round(((exit_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
-            return round(g1 - FEE_SLIPPAGE_PCT, 2)
+                return round((exit_p - entry_ref) / entry_ref * 100.0, 2)
+            return round(g1, 2)
         return round(c["fav"], 2)
 
     if c["is_closed"] and exit_p > 0:
-        return round(((exit_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+        return round((exit_p - entry_ref) / entry_ref * 100.0, 2)
 
     return round(c["fav"], 2) if c["tp1"] else 0.0
 
@@ -326,7 +326,7 @@ def classify_episode_by_actual_flags(e):
     )
     eff_rw = rw
     if eff_rw == 0.0 and has_closed_flag and exit_p > 0 and entry_p > 0:
-        eff_rw = round(((exit_p - entry_p) / entry_p * 100.0) - FEE_SLIPPAGE_PCT, 2)
+        eff_rw = round((exit_p - entry_p) / entry_p * 100.0, 2)
 
     is_sl = bool(
         e.get("sl_alerted")
@@ -588,7 +588,7 @@ def main():
     lines = [
         f"📅 [Bybit 멀티프레임 스캐너 주간 종합 & 3파동 심층 리포트] ({now_str})",
         "",
-        "📊 [1. 최근 7일 실전 시그널 종합 성적 (실체결가 · 왕복비용 0.15% 반영)]",
+        "📊 [1. 최근 7일 실전 시그널 종합 성적 (실체결가 기준)]",
         f"• 주간 총 포착 종목: {total_signals}건 (확정마감 {closed_total_cnt}건 [수익 {closed_profit_cnt} · 손절 {sl_hits} · 본절/만료 {other_closed_cnt}] / 실시간 홀딩 {active_cnt}건)",
         f"• 확정 마감 승률(수익마감 / 전체 마감): {win_rate:.1f}% (수익마감 {closed_profit_cnt}건 vs 손절 {sl_hits}건{other_wr_note} | 진행중 TP2+ 확보 {active_tp2_cnt}건)",
         f"• 마감 실현 손익({closed_total_cnt}건): 누적 {cum_realized_pct:+.2f}% | 거래당 기대값 {expectancy_pct:+.2f}% (평균익절 {avg_win_pct:+.2f}% vs 평균손실 {avg_loss_pct:+.2f}%)",

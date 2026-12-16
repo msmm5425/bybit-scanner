@@ -604,7 +604,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             out = position_tracker.evaluate_single_tracked_1m("PMWINUSDT", item, t0 + 300, tp_params)
         self.assertEqual(item.get("close_type"), "TRAILING_100_PROFIT")
         self.assertFalse(bool(item.get("tp2_hit")))
-        self.assertAlmostEqual(item.get("realized_weighted_pct"), 3.35, places=2)  # 1.15*0.9=1.035 => +3.50 - 0.15 = +3.35%
+        self.assertAlmostEqual(item.get("realized_weighted_pct"), 3.50, places=2)  # 1.15*0.9=1.035 => +3.50% (비용차감 0)
         self.assertIsNotNone(out["pm_win_payload"])
         self.assertEqual(out["pm_win_payload"]["symbol"], "PMWINUSDT")
 
@@ -894,7 +894,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             out = position_tracker.evaluate_single_tracked_1m("INITUSDT", item, t0 + 300, tp_params)
         self.assertEqual(item["close_type"], "TRAILING_100_PROFIT")
         self.assertAlmostEqual(item["exit_price"], 1.467 * 0.90, places=4)
-        self.assertAlmostEqual(item["realized_weighted_pct"], 31.88, places=2)
+        self.assertAlmostEqual(item["realized_weighted_pct"], 32.03, places=2)
         self.assertTrue(any("100% 전량" in m for m in out["messages"]))
 
     # =========================================================================
@@ -923,7 +923,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
         self.assertTrue(item["trailing_armed"])
         self.assertAlmostEqual(item["stop_price"], 1.02, places=4)
 
-        # Step 2: +128%(2.28) -> -15% 반락(1.938 체결) => 93.80 - 0.15 = +93.65%
+        # Step 2: +128%(2.28) -> -15% 반락(1.938 체결) => +93.80% (비용차감 0)
         df_1h_2 = pd.DataFrame({
             "timestamp": [t0_ms, t0_ms + 3_600_000, t0_ms + 7_200_000],
             "open": [1.00, 1.18, 2.25],
@@ -939,7 +939,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             out2 = position_tracker.evaluate_single_tracked_1m("CKBUSDT", item, t0 + 10_900, tp_params)
         self.assertEqual(item["close_type"], "TRAILING_100_PROFIT")
         self.assertAlmostEqual(item["exit_price"], 1.938, places=4)
-        self.assertAlmostEqual(item["realized_weighted_pct"], 93.65, places=2)
+        self.assertAlmostEqual(item["realized_weighted_pct"], 93.80, places=2)
         self.assertIsNotNone(out2["pm_win_payload"])
 
     # =========================================================================
@@ -952,7 +952,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
         t0_ms = t0 * 1000
         tp_params = {"tp1_min_pct": 8.0, "tp2_min_pct": 15.0, "tp3_min_pct": 22.0}
 
-        # 17a) 단기 TP1(+8%) 후 10% 반락(0.972 체결 => -2.95%) -> sl_alerted=True, trailing_reduced_sl=True
+        # 17a) 단기 TP1(+8%) 후 10% 반락(0.972 체결 => -2.80%) -> sl_alerted=True, trailing_reduced_sl=True
         s_item = {
             "symbol": "REDSLUSDT", "track_type": "TRACK_A", "is_long_term": False,
             "created_at": t0, "entry_price": 1.0, "initial_stop_price": 0.94, "stop_price": 0.94,
@@ -974,7 +974,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
         self.assertTrue(s_item["sl_alerted"])
         self.assertTrue(s_item["trailing_reduced_sl"])
         self.assertEqual(s_item["close_type"], "TRAILING_100_REDUCED_SL")
-        self.assertAlmostEqual(s_item["realized_weighted_pct"], -2.95, places=2)
+        self.assertAlmostEqual(s_item["realized_weighted_pct"], -2.80, places=2)
         self.assertIsNotNone(out_red["sl_record"])
         self.assertIsNotNone(out_red["pm_sl_payload"])
 
@@ -1444,7 +1444,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             "track_type": "TRACK_B", "score": 92, "entry_price": 1.0,
             "initial_stop_price": 0.94, "sl_pct": 6, "tps": [1.08, 1.15, 1.25],
             "max_high_price": 1.14, "max_favorable_pct": 14.0,
-            "exit_price": 1.03, "realized_weighted_pct": 2.85,
+            "exit_price": 1.03, "realized_weighted_pct": 3.0,
             "tp1_hit": True, "tp2_hit": False, "trailing_closed": True, "closed_alerted": True,
             "trailing_mode": "SIMPLE_100", "close_type": "TRAILING_100_PROFIT",
         }
@@ -1517,7 +1517,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             out_ny = position_tracker.evaluate_single_tracked_1m("NEWYEARUSDT", item_ny, ts_2027_beg, tp_params)
         self.assertEqual(item_ny["close_type"], "TRAILING_100_PROFIT")
         self.assertEqual(item_ny["closed_at"], ts_2027_beg)
-        self.assertAlmostEqual(item_ny["realized_weighted_pct"], 7.85, places=2)  # 1.20*0.90=1.08 => +8.00 - 0.15 = +7.85%
+        self.assertAlmostEqual(item_ny["realized_weighted_pct"], 8.00, places=2)  # 1.20*0.90=1.08 => +8.00% (비용차감 0)
         self.assertIsNotNone(out_ny["pm_win_payload"])
 
         # state_manager & weekly_report 연도전환 무결성

@@ -327,6 +327,59 @@ def _is_profitable_non_sl_record(rec):
     return bool(tp2 or tp3 or locked or (tp1 and mfe >= 6.0) or mfe >= 10.0)
 
 
+def _resolve_closed_realized_pct(rec):
+    """최종 확정 수익률(%) 산출: 저장된 realized_weighted_pct 우선, 없으면 exit_price/entry_price 원가 기준 계산."""
+    if not isinstance(rec, dict):
+        return 0.0
+    rw = to_float(rec.get("realized_weighted_pct"), 0.0)
+    if abs(rw) > 0.0:
+        return round(rw, 2)
+    entry_p = to_float(rec.get("entry_price") or rec.get("price"), 0.0)
+    exit_p = to_float(rec.get("exit_price"), 0.0)
+    if entry_p > 0.0 and exit_p > 0.0:
+        return round(((exit_p - entry_p) / entry_p) * 100.0, 2)
+    return 0.0
+
+
+def _is_final_closed_profit_win(rec, min_realized_pct=None):
+    """
+    3종 익절 합본 영상 전용 엄격 자격 판정:
+    - 반드시 최종 익절 마감 완료된 종목만 포함 (미마감 TP2/TP3 홀딩 종목 제외)
+    - 손절(SL·방어선 손절·트레일링 손실축소), 본절(BE), 만료(상장폐지) 철저 배제
+    - 최종 확정 수익률 >= min_realized_pct (기본 config.TOP3_WIN_MIN_REALIZED_PCT = 3.0%)
+    """
+    if not _is_profitable_non_sl_record(rec):
+        return False, 0.0
+    close_type_u = str(rec.get("close_type") or "").upper()
+    if (
+        rec.get("be_closed")
+        or rec.get("be_protected")
+        or rec.get("expired_closed")
+        or close_type_u in ("TRAILING_100_BE", "BE_PROTECTED", "EXPIRED")
+    ):
+        return False, 0.0
+    is_closed_win = bool(
+        rec.get("trailing_closed")
+        or rec.get("tp3_completed")
+        or (
+            rec.get("closed_alerted")
+            and close_type_u in ("TRAILING_100_PROFIT", "PROFIT_LOCK", "TP3_TRAILING", "TP2_TRAILING")
+        )
+        or (rec.get("closed_alerted") and _resolve_closed_realized_pct(rec) > 0.0)
+    )
+    if not is_closed_win:
+        return False, 0.0
+    realized_pct = _resolve_closed_realized_pct(rec)
+    min_cut = (
+        float(min_realized_pct)
+        if min_realized_pct is not None
+        else float(getattr(cfg, "TOP3_WIN_MIN_REALIZED_PCT", 3.0))
+    )
+    if realized_pct < min_cut:
+        return False, realized_pct
+    return True, realized_pct
+
+
 def _base_coin_str(sym):
     base, _ = normalize_base_coin(sym)
     return base or "ALT"
@@ -401,6 +454,7 @@ def _normalize_peak_pick(rec):
         "peak_price": peak_p,
         "max_favorable_pct": round(mfe, 2),
         "peak_pct": round(mfe, 2),
+        "realized_weighted_pct": _resolve_closed_realized_pct(rec),
         "created_at": created_at,
         "closed_at": closed_at,
         "peak_at": peak_at,
@@ -459,18 +513,37 @@ def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14
                 )
         return out[:3]
 
-    recent = [v for v in best_by_sym.values() if max(v["closed_at"], v["created_at"]) >= cutoff_sec]
-    pool = recent if len(recent) >= 3 else list(best_by_sym.values())
+    strict_recent = []
+    for rec in all_recs:
+        ok_win, _ = _is_final_closed_profit_win(rec)
+        if not ok_win:
+            continue
+        norm = _normalize_peak_pick(rec)
+        if max(norm["closed_at"], norm["created_at"]) >= cutoff_sec:
+            strict_recent.append(norm)
+    strict_by_sym = {}
+    for item in strict_recent:
+        sym = item["symbol"]
+        prev = strict_by_sym.get(sym)
+        if prev is None or item["peak_pct"] > prev["peak_pct"]:
+            strict_by_sym[sym] = item
+
+    if len(strict_by_sym) >= 3:
+        pool = list(strict_by_sym.values())
+    else:
+        recent = [v for v in best_by_sym.values() if max(v["closed_at"], v["created_at"]) >= cutoff_sec]
+        pool = recent if len(recent) >= 3 else list(best_by_sym.values())
     pool.sort(key=lambda x: (x["peak_pct"], x["score"]), reverse=True)
     return pool[:3]
 
 
-def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14):
+def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14, min_realized_pct=None):
     """
     [3종 익절 누적 자동 발송 선별기]
     - 직전 top3 발송(weekly_meta.top3_last_sent_at / top3_published_keys) 이후 새롭게 누적된
-      비손절 익절 완료(또는 TP2+) 종목이 min_count(3)개 이상 모이면 상위 3종목과 에피소드 키를 반환.
-    - 이미 발송된 종목이나 손절(SL) 오염 종목은 절대 포함하지 않음.
+      최종 익절 마감 완료 종목 중 최종 수익률 >= TOP3_WIN_MIN_REALIZED_PCT(3.0%)인 종목이
+      min_count(3)개 이상 모이면 상위 3종목과 에피소드 키를 반환.
+    - 미마감(진행 중 TP2/TP3), 손절(SL·손실축소), 본절(BE), 만료, 최종 수익률 3% 미만 종목은 절대 포함하지 않음.
     """
     if not isinstance(state, dict):
         return [], []
@@ -482,32 +555,24 @@ def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14)
 
     best_by_sym = {}
     for rec in _collect_state_records(state):
-        if not _is_profitable_non_sl_record(rec):
-            continue
         sym = _norm_sym(rec.get("symbol"))
         if not sym:
             continue
-        is_confirmed_win = bool(
-            rec.get("tp3_completed")
-            or rec.get("trailing_closed")
-            or rec.get("tp2_hit")
-            or rec.get("tp3_hit")
-            or (rec.get("closed_alerted") and to_float(rec.get("realized_weighted_pct"), 0.0) > 0.0)
-        )
-        if not is_confirmed_win:
+        ok_win, realized_pct = _is_final_closed_profit_win(rec, min_realized_pct=min_realized_pct)
+        if not ok_win:
             continue
 
         if _to_ts_sec(rec.get("created_at"), 0.0) <= 0:
             continue
         norm = _normalize_peak_pick(rec)
+        norm["realized_weighted_pct"] = realized_pct
         created_i = int(round(norm["created_at"]))
         ep_key = f"{sym}_{created_i}"
         if ep_key in published_keys:
             continue
         win_ts = max(
-            _to_ts_sec(rec.get("tp3_at"), 0.0),
             _to_ts_sec(rec.get("closed_at"), 0.0),
-            _to_ts_sec(rec.get("tp2_armed_ts_ms"), 0.0),
+            _to_ts_sec(rec.get("tp3_at"), 0.0),
             norm["created_at"],
         )
         if win_ts < cutoff_sec:
