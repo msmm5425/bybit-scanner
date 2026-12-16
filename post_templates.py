@@ -264,21 +264,33 @@ def build_briefing_message(res, now_str=""):
         lines.append(of_line)
 
     if bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True)):
-        cb_pct = float(
+        default_cb = float(
             getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0)
             if is_long
             else getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0)
         )
-        cb_str = f"{cb_pct:g}%"
-        lines.extend([
+        cb_raw = to_float(res.get("trailing_callback_pct"), 0.0)
+        cb_pct = cb_raw if cb_raw > 0.0 else default_cb
+        cb_basis = str(res.get("trailing_callback_basis") or "").strip()
+        tp1_drop_dist = round(tps[0] * (cb_pct / 100.0), 6)
+        arm_stop_pct = round(((tps[0] * (1.0 - cb_pct / 100.0) - price) / max(price, 1e-8)) * 100.0, 1)
+        guide_lines = [
             f"• 멀티프레임: {htf} | 15m RSI6 {rsi15:.1f} · J {kdj15:.1f}{ppo_str}",
             "",
             f"🎯 [{'장기 포지션 매매 전략 가이드' if is_long else '매매 전략 가이드'}]",
             f"• 진입 구간: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT",
             f"• 초기 손절가(SL): {fmt_price(sl_p)} USDT (-{sl_pct}% | Bybit SL 예약)",
-            f"• 100% 트레일링 스탑 (Bybit 예약): 발동가(TP1) {fmt_price(tps[0])} (+{to_float(tp_pcts[0]):.1f}%) | 콜백 {cb_str} (부분 익절 없음 · 전량 추격)",
-            f"• 참고 저항선: TP1 {fmt_price(tps[0])} (+{to_float(tp_pcts[0]):.1f}%) · TP2 {fmt_price(tps[1])} (+{to_float(tp_pcts[1]):.1f}%) · TP3 {fmt_price(tps[2])} (+{to_float(tp_pcts[2]):.1f}%)",
-        ])
+            (
+                f"• 100% 트레일링 스탑 (Bybit 예약): 발동가(TP1) {fmt_price(tps[0])} (+{to_float(tp_pcts[0]):.1f}%) | "
+                f"콜백 {cb_pct:g}% (TP1 기준 폭 {fmt_price(tp1_drop_dist)} USDT · 발동 시 방어선 {arm_stop_pct:+.1f}%)"
+            ),
+        ]
+        if cb_basis:
+            guide_lines.append(f"• 콜백 산출 근거: {cb_basis}")
+        guide_lines.append(
+            f"• 참고 저항선: TP1 {fmt_price(tps[0])} (+{to_float(tp_pcts[0]):.1f}%) · TP2 {fmt_price(tps[1])} (+{to_float(tp_pcts[1]):.1f}%) · TP3 {fmt_price(tps[2])} (+{to_float(tp_pcts[2]):.1f}%)"
+        )
+        lines.extend(guide_lines)
     else:
         lines.extend([
             f"• 멀티프레임: {htf} | 15m RSI6 {rsi15:.1f} · J {kdj15:.1f}{ppo_str}",

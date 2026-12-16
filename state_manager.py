@@ -365,7 +365,7 @@ def _merge_position_record(dst, src):
     for num_k in ("turnover_m", "oi_m", "oi_ratio"):
         if to_float(src.get(num_k), 0.0) > 0 and to_float(dst.get(num_k), 0.0) <= 0:
             dst[num_k] = to_float(src.get(num_k))
-    for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy", "snapshot_path", "recipe_path"):
+    for str_k in ("x_hook_ko", "x_hook_jp", "x_hook_en", "sub_strategy", "trailing_callback_basis", "snapshot_path", "recipe_path"):
         if src.get(str_k) and not dst.get(str_k):
             dst[str_k] = src.get(str_k)
     if src.get("reasons") and not dst.get("reasons"):
@@ -743,7 +743,10 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
 
     turnover_v = to_float(t_item.get("turnover_m"), 0.0) or to_float(prev.get("turnover_m"), 0.0)
     trailing_mode_v = str(t_item.get("trailing_mode") or prev.get("trailing_mode") or "")
-    trailing_cb_v = to_float(t_item.get("trailing_callback_pct") or prev.get("trailing_callback_pct"), 0.0)
+    t_cb_raw = to_float(t_item.get("trailing_callback_pct"), 0.0)
+    p_cb_raw = to_float(prev.get("trailing_callback_pct"), 0.0)
+    trailing_cb_v = t_cb_raw if t_cb_raw > 0.0 else (p_cb_raw if p_cb_raw > 0.0 else 0.0)
+    trailing_cb_basis_v = str(t_item.get("trailing_callback_basis") or prev.get("trailing_callback_basis") or "")
     f_iv_v = to_float(t_item.get("funding_interval_h") or prev.get("funding_interval_h"), 8.0)
     f_8h_raw = t_item.get("funding_8h_pct") if t_item.get("funding_8h_pct") is not None else prev.get("funding_8h_pct")
     f_8h_v = to_float(f_8h_raw, to_float(t_item.get("funding_pct", 0.0)))
@@ -752,6 +755,8 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         t_item["trailing_mode"] = trailing_mode_v
     if trailing_cb_v > 0 and to_float(t_item.get("trailing_callback_pct"), 0.0) <= 0:
         t_item["trailing_callback_pct"] = trailing_cb_v
+    if trailing_cb_basis_v and not t_item.get("trailing_callback_basis"):
+        t_item["trailing_callback_basis"] = trailing_cb_basis_v
     if of_v and not t_item.get("orderflow"):
         t_item["orderflow"] = copy.deepcopy(of_v)
 
@@ -784,6 +789,7 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         "hold_minutes": int(t_item.get("hold_minutes", 0)),
         "trailing_mode": trailing_mode_v,
         "trailing_callback_pct": trailing_cb_v,
+        "trailing_callback_basis": trailing_cb_basis_v,
         "trailing_armed_ts_ms": int(to_float(t_item.get("trailing_armed_ts_ms"), 0)),
         "last_closed_bar_ts_ms": int(to_float(t_item.get("last_closed_bar_ts_ms"), 0)),
         "trail_confirmed_high": to_float(t_item.get("trail_confirmed_high"), 0.0),

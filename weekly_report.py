@@ -579,6 +579,12 @@ def main():
     other_closed_cnt = expired_cnt + legacy_cnt + be_cnt
     other_wr_note = f" · 본절/만료 {other_closed_cnt}건" if other_closed_cnt > 0 else ""
 
+    is_simple_100_mode = bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True))
+    stage_summary_line = (
+        f"• 단계별 실제 달성: TP1발동(100%트레일링) {tp1_hits}건 | TP2돌파 {tp2_hits}건 | TP3돌파 {tp3_hits}건 | 최종수익마감 {trail_closes}건"
+        if is_simple_100_mode
+        else f"• 단계별 실제 달성: 1차돌파(완충/본절) {tp1_hits}건 | 2차안착(TP1방어) {tp2_hits}건 | 3차돌파(35%익절+65%트레일링) {tp3_hits}건 | 최종수익마감 {trail_closes}건"
+    )
     lines = [
         f"📅 [Bybit 멀티프레임 스캐너 주간 종합 & 3파동 심층 리포트] ({now_str})",
         "",
@@ -586,7 +592,7 @@ def main():
         f"• 주간 총 포착 종목: {total_signals}건 (확정마감 {closed_total_cnt}건 [수익 {closed_profit_cnt} · 손절 {sl_hits} · 본절/만료 {other_closed_cnt}] / 실시간 홀딩 {active_cnt}건)",
         f"• 확정 마감 승률(수익마감 / 전체 마감): {win_rate:.1f}% (수익마감 {closed_profit_cnt}건 vs 손절 {sl_hits}건{other_wr_note} | 진행중 TP2+ 확보 {active_tp2_cnt}건)",
         f"• 마감 실현 손익({closed_total_cnt}건): 누적 {cum_realized_pct:+.2f}% | 거래당 기대값 {expectancy_pct:+.2f}% (평균익절 {avg_win_pct:+.2f}% vs 평균손실 {avg_loss_pct:+.2f}%)",
-        f"• 단계별 실제 달성: 1차돌파(완충/본절) {tp1_hits}건 | 2차안착(TP1방어) {tp2_hits}건 | 3차돌파(35%익절+65%트레일링) {tp3_hits}건 | 최종수익마감 {trail_closes}건",
+        stage_summary_line,
         f"• 포착 종목 평균 최고 상승폭(MFE): +{avg_mfe:.1f}% (중앙값 +{med_mfe:.1f}%)",
         "",
         "🧭 [2. 트랙별(Track A~H) 확정 성과 및 평균 상승폭]",
@@ -605,14 +611,24 @@ def main():
             best_track_label = label
         lines.append(f"• {label}: 총 {tot_t}건 (수익마감 {win_t}건 vs 손절 {sl_t}건 | 확정승률 {rate_t:.1f}% | 평균 최고 +{avg_t:.1f}%)")
 
-    lines.extend([
-        "",
-        "🌊 [3. 3파동(TP1→TP2→TP3) 실제 도달률 심층 해부]",
-        f"• 1파동(TP1) 돌파율: 전체 포착 중 {w1_rate:.1f}% ({tp1_hits}/{total_signals}건)",
-        f"• 2파동(TP2) 종가안착 유지력: TP1 돌파 종목 중 {w2_retention:.1f}%가 2차 구간 안착 ({tp2_hits}/{max(tp1_hits, 1)}건)",
-        f"• 3파동(TP3) 클라이맥스 도달률: TP2 안착 종목 중 {w3_retention:.1f}% 3차 돌파 ({tp3_hits}/{max(tp2_hits, 1)}건)",
-        "\n🏆 [4. 주간 확정 익절 베스트 Top 5 (실제 수익 마감 완료 기준)]",
-    ])
+    if is_simple_100_mode:
+        lines.extend([
+            "",
+            "🌊 [3. 3파동(TP1→TP2→TP3) 실제 도달률 심층 해부]",
+            f"• 1파동(TP1) 발동률: 전체 포착 중 {w1_rate:.1f}% ({tp1_hits}/{total_signals}건)",
+            f"• 2파동(TP2) 도달률 (100% 추격 중): TP1 발동 종목 중 {w2_retention:.1f}%가 2차 돌파 ({tp2_hits}/{max(tp1_hits, 1)}건)",
+            f"• 3파동(TP3) 클라이맥스 도달률: TP2 돌파 종목 중 {w3_retention:.1f}%가 3차 돌파 ({tp3_hits}/{max(tp2_hits, 1)}건)",
+            "\n🏆 [4. 주간 확정 익절 베스트 Top 5 (실제 수익 마감 완료 기준)]",
+        ])
+    else:
+        lines.extend([
+            "",
+            "🌊 [3. 3파동(TP1→TP2→TP3) 실제 도달률 심층 해부]",
+            f"• 1파동(TP1) 돌파율: 전체 포착 중 {w1_rate:.1f}% ({tp1_hits}/{total_signals}건)",
+            f"• 2파동(TP2) 종가안착 유지력: TP1 돌파 종목 중 {w2_retention:.1f}%가 2차 구간 안착 ({tp2_hits}/{max(tp1_hits, 1)}건)",
+            f"• 3파동(TP3) 클라이맥스 도달률: TP2 안착 종목 중 {w3_retention:.1f}% 3차 돌파 ({tp3_hits}/{max(tp2_hits, 1)}건)",
+            "\n🏆 [4. 주간 확정 익절 베스트 Top 5 (실제 수익 마감 완료 기준)]",
+        ])
 
     if best_5_realized:
         for idx, (b, c, w_pct) in enumerate(best_5_realized, 1):
@@ -716,10 +732,15 @@ def main():
     dna_line = _load_dna_summary_line()
     if dna_line:
         lines.append(dna_line)
-    if bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True)):
-        lines.append(
-            "• 운용 원칙: 단기(-6% SL · TP1 발동 100% 트레일링 10%) · 장기(-20% 1H/-23% 비상 · TP1 발동 100% 트레일링 15%) | 부분 익절 없이 대시세 전량 추격."
-        )
+    if is_simple_100_mode:
+        if bool(getattr(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True)):
+            lines.append(
+                "• 운용 원칙: 단기(-6% SL · TP1 발동 100% 동적 트레일링 7~11.5%) · 장기(-20% 1H/-23% 비상 · TP1 발동 100% 동적 트레일링 12~18%) | 1D 체급 보정으로 횡보 돌파 헛털림 차단."
+            )
+        else:
+            lines.append(
+                "• 운용 원칙: 단기(-6% SL · TP1 발동 100% 트레일링 10%) · 장기(-20% 1H/-23% 비상 · TP1 발동 100% 트레일링 15%) | 부분 익절 없이 대시세 전량 추격."
+            )
     else:
         lines.append(
             "• 운용 원칙: 단기·장기 분리 3파동 계단식 방어선 및 레짐 연동 트레일링 자동 정산 적용."

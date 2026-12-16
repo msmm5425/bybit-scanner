@@ -1157,6 +1157,15 @@ def run_latest_signal_chart_test():
         "entry_high": to_float(target.get("entry_high"), entry_p * (1.0050 if is_long else 1.0015)),
         "stop_price": stop_p,
         "sl_pct": sl_pct,
+        "trailing_callback_pct": to_float(
+            target.get("trailing_callback_pct"),
+            float(
+                getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0)
+                if is_long
+                else getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0)
+            ),
+        ),
+        "trailing_callback_basis": str(target.get("trailing_callback_basis") or ""),
         "tps": tps,
         "tp_pcts": tp_pcts,
         "reasons": target.get("reasons") or [],
@@ -1514,11 +1523,16 @@ def main(scan_long_term=True):
             "funding_8h_pct": to_float(res.get("funding_8h_pct"), to_float(res.get("funding_pct"), 0.0)),
             "orderflow": copy.deepcopy(res.get("orderflow") or {}),
             "trailing_mode": "SIMPLE_100" if bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True)) else "LEGACY",
-            "trailing_callback_pct": float(
-                getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0)
-                if is_res_long
-                else getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0)
+            "trailing_callback_pct": (
+                to_float(res.get("trailing_callback_pct"), 0.0)
+                if to_float(res.get("trailing_callback_pct"), 0.0) > 0.0
+                else float(
+                    getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0)
+                    if is_res_long
+                    else getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0)
+                )
             ),
+            "trailing_callback_basis": str(res.get("trailing_callback_basis") or ""),
             "btc_1h_pct": res.get("btc_1h_pct", 0.0),
             "reasons": res.get("reasons", []),
             "max_high_price": res["price"], "peak_ts_ms": now_ts * 1000, "max_favorable_pct": 0.0,

@@ -791,6 +791,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             "tps": [106.0, 111.0, 118.0], "max_high_price": 104.5, "peak_ts_ms": (t_now - 120) * 1000,
         }
         with (
+            mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", False),
             mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=df15_up),
             mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_up),
         ):
@@ -802,7 +803,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             )
             self.assertFalse(bool(item_bull.get("bear_weak_trail_armed")))
 
-            # 2) 여전히 BTC_BEAR_MACRO 유지 + BTC 재약화 + 수익 +4% => 타이트 트레일링 가동 (고점 -2% / 최소 +1.5%)
+            # 2) 레거시 모드(USE_SIMPLE_TRAILING_100=False)에서만 BTC_BEAR_MACRO 재약화 타이트 트레일링 가동
             item_bear = dict(base_item)
             out_arm = position_tracker.evaluate_single_tracked_1m(
                 "TESTUSDT", item_bear, t_now, tp_p,
@@ -812,12 +813,13 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertAlmostEqual(item_bear["bear_weak_trail_stop"], round(104.5 * 0.98, 4), places=2)
             self.assertTrue(any("타이트 익절 보호" in m for m in (out_arm or {}).get("messages", [])))
 
-        # 3) 타이트 방어선 이탈 시 BTC_BEAR_MACRO 유지 중이면 즉시 수익 잠금 익절 마감
+        # 3) 레거시 모드에서 타이트 방어선 이탈 시 수익 잠금 익절 마감
         df1m_drop = pd.DataFrame({
             "timestamp": [(t_now + 60) * 1000, (t_now + 120) * 1000],
             "open": [103.5, 102.5], "high": [103.6, 102.6], "low": [102.0, 101.8], "close": [102.5, 102.0],
         })
         with (
+            mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", False),
             mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=df15_up),
             mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_drop),
         ):
@@ -828,6 +830,21 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertTrue(bool(item_bear.get("closed_alerted")))
             self.assertEqual(item_bear.get("close_type"), "PROFIT_LOCK")
             self.assertTrue(any("타이트 익절 완료" in m for m in (out_exit or {}).get("messages", [])))
+
+        # 4) 신규 100% 콜백 전용 모드(USE_SIMPLE_TRAILING_100=True)에서는 bear_weak_trail 미작동 (Bybit 1:1 동기화)
+        with (
+            mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", True),
+            mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=df15_up),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_up),
+        ):
+            item_s100 = dict(base_item)
+            out_s100 = position_tracker.evaluate_single_tracked_1m(
+                "TESTUSDT", item_s100, t_now, tp_p,
+                market_regime={"macro_regime": "BTC_BEAR_MACRO", "gate_mode": "OPEN", "btc_15m_pct": -0.8, "btc_1h_pct": -1.2},
+            )
+            self.assertFalse(bool(item_s100.get("bear_weak_trail_armed")))
+            self.assertFalse(bool(item_s100.get("closed_alerted")))
+            self.assertFalse(any("타이트 익절" in m for m in (out_s100 or {}).get("messages", [])))
             # 영문 원터치 복사(copy_text) 버튼 검증 (한글 미포함 · 256자 이하)
             mk_arm = (out_arm or {}).get("message_markups") or []
             mk_exit = (out_exit or {}).get("message_markups") or []

@@ -20,6 +20,14 @@ from config import FIXED_SL_PCT, LONGTERM_SL_PCT, to_float
 from video_assets_3d import BRAND_FULL, BRAND_NAME, WATERMARK_HANDLE
 
 UPLOAD_TITLE_MAX_LEN = 100
+X_PROFILE_URL = "https://x.com/BCS_scanner"
+YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@BCS_scanner"
+RUMBLE_SOCIAL_LINKS_EN = (
+    "Follow B.C.S Live:\n"
+    f"X (Real-Time Alerts): {X_PROFILE_URL}\n"
+    f"YouTube (14-Lang Auto-Sub & Packs): {YOUTUBE_CHANNEL_URL}"
+)
+YOUTUBE_SOCIAL_LINKS_EN = f"X (Real-Time Alerts): {X_PROFILE_URL}"
 COPY_PAGE_BASE_URL = (
     os.getenv("BCS_COPY_PAGE_URL", "").strip()
     or "https://msmm5425.github.io/bybit-scanner/copy.html"
@@ -874,13 +882,26 @@ def _resolve_signal_meta_inputs(res, display_tps=None, recipe_doc=None, chapters
     }
 
 
+def _to_rumble_description_with_links(desc_text):
+    """텔레그램 럼블 복붙용 본문에 X · YouTube 프로필 링크 블록 삽입(중복 방지)."""
+    s = str(desc_text or "")
+    if YOUTUBE_CHANNEL_URL in s and X_PROFILE_URL in s:
+        return s
+    if YOUTUBE_SOCIAL_LINKS_EN in s:
+        return s.replace(YOUTUBE_SOCIAL_LINKS_EN, RUMBLE_SOCIAL_LINKS_EN, 1)
+    if "\n#" in s:
+        head, tail = s.split("\n#", 1)
+        return f"{head.rstrip()}\n\n{RUMBLE_SOCIAL_LINKS_EN}\n\n#{tail}"
+    return f"{s.rstrip()}\n\n{RUMBLE_SOCIAL_LINKS_EN}"
+
+
 def build_v2_unified_signal_post_message(res, display_tps=None, recipe_doc=None, chapters=None):
     """[V2 Rumble · YouTube 공용 영문 업로드 1탭 복사 양식 + 하단 8개국 복사 버튼]"""
     meta_in = _resolve_signal_meta_inputs(res, display_tps=display_tps, recipe_doc=recipe_doc, chapters=chapters)
     base = meta_in["base_coin"]
     en_meta = build_signal_youtube_meta_dict(meta_in, langs=("en",))["en"]
     uni_title = clamp_upload_title(en_meta["title"], UPLOAD_TITLE_MAX_LEN)
-    uni_desc = en_meta["description"]
+    uni_desc = _to_rumble_description_with_links(en_meta["description"])
     assert_zero_tip_text(uni_title)
     assert_zero_tip_text(uni_desc)
 
@@ -1029,6 +1050,7 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
                 f"Check the exact details inside this video!\n"
                 f"- Subscribe and turn on notifications to watch live videos in real time.\n\n"
                 f"{ch_block_en}"
+                f"{YOUTUBE_SOCIAL_LINKS_EN}\n\n"
                 f"{hashtags_en}\n\n"
                 f"{RUMBLE_DISCLAIMER_EN_COPY} (NFA) Follow {WATERMARK_HANDLE}."
             ),
@@ -1489,7 +1511,7 @@ def build_report_unified_copy_v2(mode, bundle, meta_i18n=None):
     if not en_meta.get("title") or not en_meta.get("description"):
         en_meta = build_report_youtube_meta_dict(bundle or {}, mode=m, langs=("en",))["en"]
     title_en = clamp_upload_title(str(en_meta.get("title") or ""), UPLOAD_TITLE_MAX_LEN)
-    desc_en = str(en_meta.get("description") or "")
+    desc_en = _to_rumble_description_with_links(str(en_meta.get("description") or ""))
     assert_zero_tip_text(title_en)
     assert_zero_tip_text(desc_en)
     payload = build_report_copy_payload(m, bundle or {})
@@ -1548,6 +1570,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"Watch the live Bybit candle replay past TP1-TP3 and the exact scanner conditions unlocked when each target breaks TP3!\n"
                     f"Subscribe and turn on notifications for the next breakout scan.\n\n"
                     + (f"Chapters:\n{ts_lines}\n\n" if ts_lines else "")
+                    + f"{YOUTUBE_SOCIAL_LINKS_EN}\n\n"
                     + "#Crypto #Altcoins #Bybit #CryptoScanner #ChartReplay #BCS\n\n"
                     f"{RUMBLE_DISCLAIMER_EN_COPY} (NFA) Follow {WATERMARK_HANDLE}."
                 ),
@@ -1789,6 +1812,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"Full live candle replay, TP3 scanner condition reveal, and 24H post-stop path lessons inside!\n"
                     f"Subscribe and turn on notifications for next week's scan.\n\n"
                     + (f"Chapters:\n{ts_lines}\n\n" if ts_lines else "")
+                    + f"{YOUTUBE_SOCIAL_LINKS_EN}\n\n"
                     + "#Crypto #WeeklyReview #Bybit #RiskManagement #Altcoins #BCS\n\n"
                     f"{RUMBLE_DISCLAIMER_EN_COPY} (NFA) Follow {WATERMARK_HANDLE}."
                 ),
@@ -2294,7 +2318,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             continue
         t_tpl, hdr, cta, ch_hdr, htags, disc, tags = locale_copy.get(ikey) or locale_copy["en"]
         ch_blk = f"{ch_hdr}:\n{ch_lines}\n\n" if ch_lines else ""
-        desc = f"{hdr}\n\n{summary_block}\n\n{cta}\n\n{ch_blk}{htags}\n\n{disc}"
+        desc = f"{hdr}\n\n{summary_block}\n\n{cta}\n\n{ch_blk}{YOUTUBE_SOCIAL_LINKS_EN}\n\n{htags}\n\n{disc}"
         assert_zero_tip_text(t_tpl)
         assert_zero_tip_text(desc)
         selected[raw_l] = {

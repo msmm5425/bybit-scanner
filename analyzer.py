@@ -62,6 +62,130 @@ _DNA_FORMULA_CACHE = {"ts": 0.0, "formula": None}
 _DYNAMIC_TP_CACHE = {"ts": 0.0, "params": None}
 
 
+def _calc_robust_atr_pct(df, period=14):
+    """
+    이상치 1봉 스파이크(상장 첫날 급등 꼬리 등) 오염을 방어하는 Robust ATR(%).
+    - True Range(%) 최근 period봉에서 중앙값 기준 cap = max(med * 2.0, med + 1.5)로 클리핑 후 평균 산출.
+    - df가 None/빈 상태이거나 len(df) < 5이면 None 반환.
+    """
+    if df is None or getattr(df, "empty", True) or len(df) < 5:
+        return None
+    try:
+        highs = df["high"].astype(float)
+        lows = df["low"].astype(float)
+        closes = df["close"].astype(float)
+        prev_c = closes.shift(1).fillna(closes)
+        tr = pd.concat(
+            [highs - lows, (highs - prev_c).abs(), (lows - prev_c).abs()],
+            axis=1,
+        ).max(axis=1)
+        denom = prev_c.where(prev_c > 0.0, closes).replace(0.0, np.nan)
+        tr_pct = ((tr / denom) * 100.0).replace([np.inf, -np.inf], np.nan).dropna()
+        win = tr_pct.tail(max(4, int(period)))
+        if len(win) < 4:
+            return None
+        med = float(win.median())
+        if not np.isfinite(med):
+            return None
+        if med > 0.0:
+            cap = max(med * 2.0, med + 1.5)
+            clipped = win.clip(upper=cap)
+        else:
+            clipped = win
+        val = float(clipped.mean())
+        if not np.isfinite(val) or val <= 0.0:
+            return None
+        return round(val, 2)
+    except Exception:
+        return None
+
+
+def _calc_p75_tr_pct(df, lookback=72):
+    """신규 상장 코인(df_1d < 5봉) 전용 대체 바닥선: 최근 lookback봉 True Range(%) 75 백분위수."""
+    if df is None or getattr(df, "empty", True) or len(df) < 12:
+        return None
+    try:
+        highs = df["high"].astype(float)
+        lows = df["low"].astype(float)
+        closes = df["close"].astype(float)
+        prev_c = closes.shift(1).fillna(closes)
+        tr = pd.concat(
+            [highs - lows, (highs - prev_c).abs(), (lows - prev_c).abs()],
+            axis=1,
+        ).max(axis=1)
+        denom = prev_c.where(prev_c > 0.0, closes).replace(0.0, np.nan)
+        tr_pct = ((tr / denom) * 100.0).replace([np.inf, -np.inf], np.nan).dropna()
+        win = tr_pct.tail(max(12, int(lookback)))
+        if len(win) < 12:
+            return None
+        q75 = float(win.quantile(0.75))
+        if not np.isfinite(q75) or q75 <= 0.0:
+            return None
+        return round(q75, 2)
+    except Exception:
+        return None
+
+
+def _compute_adaptive_trailing_callback(is_long, df_1h, df_1d=None, df_4h=None):
+    """
+    1안: 종목별 동적 트레일링 콜백 (Adaptive Chandelier · 횡보 돌파 직후 변동성 팽창 보정 · 0-API-Call).
+    - 단기: max(1H ATR, 1D ATR / 3.0) * 3.0 -> clip(7.0, 11.5) -> 0.5% 단위 반올림
+    - 장기: max(1D ATR, 4H ATR * 2.0) * 1.8 -> clip(12.0, 18.0) -> 0.5% 단위 반올림
+    """
+    step = max(0.1, float(getattr(cfg, "ADAPTIVE_CB_STEP_PCT", 0.5)))
+
+    def _round_step(val, lo, hi):
+        clamped = float(np.clip(val, lo, hi))
+        snapped = round(clamped / step) * step
+        return round(float(np.clip(snapped, lo, hi)), 1)
+
+    enable_adaptive = bool(getattr(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True))
+    if is_long:
+        long_def = float(getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0))
+        enable_long = bool(getattr(cfg, "ENABLE_ADAPTIVE_LONG_CALLBACK", True))
+        if not (enable_adaptive and enable_long):
+            return (long_def, f"고정 {long_def:g}%")
+        atr_1d = _calc_robust_atr_pct(df_1d, 14)
+        atr_4h = _calc_robust_atr_pct(df_4h, 14)
+        if atr_1d is None and atr_4h is None:
+            return (long_def, f"기본폴백 {long_def:g}%")
+        mult_4h = float(getattr(cfg, "ADAPTIVE_LONG_4H_MULT", 2.0))
+        mult_long = float(getattr(cfg, "ADAPTIVE_LONG_ATR_MULT", 1.8))
+        lo_long = float(getattr(cfg, "ADAPTIVE_LONG_CB_MIN_PCT", 12.0))
+        hi_long = float(getattr(cfg, "ADAPTIVE_LONG_CB_MAX_PCT", 18.0))
+        eff_1d = max(atr_1d or 0.0, (atr_4h or 0.0) * mult_4h)
+        cb = _round_step(eff_1d * mult_long, lo_long, hi_long)
+        d_s = f"{atr_1d:.1f}%" if atr_1d is not None else "-"
+        h4_s = f"{atr_4h:.1f}%" if atr_4h is not None else "-"
+        return (cb, f"1D ATR {d_s} · 4H {h4_s} -> {cb:g}%")
+
+    short_def = float(getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0))
+    if not enable_adaptive:
+        return (short_def, f"고정 {short_def:g}%")
+    atr_1h = _calc_robust_atr_pct(df_1h, 14)
+    atr_1d = _calc_robust_atr_pct(df_1d, 14)
+    div_1d = max(0.5, float(getattr(cfg, "ADAPTIVE_SHORT_1D_DIVISOR", 3.0)))
+    mult_short = float(getattr(cfg, "ADAPTIVE_SHORT_ATR_MULT", 3.0))
+    lo_short = float(getattr(cfg, "ADAPTIVE_SHORT_CB_MIN_PCT", 7.0))
+    hi_short = float(getattr(cfg, "ADAPTIVE_SHORT_CB_MAX_PCT", 11.5))
+
+    if atr_1d is not None and atr_1d > 0.0:
+        floor_1h = atr_1d / div_1d
+        eff_1h = max(atr_1h or 0.0, floor_1h)
+        cb = _round_step(eff_1h * mult_short, lo_short, hi_short)
+        h1_val = atr_1h if atr_1h is not None else 0.0
+        basis = f"1H {h1_val:.1f}% · 1D체급 {atr_1d:.1f}%(÷{div_1d:g}={floor_1h:.1f}%) -> {cb:g}%"
+        return (cb, basis)
+
+    p75_1h = _calc_p75_tr_pct(df_1h, 72)
+    if atr_1h is None and p75_1h is None:
+        return (short_def, f"기본폴백 {short_def:g}%")
+    eff_1h = max(atr_1h or 0.0, p75_1h or 0.0)
+    cb = _round_step(eff_1h * mult_short, lo_short, hi_short)
+    basis = f"신규상장 1H {atr_1h or 0.0:.1f}% · 72h-p75 {p75_1h or 0.0:.1f}% -> {cb:g}%"
+    return (cb, basis)
+
+
 def _safe_get_market_cap_m(symbol_or_base, allow_on_demand=False, turnover_m=0.0):
     """api.get_market_cap_m 안전 래퍼 (온디맨드 조회 및 중복 티커 중립화 연동)"""
     try:
@@ -973,6 +1097,9 @@ def analyze_symbol(
                         if is_d6
                         else "🐋 [장기 포지션 · 세력 대시세 매집 초입]"
                     )
+                    cb_long, cb_basis_long = _compute_adaptive_trailing_callback(
+                        True, df_1h, df_1d=df_1d, df_4h=df_4h
+                    )
                     return {
                         "symbol": symbol,
                         "base_coin": base_coin,
@@ -1013,6 +1140,8 @@ def analyze_symbol(
                         "sl_note": f"장기 고정손절(-{LONGTERM_SL_PCT}%)",
                         "tp3_partial_pct": int(round(float(getattr(cfg, "LONG_TP3_PARTIAL_WEIGHT", 0.35)) * 100)),
                         "trail_drop_pct": float(policy.get("long_tp3_trail_drop", 12.0)),
+                        "trailing_callback_pct": cb_long,
+                        "trailing_callback_basis": cb_basis_long,
                         "tps": tps,
                         "tp_pcts": tp_pcts,
                         "tp_labels": tp_labels,
@@ -1797,6 +1926,9 @@ def analyze_symbol(
     tps, tp_pcts, tp_labels = _calculate_resistance_based_tps(price, df_15m, df_1h, conservative_scale=tp_scale)
     stop_price = round_price_sig(price * (1.0 - FIXED_SL_PCT / 100.0))
     final_htf_status = f"{best['htf_tag']} · {htf_status}" if best.get("htf_tag") else htf_status
+    cb_short, cb_basis_short = _compute_adaptive_trailing_callback(
+        False, df_1h, df_1d=df_1d, df_4h=None
+    )
 
     return {
         "symbol": symbol,
@@ -1839,6 +1971,8 @@ def analyze_symbol(
         "sl_note": f"고정손절(-{FIXED_SL_PCT}%)",
         "tp3_partial_pct": int(round(float(getattr(cfg, "SHORT_TP3_PARTIAL_WEIGHT", 0.35)) * 100)),
         "trail_drop_pct": float(policy.get("short_tp3_trail_drop", 5.5)),
+        "trailing_callback_pct": cb_short,
+        "trailing_callback_basis": cb_basis_short,
         "tps": tps,
         "tp_pcts": tp_pcts,
         "tp_labels": tp_labels,

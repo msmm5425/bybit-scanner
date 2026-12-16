@@ -573,11 +573,18 @@ def _compute_regret_score(rec, pm_rec=None):
         l_de = f"Stop-Hunt vor +{post_hi:.1f}% Rebound: Nach dem Sweep die 15m-Bestätigung abwarten."
         l_zh = f"過早進場遭遇掃損後反彈 +{post_hi:.1f}%，可等待結構回踩確認。"
     elif mfe >= 5.0:
-        l_en = f"Reached +{mfe:.1f}% pre-SL MFE before reversing: enforce TP1 buffer and trailing protection."
-        l_ko = f"손절 전 +{mfe:.1f}% 수익권 도달 후 반납: TP1 이후 완충·본절 방어선 준수 필수."
-        l_ja = f"損切り前に+{mfe:.1f}%まで伸びた後の失速：TP1後の建値保護ルールを厳守。"
-        l_de = f"Nach +{mfe:.1f}% MFE gedreht: TP1-Puffer und Break-even-Schutz konsequent einhalten."
-        l_zh = f"已累積 +{mfe:.1f}% 浮盈後回吐轉虧，應嚴格執行 TP1 保護移損。"
+        if bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True)):
+            l_en = f"Reached +{mfe:.1f}% pre-SL MFE before reversing: follow TP1 100% trailing stop discipline."
+            l_ko = f"손절 전 +{mfe:.1f}% 수익권 도달 후 반납: TP1 발동 100% 트레일링 스탑 기준 준수 필수."
+            l_ja = f"損切り前に+{mfe:.1f}%まで伸びた後の失速：TP1発動100%トレーリングストップ基準を厳守。"
+            l_de = f"Nach +{mfe:.1f}% MFE gedreht: TP1-100%-Trailing-Stop-Disziplin konsequent einhalten."
+            l_zh = f"已累積 +{mfe:.1f}% 浮盈後回吐轉虧，應嚴格執行 TP1 100% 移動止盈規則。"
+        else:
+            l_en = f"Reached +{mfe:.1f}% pre-SL MFE before reversing: enforce TP1 buffer and trailing protection."
+            l_ko = f"손절 전 +{mfe:.1f}% 수익권 도달 후 반납: TP1 이후 완충·본절 방어선 준수 필수."
+            l_ja = f"損切り前に+{mfe:.1f}%まで伸びた後の失速：TP1後の建値保護ルールを厳守。"
+            l_de = f"Nach +{mfe:.1f}% MFE gedreht: TP1-Puffer und Break-even-Schutz konsequent einhalten."
+            l_zh = f"已累積 +{mfe:.1f}% 浮盈後回吐轉虧，應嚴格執行 TP1 保護移損。"
     else:
         l_en = f"High-conviction ({sig_score}pts) setup pressured by BTC ({btc_1h:+.1f}%): size down in weak BTC tapes."
         l_ko = f"고점수({sig_score}점) 신호였으나 BTC({btc_1h:+.1f}%) 하락 압력에 무효화: 약세 레짐 비중 축소."

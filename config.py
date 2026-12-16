@@ -99,6 +99,19 @@ SHORT_TRAILING_CALLBACK_PCT = 10.0          # 단기 콜백 10.0% (TP1 +8% 터�
 LONG_TRAILING_CALLBACK_PCT = 15.0           # 장기 콜백 15.0% (TP1 +20% 터치 시 +2.0% 즉시 수익 잠금)
 LONGTERM_EMERGENCY_SL_PCT = 23.0            # 장기 초기 SL(-20% 1H 종가) 대기 중 급락 비상 하드스탑(-23%)
 
+# --- 1안: 종목별 동적 트레일링 콜백 (Adaptive Chandelier · 변동성 팽창 보정) ---
+ENABLE_ADAPTIVE_TRAILING_CALLBACK = True    # True: 종목별 ATR 동적 콜백 / False: 기존 10%/15% 고정
+ENABLE_ADAPTIVE_LONG_CALLBACK = True        # False 시 장기는 기존 LONG_TRAILING_CALLBACK_PCT(15.0) 고정
+ADAPTIVE_SHORT_CB_MIN_PCT = 7.0             # 단기 최소 콜백 (대형 저변동성 알트 본절 방어)
+ADAPTIVE_SHORT_CB_MAX_PCT = 11.5            # 단기 최대 콜백 (소형 급등 알트 변동성 팽창 흡수)
+ADAPTIVE_SHORT_ATR_MULT = 3.0               # eff_1h_atr * 3.0
+ADAPTIVE_SHORT_1D_DIVISOR = 3.0             # 1D ATR / 3.0 (일봉 체급 바닥선)
+ADAPTIVE_LONG_CB_MIN_PCT = 12.0             # 장기 최소 콜백
+ADAPTIVE_LONG_CB_MAX_PCT = 18.0             # 장기 최대 콜백
+ADAPTIVE_LONG_ATR_MULT = 1.8                # eff_1d_atr * 1.8
+ADAPTIVE_LONG_4H_MULT = 2.0                 # 4H ATR * 2.0 (단기 급변동 보정)
+ADAPTIVE_CB_STEP_PCT = 0.5                  # Bybit 입력 편의용 0.5% 단위 반올림
+
 # --- Tier 1: 데이터 정규화 & Track G / 평탄봉 필터 ---
 TRACK_G_FUNDING_8H_MAX_PCT = -0.035         # 8시간 환산 펀딩비 <= -0.035% (퍼센트 단위!)
 TRACK_G_RAW_FUNDING_MAX_PCT = -0.008        # 1시간 주기 미세 노이즈 방지용 원시 펀딩 상한 (퍼센트 단위!)
