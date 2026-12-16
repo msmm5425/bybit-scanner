@@ -2251,8 +2251,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertEqual(len(sig_texts), 1)
             self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", sig_texts[0][0])
             self.assertEqual(sig_texts[0][1].get("parse_mode"), "HTML")
-            sig_ml_kb = (sig_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
-            self.assertEqual(sum(len(r) for r in sig_ml_kb), 2)
+            self.assertIsNone(sig_texts[0][1].get("reply_markup"))
             self.assertFalse(any("X 영문 포스팅 원문" in t[0] for t in sig_texts))
 
     def test_step3_mla_and_weekly_report_builders(self):
@@ -3232,8 +3231,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(len(captured_texts), 1)
         self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", captured_texts[0][0])
         self.assertEqual(captured_texts[0][1].get("parse_mode"), "HTML")
-        scn_ml_kb = (captured_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
-        self.assertEqual(sum(len(r) for r in scn_ml_kb), 2)
+        self.assertIsNone(captured_texts[0][1].get("reply_markup"))
 
         # 3) V2 예외 발생 시 V1 안전 자동 폴백 검증 (실전 알림 무누락)
         fb_videos = []
