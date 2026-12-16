@@ -1291,6 +1291,7 @@ def generate_signal_chart_video_bytes_v2(
     allow_synthetic_candles=False,
     save_flame_preview=False,
     include_mla_zip=None,
+    yt_direct_upload=False,
 ):
     """
     1920x1080 16:9 (15분봉 · 1.1배속 무중첩 · 감지 3초전 AI 블러 · 순차 TP 해금 · 영화식 거래량 상단 자막).
@@ -1790,8 +1791,9 @@ def generate_signal_chart_video_bytes_v2(
                 )
                 mla_audio_langs = sorted(mla_audio_files.keys(), key=format_lang_sort_key)
 
-                # YouTube Data API v3 무인 업로드 (YT_AUTO_UPLOAD_ENABLED=true일 때만 실행, 실패 시 안전 격리)
-                if youtube_uploader.is_yt_auto_upload_enabled():
+                # 실시간 단편 포착 영상은 X·럼블·텔레그램 전용이며, YouTube 자동 업로드는 6시간 합본 배치에서만 수행한다.
+                # (단, test_v2_media.yml의 격리 테스트 yt_direct_upload=True 시에만 단편 1편 직접 검증 허용)
+                if yt_direct_upload and youtube_uploader.is_yt_auto_upload_enabled():
                     yt_mode = youtube_uploader.get_yt_locale_mode()
                     yt_active = get_active_yt_localization_locales(yt_mode)
                     yt_meta_all = build_signal_youtube_meta_dict(rec_for_mla, langs=["en"] + list(yt_active))
@@ -2001,9 +2003,14 @@ if __name__ == "__main__":
     # X·Rumble·YouTube 공용 영문차트 1개만 기본 제작 (--lang en), 특수 확인 시에만 다중 선택
     langs = ["en", "ko_jp"] if args.lang == "both" else [args.lang]
 
+    direct_yt_test = str(os.getenv("YT_DIRECT_TEST_UPLOAD", "false") or "").strip().lower() == "true"
     for lg in langs:
         out = generate_signal_chart_video_bytes_v2(
-            target_res, lang=lg, allow_synthetic_candles=True, save_flame_preview=True
+            target_res,
+            lang=lg,
+            allow_synthetic_candles=True,
+            save_flame_preview=True,
+            yt_direct_upload=direct_yt_test,
         )
         if not out:
             print(f"[CLI V2] failed for {lg}")

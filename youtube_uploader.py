@@ -91,6 +91,14 @@ def get_yt_daily_max_uploads() -> int:
         return 7
 
 
+def get_yt_capture_daily_max_uploads() -> int:
+    """6시간 합본 포착 영상 전용 일일 상한(기본 4편 -> 잔여 3편은 수익 TOP 3·월요 주간 결산 전용 버퍼 보존)."""
+    try:
+        return max(1, int(os.getenv("YT_CAPTURE_DAILY_MAX_UPLOADS", "4") or 4))
+    except Exception:
+        return 4
+
+
 def get_yt_daily_max_units() -> int:
     try:
         return max(1300, int(os.getenv("YT_DAILY_MAX_UNITS", "9200") or 9200))
@@ -300,6 +308,7 @@ def _default_quota_state(pt_date: str) -> dict[str, Any]:
     return {
         "pt_date": pt_date,
         "uploads": 0,
+        "capture_uploads": 0,
         "general_units": 0,
         "uploaded_keys": [],
     }
@@ -327,12 +336,14 @@ def load_yt_quota_state(
         return {
             "pt_date": today_pt,
             "uploads": 0,
+            "capture_uploads": 0,
             "general_units": 0,
             "uploaded_keys": saved_keys,
         }
     return {
         "pt_date": today_pt,
         "uploads": max(0, int(data.get("uploads") or 0)),
+        "capture_uploads": max(0, int(data.get("capture_uploads") or 0)),
         "general_units": max(0, int(data.get("general_units") or 0)),
         "uploaded_keys": saved_keys,
     }
@@ -359,19 +370,23 @@ def merge_yt_quota_states(local_st: dict[str, Any] | None, remote_st: dict[str, 
 
     if d_loc == pt_date and d_rem == pt_date:
         uploads = max(int(loc.get("uploads") or 0), int(rem.get("uploads") or 0))
+        cap_uploads = max(int(loc.get("capture_uploads") or 0), int(rem.get("capture_uploads") or 0))
         units = max(int(loc.get("general_units") or 0), int(rem.get("general_units") or 0))
     elif d_loc == pt_date:
         uploads = max(0, int(loc.get("uploads") or 0))
+        cap_uploads = max(0, int(loc.get("capture_uploads") or 0))
         units = max(0, int(loc.get("general_units") or 0))
     elif d_rem == pt_date:
         uploads = max(0, int(rem.get("uploads") or 0))
+        cap_uploads = max(0, int(rem.get("capture_uploads") or 0))
         units = max(0, int(rem.get("general_units") or 0))
     else:
-        uploads, units = 0, 0
+        uploads, cap_uploads, units = 0, 0, 0
 
     return {
         "pt_date": pt_date,
         "uploads": uploads,
+        "capture_uploads": cap_uploads,
         "general_units": units,
         "uploaded_keys": merged_keys,
     }
@@ -382,6 +397,7 @@ def save_yt_quota_state(state: dict[str, Any], state_path: str = YT_QUOTA_STATE_
     clean = {
         "pt_date": str(state.get("pt_date") or get_pacific_date_str()),
         "uploads": max(0, int(state.get("uploads") or 0)),
+        "capture_uploads": max(0, int(state.get("capture_uploads") or 0)),
         "general_units": max(0, int(state.get("general_units") or 0)),
         "uploaded_keys": [str(k) for k in (state.get("uploaded_keys") or []) if str(k).strip()][-YT_MAX_UPLOADED_KEYS:],
     }
@@ -644,27 +660,31 @@ def upload_from_meta_json(
         upload_key = str(meta.get("upload_key") or "").strip()
         symbol = str(meta.get("symbol") or "BCS").upper().strip()
 
-        # PT 일일 할당량 & 중복 업로드(Idempotency) 사전 가드
+        # PT 일일 할당량 & 중복 업로드(Idempotency) 사전 가드 (포착 합본 4편 / 수익·주간 3편 버퍼 분리 예약)
         q_state = load_yt_quota_state(state_path=quota_state_path, now_dt=now_dt)
         max_uploads = get_yt_daily_max_uploads()
+        max_capture_uploads = get_yt_capture_daily_max_uploads()
         max_units = get_yt_daily_max_units()
+        upload_category = str(meta.get("upload_category") or ("report" if upload_key.endswith("_report") else "capture")).strip().lower()
         result["daily_uploads"] = q_state["uploads"]
+        result["daily_capture_uploads"] = q_state["capture_uploads"]
         result["daily_units"] = q_state["general_units"]
 
         if upload_key and upload_key in q_state["uploaded_keys"]:
             result.update({"ok": True, "skipped": True, "fallback": False, "reason": "duplicate_upload_key"})
             return result
 
-        if q_state["uploads"] >= max_uploads or (q_state["general_units"] + YT_PRECHECK_RESERVE_UNITS) > max_units:
+        capture_cap_hit = (upload_category == "capture") and (q_state["capture_uploads"] >= max_capture_uploads)
+        if capture_cap_hit or q_state["uploads"] >= max_uploads or (q_state["general_units"] + YT_PRECHECK_RESERVE_UNITS) > max_units:
             reason_msg = (
-                f"daily_quota_limit (uploads={q_state['uploads']}/{max_uploads}, "
-                f"units={q_state['general_units']}/{max_units})"
+                f"daily_quota_limit (category={upload_category}, capture={q_state['capture_uploads']}/{max_capture_uploads}, "
+                f"uploads={q_state['uploads']}/{max_uploads}, units={q_state['general_units']}/{max_units})"
             )
             result.update({"skipped": True, "fallback": True, "reason": reason_msg})
             _send_yt_telegram_report(
                 f"⚠️ <b>[YouTube 자동 업로드 일일 한도 도달 · 수동 폴백]</b> ({symbol})\n"
-                f"• PT 기준 누적: {q_state['uploads']}/{max_uploads}편 · 공용 풀 {q_state['general_units']}/{YT_GENERAL_DAILY_POOL}유닛\n"
-                f"• 기존 텔레그램/지메일 수동 패키지로 안전 전환합니다.",
+                f"• PT 기준 누적: 전체 {q_state['uploads']}/{max_uploads}편 (포착 합본 {q_state['capture_uploads']}/{max_capture_uploads}편) · 공용 풀 {q_state['general_units']}/{YT_GENERAL_DAILY_POOL}유닛\n"
+                f"• 수익 TOP 3 · 주간 결산 전용 버퍼 보존 및 기존 수동 패키지로 안전 전환합니다.",
                 notif_mod=notif_mod,
             )
             return result
@@ -867,8 +887,10 @@ def upload_from_meta_json(
         result["captions_failed"] = captions_fail
         result["units_used"] = units_used
 
-        # 할당량 상태 기록 (PT 기준 + 최근 200건 upload_key)
+        # 할당량 상태 기록 (PT 기준 + 포착 합본 카운터 분리 + 최근 200건 upload_key)
         q_state["uploads"] = int(q_state.get("uploads") or 0) + 1
+        if upload_category == "capture":
+            q_state["capture_uploads"] = int(q_state.get("capture_uploads") or 0) + 1
         q_state["general_units"] = int(q_state.get("general_units") or 0) + units_used
         if upload_key and upload_key not in q_state["uploaded_keys"]:
             q_state["uploaded_keys"].append(upload_key)
@@ -876,6 +898,7 @@ def upload_from_meta_json(
         save_yt_quota_state(q_state, state_path=quota_state_path)
 
         result["daily_uploads"] = q_state["uploads"]
+        result["daily_capture_uploads"] = q_state["capture_uploads"]
         result["daily_units"] = q_state["general_units"]
         result["ok"] = True
         result["fallback"] = False
@@ -897,7 +920,7 @@ def upload_from_meta_json(
             f"• 스튜디오 언어/자동더빙 검토(한국어 미게시 확인): {result['studio_translations_url']}\n"
             f"• 제목·설명 현지화 ({len(registered_locales)}개국 [{locale_mode}]): {loc_str}\n"
             f"• 자막(.srt) 등록 ({len(captions_ok)}개국): {cap_str}\n"
-            f"• 금일(PT {q_state['pt_date']}) 누적: {q_state['uploads']}/{max_uploads}편 · 공용 풀 {q_state['general_units']}/{YT_GENERAL_DAILY_POOL}유닛"
+            f"• 금일(PT {q_state['pt_date']}) 누적: 전체 {q_state['uploads']}/{max_uploads}편 (포착 합본 {q_state['capture_uploads']}/{max_capture_uploads}편) · 공용 풀 {q_state['general_units']}/{YT_GENERAL_DAILY_POOL}유닛"
             f"{warn_line}"
         )
         _send_yt_telegram_report(report_html, notif_mod=notif_mod)

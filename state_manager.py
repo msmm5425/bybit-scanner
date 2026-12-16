@@ -857,6 +857,30 @@ def _git_sync_state(state_ref=None, force_short_sync=False):
                 else:
                     yt_quota_merged = None
 
+            yt_capq_rel = "state/yt_capture_queue.json"
+            yt_capq_tmp = os.path.join(tempfile.gettempdir(), "bybit_yt_capq_stage.json")
+            yt_capq_merged = None
+            local_capq = _read_json(yt_capq_rel) if os.path.exists(yt_capq_rel) else {}
+            remote_capq = {}
+            show_capq = subprocess.run(["git", "show", f"origin/main:{yt_capq_rel}"], capture_output=True, text=True, check=False, timeout=20)
+            if show_capq.returncode == 0 and show_capq.stdout:
+                try:
+                    parsed_rcapq = json.loads(show_capq.stdout)
+                    if isinstance(parsed_rcapq, dict):
+                        remote_capq = parsed_rcapq
+                except Exception:
+                    pass
+            if local_capq or remote_capq:
+                try:
+                    import youtube_capture_batch as _ytcb
+                    yt_capq_merged = _ytcb.merge_capture_queues(local_capq, remote_capq)
+                except Exception:
+                    yt_capq_merged = local_capq or remote_capq
+                if yt_capq_merged != remote_capq:
+                    _write_json_atomic(yt_capq_tmp, yt_capq_merged)
+                else:
+                    yt_capq_merged = None
+
             reset_r = subprocess.run(["git", "reset", "--hard", "origin/main"], capture_output=True, text=True, check=False, timeout=30)
             if reset_r.returncode != 0:
                 print(f"[Git 동기화 경고 attempt={attempt + 1}] git reset 실패 (rc={reset_r.returncode})")
@@ -902,6 +926,13 @@ def _git_sync_state(state_ref=None, force_short_sync=False):
                     yt_txt = ys.read()
                 if _write_text_atomic(yt_quota_rel, yt_txt):
                     subprocess.run(["git", "add", yt_quota_rel], check=False, timeout=20)
+
+            if yt_capq_merged and os.path.exists(yt_capq_tmp):
+                os.makedirs(os.path.dirname(yt_capq_rel), exist_ok=True)
+                with open(yt_capq_tmp, "r", encoding="utf-8") as yqs:
+                    ytq_txt = yqs.read()
+                if _write_text_atomic(yt_capq_rel, ytq_txt):
+                    subprocess.run(["git", "add", yt_capq_rel], check=False, timeout=20)
 
             if subprocess.run(["git", "diff", "--staged", "--quiet"], check=False, timeout=20).returncode != 0:
                 commit_r = subprocess.run(

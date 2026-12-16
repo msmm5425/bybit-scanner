@@ -1534,6 +1534,30 @@ def main(scan_long_term=True):
                         tracked[sym]["video_measured_durs"] = vid_mdurs
                     sync_episode_ledger(signal_episodes, sym, tracked[sym], sl_history)
                     save_state(state)
+            # YouTube 포착 영상 전용 6시간 합본 FIFO 큐 등록 (민감 전략 수치 제외, 1종목 단편은 X·럼블·텔레그램 전용)
+            try:
+                import youtube_capture_batch
+                youtube_capture_batch.enqueue_capture_item(
+                    symbol=sym,
+                    created_at_ts=now_ts,
+                    video_payload_ref={
+                        "episode_key": f"{sym}_{now_ts}",
+                        "created_at": now_ts,
+                        "is_long_term": bool(is_res_long),
+                        "entry_price": tracked[sym].get("entry_price"),
+                        "entry_low": tracked[sym].get("entry_low"),
+                        "entry_high": tracked[sym].get("entry_high"),
+                        "stop_price": tracked[sym].get("stop_price"),
+                        "sl_pct": tracked[sym].get("sl_pct"),
+                        "tps": tracked[sym].get("tps"),
+                        "tp_pcts": tracked[sym].get("tp_pcts"),
+                        "display_tps": tracked[sym].get("display_tps") or [],
+                        "video_duration_sec": tracked[sym].get("video_duration_sec"),
+                        "video_measured_durs": tracked[sym].get("video_measured_durs") or {},
+                    },
+                )
+            except Exception as ytq_ex:
+                print(f"[YT 포착 큐 등록 경고] {sym}: {cfg.sanitize_public_log(ytq_ex)}")
             new_sent += 1
             sent_count += 1
             if is_res_long:

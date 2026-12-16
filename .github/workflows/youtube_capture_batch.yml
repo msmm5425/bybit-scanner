@@ -1,0 +1,178 @@
+name: YouTube 6H Capture Pack Batch (Max 4 Coins FIFO)
+
+on:
+  # 6시간 마감 +5분 (KST 00:05, 06:05, 12:05, 18:05 = UTC 15:05, 21:05, 03:05, 09:05)
+  schedule:
+    - cron: '5 3,9,15,21 * * *'
+  workflow_dispatch:
+    inputs:
+      yt_upload_test:
+        description: 'YouTube API 업로드 강제 실행 테스트 (private 검증용)'
+        required: false
+        default: false
+        type: boolean
+      max_items:
+        description: '최대 합본 종목 수 (기본 4)'
+        required: false
+        default: '4'
+        type: string
+      trigger_source:
+        description: '트리거 출처 (manual / external_cron)'
+        required: false
+        default: 'manual'
+        type: choice
+        options:
+          - manual
+          - external_cron
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bcs-youtube-capture-batch
+  cancel-in-progress: false
+
+jobs:
+  upload-capture-pack:
+    if: ${{ inputs.yt_upload_test == true || vars.YT_AUTO_UPLOAD_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+
+      - name: Fast pre-check queue non-empty (0 units & 0 Playwright waste when empty)
+        id: qcheck
+        run: |
+          python3 -c "import json, os
+p = 'state/yt_capture_queue.json'
+items = json.load(open(p, encoding='utf-8')).get('items', []) if os.path.exists(p) else []
+print(f'has_items={\"true\" if len(items) > 0 else \"false\"}')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        if: ${{ steps.qcheck.outputs.has_items == 'true' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
+
+      - name: Install Python packages
+        if: ${{ steps.qcheck.outputs.has_items == 'true' }}
+        run: pip install -q -r requirements.txt
+
+      - name: Cache Playwright Chromium
+        if: ${{ steps.qcheck.outputs.has_items == 'true' }}
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-1.49.1-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-1.49.1-
+
+      - name: Install Playwright Chromium & system deps
+        if: ${{ steps.qcheck.outputs.has_items == 'true' }}
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            playwright install --with-deps chromium
+          else
+            playwright install-deps chromium
+            playwright install chromium
+          fi
+
+      - name: Cache lightweight-charts JS asset
+        if: ${{ steps.qcheck.outputs.has_items == 'true' }}
+        id: lw-js-cache
+        uses: actions/cache@v4
+        with:
+          path: assets/lightweight-charts.standalone.production.js
+          key: lw-charts-js-4.2.0
+
+      - name: Download lightweight-charts JS asset if needed
+        if: ${{ steps.qcheck.outputs.has_items == 'true' && steps.lw-js-cache.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p assets
+          curl -fsSL https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js -o assets/lightweight-charts.standalone.production.js || \
+          curl -fsSL https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js -o assets/lightweight-charts.standalone.production.js || true
+
+      - name: Ensure ffmpeg & multilingual fonts
+        if: ${{ steps.qcheck.outputs.has_items == 'true' }}
+        run: |
+          NEED_UPDATE=0
+          which ffmpeg >/dev/null 2>&1 || NEED_UPDATE=1
+          fc-list :lang=ko 2>/dev/null | grep -qi noto || NEED_UPDATE=1
+          if [ "$NEED_UPDATE" -eq 1 ]; then
+            sudo apt-get update -qq
+            which ffmpeg >/dev/null 2>&1 || sudo apt-get install -y -qq ffmpeg
+            fc-list :lang=ko 2>/dev/null | grep -qi noto || sudo apt-get install -y -qq fonts-noto-cjk fonts-noto-core fonts-dejavu-core fonts-noto-color-emoji
+          fi
+
+      - name: Run 6H YouTube Capture Pack Batch
+        if: ${{ steps.qcheck.outputs.has_items == 'true' }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
+          STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          YT_AUTO_UPLOAD_ENABLED: ${{ inputs.yt_upload_test == true && 'true' || vars.YT_AUTO_UPLOAD_ENABLED || 'false' }}
+          YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS || 'private' }}
+          YT_LOCALE_MODE: ${{ vars.YT_LOCALE_MODE || 'growth' }}
+          YT_DAILY_MAX_UPLOADS: ${{ vars.YT_DAILY_MAX_UPLOADS || '7' }}
+          YT_CAPTURE_DAILY_MAX_UPLOADS: ${{ vars.YT_CAPTURE_DAILY_MAX_UPLOADS || '4' }}
+          GENERATE_MULTILANG_DUB_AUDIO: ${{ vars.GENERATE_MULTILANG_DUB_AUDIO || 'false' }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          MAX_ITEMS_IN: ${{ inputs.max_items || '4' }}
+          YT_UPLOAD_TEST: ${{ inputs.yt_upload_test || false }}
+        run: |
+          EXTRA=""
+          if [ "$YT_UPLOAD_TEST" = "true" ]; then
+            EXTRA="--force-enable"
+          fi
+          python youtube_capture_batch.py --max-items "${MAX_ITEMS_IN:-4}" $EXTRA
+
+      - name: Sync queue & quota state (only if changed)
+        if: always()
+        run: |
+          CHANGED=0
+          if [ -f state/yt_capture_queue.json ] && ! git diff --quiet -- state/yt_capture_queue.json; then
+            CHANGED=1
+          fi
+          if [ -f state/yt_quota_state.json ] && ! git diff --quiet -- state/yt_quota_state.json; then
+            CHANGED=1
+          fi
+          if [ "$CHANGED" -eq 1 ]; then
+            git config --local user.email "actions@github.com"
+            git config --local user.name "GitHub Actions"
+            cp state/yt_capture_queue.json /tmp/yt_capq_local.json 2>/dev/null || true
+            cp state/yt_quota_state.json /tmp/yt_quota_local.json 2>/dev/null || true
+            git fetch origin main
+            git reset --hard origin/main
+            python -c "import json, os, youtube_capture_batch as b, youtube_uploader as y
+if os.path.exists('/tmp/yt_capq_local.json'):
+    loc_q = json.load(open('/tmp/yt_capq_local.json', encoding='utf-8'))
+    rem_q = b.load_capture_queue()
+    b.save_capture_queue(b.merge_capture_queues(loc_q, rem_q))
+if os.path.exists('/tmp/yt_quota_local.json'):
+    loc_u = json.load(open('/tmp/yt_quota_local.json', encoding='utf-8'))
+    rem_u = y.load_yt_quota_state()
+    y.save_yt_quota_state(y.merge_yt_quota_states(loc_u, rem_u))"
+            git add state/yt_capture_queue.json state/yt_quota_state.json
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: update yt capture queue & quota state [skip ci]"
+              git push origin HEAD:main || true
+            fi
+          fi
+
+      - name: Cleanup temporary media (zero artifact policy)
+        if: always()
+        run: rm -rf output snapshots audio_recipes mla_outputs

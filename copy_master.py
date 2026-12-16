@@ -2052,6 +2052,7 @@ def build_youtube_meta_i18n_json_payload(
     subtitle_paths_by_lang=None,
     locale_mode=None,
     category_id="27",
+    upload_category="capture",
 ):
     """YouTube Data API v3 무인 업로드용 구조화 JSON 스키마 생성 (UTF-8 무-BOM · 한국어 이중 차단)."""
     mode_eff = str(locale_mode if locale_mode is not None else os.getenv("YT_LOCALE_MODE", "growth") or "growth").strip().lower()
@@ -2094,6 +2095,7 @@ def build_youtube_meta_i18n_json_payload(
 
     return {
         "upload_key": str(upload_key or "").strip(),
+        "upload_category": str(upload_category or "capture").strip().lower(),
         "symbol": str(symbol or "BCS").upper().strip(),
         "video_path": str(video_path or ""),
         "thumbnail_path": str(thumbnail_path or ""),
@@ -2105,6 +2107,203 @@ def build_youtube_meta_i18n_json_payload(
         "localizations": localizations,
         "subtitles": subtitles,
     }
+
+
+def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, window_label=""):
+    """
+    6시간 마감 합본(1~4종목) YouTube 다국어 제목·설명 빌더 (14개국 growth / 9개국 revenue · 한국어 차단).
+    - 1종목: 기존 단편 포착 제목·설명 포맷 100% 유지
+    - 2~4종목: 앞부분에 모든 티커 간결 노출 ($RUNE · $SOL · $SUI · $ARB Live Detections (4-Coin Pack) | B.C.S)
+      + 실제 구간 누적 챕터 타임스탬프(00:00 $RUNE, 02:23 $SOL ...) 전 언어 공통 삽입.
+    """
+    items = list(pack_items or [])
+    if not items:
+        return {}
+    req_langs = list(langs) if langs else ["en"] + list(get_active_yt_localization_locales())
+    if len(items) == 1:
+        single_rec = dict(items[0])
+        if pack_chapters:
+            single_rec["chapters"] = list(pack_chapters)
+        return build_signal_youtube_meta_dict(single_rec, langs=req_langs)
+
+    n = len(items)
+    bases = [_base_coin(it.get("base_coin") or it.get("symbol")) for it in items]
+    tickers_dot = " · ".join(f"${b}" for b in bases)
+    tickers_hash = " ".join(f"#{b}" for b in bases[:4])
+    ch_lines = "\n".join(
+        f"{_fmt_timestamp(c.get('t', 0))} {str(c.get('label', '') or c.get('label_en', '')).strip()}"
+        for c in (pack_chapters or [])
+    )
+    summary_lines = []
+    for it, b in zip(items, bases):
+        sym = str(it.get("symbol") or f"{b}USDT").upper()
+        el = _fmt_price_local(to_float(it.get("entry_low"), to_float(it.get("price"), 0.0)))
+        eh = _fmt_price_local(to_float(it.get("entry_high"), to_float(it.get("price"), 0.0)))
+        tps = list(it.get("display_tps") or [])
+        tp5_pct = to_float(tps[4].get("pct"), 0.0) if len(tps) >= 5 else 0.0
+        tp5_s = f" | TP5 +{tp5_pct:.1f}%" if tp5_pct > 0 else ""
+        summary_lines.append(f"- ${b} ({sym}): {el} ~ {eh} USDT{tp5_s}")
+    summary_block = "\n".join(summary_lines)
+    win_tag = f" [{window_label}]" if window_label else ""
+
+    # 각 언어별 핵심 문구 (티커·수치·타임스탬프·@BCS_scanner 원형 보존, 팁 0%, NFA 필수)
+    locale_copy = {
+        "en": (
+            f"{tickers_dot} Live Detections ({n}-Coin Pack) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-Coin Live Scanner Pack{win_tag}",
+            "Watch each coin's real-time detection zone, invalidation level, and TP1-TP5 reference map inside!",
+            "Chapters",
+            f"{tickers_hash} #Crypto #Altcoins #Bybit #CryptoScanner #BCS",
+            f"Scanner data output simulation only. Not financial advice (NFA). Follow {WATERMARK_HANDLE}.",
+            bases + ["Crypto", "Bybit", "Altcoins", "CryptoScanner", BRAND_NAME],
+        ),
+        "es": (
+            f"{tickers_dot} Detecciones en Vivo (Pack {n} Monedas) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pack de {n} Detecciones en Vivo{win_tag}",
+            "¡Consulta en este video la zona de detección, SL y mapa TP1-TP5 de cada moneda!",
+            "Capítulos",
+            f"{tickers_hash} #Cripto #Altcoins #Bybit #AnalisisTecnico #BCS",
+            f"Solo simulación de datos algorítmicos del escáner. No es asesoramiento financiero (NFA). {WATERMARK_HANDLE}",
+            bases + ["Cripto", "Bybit", "Altcoins", BRAND_NAME],
+        ),
+        "pt_br": (
+            f"{tickers_dot} Detecções ao Vivo (Pack {n} Moedas) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pack de {n} Detecções ao Vivo{win_tag}",
+            "Confira neste vídeo a zona de detecção, SL e mapa TP1-TP5 de cada ativo!",
+            "Capítulos",
+            f"{tickers_hash} #Cripto #Altcoins #Bybit #AnaliseTecnica #BCS",
+            f"Apenas simulação de dados algorítmicos do scanner. Não é recomendação financeira (NFA). {WATERMARK_HANDLE}",
+            bases + ["Cripto", "Bybit", "Altcoins", BRAND_NAME],
+        ),
+        "ja": (
+            f"{tickers_dot} スキャナー検出まとめ ({n}銘柄パック) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}銘柄リアルタイム検出パック{win_tag}",
+            "各銘柄の検出価格帯・無効化ライン(SL)・TP1〜TP5参考マップを動画本編でご確認ください！",
+            "チャプター",
+            f"{tickers_hash} #仮想通貨 #バイビット #アルトコイン #チャート分析 #BCS",
+            f"スキャナーのアルゴリズム出力データであり、投資助言や収益保証ではありません(NFA)。{WATERMARK_HANDLE}",
+            bases + ["仮想通貨", "バイビット", "アルトコイン", BRAND_NAME],
+        ),
+        "de": (
+            f"{tickers_dot} Live-Scanner-Signale ({n}-Coin-Paket) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-Coin Live-Scanner-Paket{win_tag}",
+            "Sieh dir für jeden Coin die Erkennungszone, SL und die TP1-TP5-Referenzkarte im Video an!",
+            "Kapitel",
+            f"{tickers_hash} #Krypto #Altcoins #Bybit #Chartanalyse #BCS",
+            f"Nur algorithmische Scanner-Datenausgabe. Keine Anlageberatung (NFA). {WATERMARK_HANDLE}",
+            bases + ["Krypto", "Bybit", "Altcoins", BRAND_NAME],
+        ),
+        "fr": (
+            f"{tickers_dot} Détections Live (Pack {n} Cryptos) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pack de {n} Détections Live{win_tag}",
+            "Découvrez dans cette vidéo la zone de détection, le SL et la carte TP1-TP5 de chaque crypto !",
+            "Chapitres",
+            f"{tickers_hash} #Crypto #Altcoins #Bybit #AnalyseTechnique #BCS",
+            f"Sorties algorithmiques du scanner uniquement. Ceci n'est pas un conseil financier (NFA). {WATERMARK_HANDLE}",
+            bases + ["Crypto", "Bybit", "Altcoins", BRAND_NAME],
+        ),
+        "it": (
+            f"{tickers_dot} Rilevamenti Live (Pack {n} Coin) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pack Live da {n} Coin{win_tag}",
+            "Guarda nel video la zona di rilevamento, lo SL e la mappa TP1-TP5 per ciascun asset!",
+            "Capitoli",
+            f"{tickers_hash} #Crypto #Altcoin #Bybit #AnalisiTecnica #BCS",
+            f"Solo simulazione dati algoritmici dello scanner. Non è consulenza finanziaria (NFA). {WATERMARK_HANDLE}",
+            bases + ["Crypto", "Bybit", "Altcoin", BRAND_NAME],
+        ),
+        "nl": (
+            f"{tickers_dot} Live Detecties ({n}-Coin Pakket) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-Coin Live Scannerpakket{win_tag}",
+            "Bekijk in deze video de detectiezone, SL en het TP1-TP5-overzicht voor elke coin!",
+            "Hoofdstukken",
+            f"{tickers_hash} #Crypto #Altcoins #Bybit #TechnischeAnalyse #BCS",
+            f"Uitsluitend algoritmische scannerdata. Geen financieel advies (NFA). {WATERMARK_HANDLE}",
+            bases + ["Crypto", "Bybit", "Altcoins", BRAND_NAME],
+        ),
+        "pl": (
+            f"{tickers_dot} Wykrycia Live (Pakiet {n} Monet) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pakiet {n} Wykryć Live{win_tag}",
+            "Sprawdź w materiale strefę wykrycia, SL oraz mapę poziomów TP1-TP5 dla każdej monety!",
+            "Rozdziały",
+            f"{tickers_hash} #Krypto #Altcoins #Bybit #AnalizaTechniczna #BCS",
+            f"Wyłącznie algorytmiczne dane skanera. Nie jest poradą inwestycyjną (NFA). {WATERMARK_HANDLE}",
+            bases + ["Krypto", "Bybit", "Altcoins", BRAND_NAME],
+        ),
+        "ar": (
+            f"{tickers_dot} رصد مباشر (باقة {n} عملات) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — باقة رصد مباشر لـ {n} عملات{win_tag}",
+            "شاهد داخل الفيديو منطقة الرصد ووقف الخسارة وخريطة مستويات TP1-TP5 لكل عملة!",
+            "الفصول",
+            f"{tickers_hash} #كريبتو #عملات_رقمية #بايبت #تحليل_فني #BCS",
+            f"بيانات خوارزمية للمحاكاة فقط وليست نصيحة استثمارية (NFA). {WATERMARK_HANDLE}",
+            bases + ["كريبتو", "بايبت", "عملات_رقمية", BRAND_NAME],
+        ),
+        "id": (
+            f"{tickers_dot} Deteksi Live (Paket {n} Koin) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Paket Deteksi Live {n} Koin{win_tag}",
+            "Lihat zona deteksi, SL, dan peta referensi TP1-TP5 untuk setiap koin di dalam video!",
+            "Bab",
+            f"{tickers_hash} #Kripto #Altcoin #Bybit #AnalisisTeknikal #BCS",
+            f"Hanya simulasi data algoritma pemindai. Bukan saran keuangan (NFA). {WATERMARK_HANDLE}",
+            bases + ["Kripto", "Bybit", "Altcoin", BRAND_NAME],
+        ),
+        "hi": (
+            f"{tickers_dot} लाइव डिटेक्शन ({n}-कॉइन पैक) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-कॉइन लाइव स्कैनर पैक{win_tag}",
+            "इस वीडियो में प्रत्येक कॉइन का डिटेक्शन ज़ोन, SL और TP1-TP5 रेफरेंस मैप देखें!",
+            "अध्याय",
+            f"{tickers_hash} #Crypto #Altcoins #Bybit #ChartAnalysis #BCS",
+            f"केवल एल्गोरिदमिक स्कैनर डेटा सिमुलेशन। यह वित्तीय सलाह नहीं है (NFA)। {WATERMARK_HANDLE}",
+            bases + ["Crypto", "Bybit", "Altcoins", BRAND_NAME],
+        ),
+        "ru": (
+            f"{tickers_dot} Сигналы Live (Пакет {n} монет) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Пакет из {n} сигналов Live{win_tag}",
+            "Смотрите в видео зону обнаружения, уровень SL и карту ориентиров TP1-TP5 по каждой монете!",
+            "Таймкоды",
+            f"{tickers_hash} #Крипто #Альткоины #Bybit #Теханализ #BCS",
+            f"Только алгоритмические данные сканера. Не является финансовой рекомендацией (NFA). {WATERMARK_HANDLE}",
+            bases + ["Крипто", "Bybit", "Альткоины", BRAND_NAME],
+        ),
+        "uk": (
+            f"{tickers_dot} Сигнали Live (Пакет {n} монет) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Пакет із {n} сигналів Live{win_tag}",
+            "Дивіться у відео зону виявлення, рівень SL та карту орієнтирів TP1-TP5 для кожної монети!",
+            "Розділи",
+            f"{tickers_hash} #Крипто #Альткоїни #Bybit #Теханаліз #BCS",
+            f"Лише алгоритмічні дані сканера. Не є фінансовою порадою (NFA). {WATERMARK_HANDLE}",
+            bases + ["Крипто", "Bybit", "Альткоїни", BRAND_NAME],
+        ),
+        "bn": (
+            f"{tickers_dot} লাইভ ডিটেকশন ({n}-কয়েন প্যাক) | {BRAND_NAME}",
+            f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-কয়েন লাইভ স্ক্যানার প্যাক{win_tag}",
+            "এই ভিডিওতে প্রতিটি কয়েনের ডিটেকশন জোন, SL এবং TP1-TP5 রেফারেন্স ম্যাপ দেখুন!",
+            "অধ্যায়",
+            f"{tickers_hash} #Crypto #Altcoins #Bybit #ChartAnalysis #BCS",
+            f"শুধুমাত্র অ্যালগরিদমিক স্ক্যানার ডেটা সিমুলেশন। আর্থিক পরামর্শ নয় (NFA)। {WATERMARK_HANDLE}",
+            bases + ["Crypto", "Bybit", "Altcoins", BRAND_NAME],
+        ),
+    }
+
+    selected = {}
+    for raw_l in req_langs:
+        if is_blocked_yt_locale(raw_l):
+            continue
+        ikey = yt_bcp47_to_internal_key(raw_l)
+        if is_blocked_yt_locale(ikey):
+            continue
+        t_tpl, hdr, cta, ch_hdr, htags, disc, tags = locale_copy.get(ikey) or locale_copy["en"]
+        ch_blk = f"{ch_hdr}:\n{ch_lines}\n\n" if ch_lines else ""
+        desc = f"{hdr}\n\n{summary_block}\n\n{cta}\n\n{ch_blk}{htags}\n\n{disc}"
+        assert_zero_tip_text(t_tpl)
+        assert_zero_tip_text(desc)
+        selected[raw_l] = {
+            "yt_code": normalize_yt_bcp47_code(raw_l),
+            "title": t_tpl,
+            "description": desc,
+            "tags": tags,
+        }
+    return selected
 
 
 def write_youtube_meta_i18n_json(payload, out_path):

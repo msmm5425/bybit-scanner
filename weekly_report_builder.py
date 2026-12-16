@@ -2663,6 +2663,7 @@ def generate_weekly_report(
                     subtitle_paths_by_lang=yt_srt_map,
                     locale_mode=yt_mode,
                     category_id="27",
+                    upload_category="report",
                 )
                 yt_json_p = write_youtube_meta_i18n_json(yt_payload, os.path.join(out_dir, "youtube_meta_i18n.json"))
                 # 텔레그램/이메일 병행 전송(2B)을 위해 영상/썸네일/자막은 유지하고 메타 JSON만 즉시 정리

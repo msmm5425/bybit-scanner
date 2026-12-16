@@ -146,6 +146,7 @@ jobs:
           YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS || 'private' }}
           YT_LOCALE_MODE: ${{ vars.YT_LOCALE_MODE || 'growth' }}
           YT_DAILY_MAX_UPLOADS: ${{ vars.YT_DAILY_MAX_UPLOADS || '7' }}
+          YT_CAPTURE_DAILY_MAX_UPLOADS: ${{ vars.YT_CAPTURE_DAILY_MAX_UPLOADS || '4' }}
           GENERATE_MULTILANG_DUB_AUDIO: ${{ vars.GENERATE_MULTILANG_DUB_AUDIO || 'false' }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
