@@ -576,7 +576,7 @@ def _get_oi_ref_and_update_snapshot(oi_snapshot, candidates, now_ts):
             ref_map[sym] = {"ts": int(chosen[0]), "price": to_float(chosen[1]), "oi_m": to_float(chosen[2])}
 
         if not hist or (now_ts - int(hist[-1][0])) >= 240:
-            hist.append([now_ts, round(p, 6), round(oi, 3)])
+            hist.append([now_ts, p if p < 0.001 else round(p, 8), round(oi, 4)])
             oi_snapshot[sym] = hist[-8:]
 
     return ref_map
@@ -1047,11 +1047,15 @@ def run_latest_profit_video_test():
     entry_p = to_float(target.get("entry_price"))
     tps = target.get("tps") or [entry_p * 1.08, entry_p * 1.15, entry_p * 1.22]
     created_at = int(to_float(target.get("created_at"), now_ts - 7200))
-    closed_at = int(to_float(target.get("tp3_at"), 0))
+    closed_at = int(to_float(target.get("closed_at") or target.get("tp3_at"), 0))
     if closed_at <= created_at:
         closed_at = min(now_ts, created_at + max(1800, int(to_float(target.get("hold_minutes"), 120)) * 60))
 
-    close_type = "TP3_TRAILING" if target.get("tp3_hit") else "TP1_DEFENSE"
+    saved_ct = str(target.get("close_type") or "").upper()
+    if saved_ct == "TRAILING_100_PROFIT" or str(target.get("trailing_mode") or "").upper() == "SIMPLE_100":
+        close_type = "TRAILING_100_PROFIT"
+    else:
+        close_type = "TP3_TRAILING" if target.get("tp3_hit") else "TP1_DEFENSE"
     saved_exit_p = to_float(target.get("exit_price"), 0.0)
     exit_p = saved_exit_p if saved_exit_p > 0 else to_float(target.get("stop_price"), to_float(tps[0], entry_p * 1.08))
     realized_pct = to_float(target.get("realized_weighted_pct"), round((exit_p - entry_p) / entry_p * 100.0, 2))
@@ -1437,10 +1441,11 @@ def main(scan_long_term=True):
             continue
 
         is_res_long = bool(res.get("is_long_term") or res.get("track_type") == "TRACK_D")
+        # 하락장 Track G 89점 예외 할인 제거: TRACK_F만 min_score_fg 적용, TRACK_G는 일반 단기 컷(min_score_short) 적용
         req_score_cut = (
             min_score_long
             if is_res_long
-            else (min_score_fg if res.get("track_type") in ("TRACK_F", "TRACK_G") else min_score_short)
+            else (min_score_fg if res.get("track_type") == "TRACK_F" else min_score_short)
         )
         if int(res.get("score", 0)) < req_score_cut:
             continue
@@ -1504,7 +1509,17 @@ def main(scan_long_term=True):
             "vol_mult": res.get("vol_mult", 1.0), "rsi6_15m": res.get("rsi6_15m", 50.0),
             "oi_m": res.get("oi_m", 0.0), "oi_ratio": res.get("oi_ratio", 0.0),
             "turnover_m": res.get("turnover_m", 0.0), "change_24h": res.get("change_24h", 0.0),
-            "funding_pct": res.get("funding_pct", 0.0), "btc_1h_pct": res.get("btc_1h_pct", 0.0),
+            "funding_pct": res.get("funding_pct", 0.0),
+            "funding_interval_h": to_float(res.get("funding_interval_h"), 8.0),
+            "funding_8h_pct": to_float(res.get("funding_8h_pct"), to_float(res.get("funding_pct"), 0.0)),
+            "orderflow": copy.deepcopy(res.get("orderflow") or {}),
+            "trailing_mode": "SIMPLE_100" if bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True)) else "LEGACY",
+            "trailing_callback_pct": float(
+                getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0)
+                if is_res_long
+                else getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0)
+            ),
+            "btc_1h_pct": res.get("btc_1h_pct", 0.0),
             "reasons": res.get("reasons", []),
             "max_high_price": res["price"], "peak_ts_ms": now_ts * 1000, "max_favorable_pct": 0.0,
         }

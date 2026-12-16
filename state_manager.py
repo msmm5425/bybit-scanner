@@ -63,11 +63,13 @@ ALL_LOCK_FLAGS = (
     "tp1_be_armed", "long_stage1a_armed", "long_be_armed", "long_lock15_armed", "be_closed", "be_protected",
     "defense_gap_sl", "ratchet60_alerted", "ratchet100_alerted",
     "bear_bounce_entry", "bear_weak_trail_armed",
+    "trailing_armed", "trailing_reduced_sl", "of_warn_alerted",
     "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
 )
 _TS_MERGE_FIELDS = (
     "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
     "long_ratchet_armed_ts_ms", "bear_weak_trail_armed_ts_ms", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
+    "trailing_armed_ts_ms", "last_closed_bar_ts_ms",
     "be_at", "tp3_at", "sl_at", "expired_at", "closed_at", "last_checked_ts", "peak_ts_ms",
 )
 _CLOSED_UI_TRIM_FIELDS = frozenset({
@@ -77,6 +79,7 @@ _OPTIONAL_ZERO_FIELDS = frozenset({
     "exit_price", "realized_weighted_pct",
     "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
     "long_ratchet_armed_ts_ms", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
+    "trailing_armed_ts_ms", "last_closed_bar_ts_ms", "trail_confirmed_high", "trail_confirmed_stop",
     "be_at", "tp3_at", "sl_at", "expired_at", "closed_at", "last_checked_ts",
     "entry_low", "entry_high", "swing_high_line",
     "oi_m", "oi_ratio", "turnover_m", "hold_minutes",
@@ -321,6 +324,12 @@ def _merge_position_record(dst, src):
     dst["max_high_price"] = max(to_float(dst.get("max_high_price")), to_float(src.get("max_high_price")))
     dst["max_favorable_pct"] = max(to_float(dst.get("max_favorable_pct")), to_float(src.get("max_favorable_pct")))
     dst["stop_price"] = max(to_float(dst.get("stop_price")), to_float(src.get("stop_price")))
+    m_ch = max(to_float(dst.get("trail_confirmed_high"), 0.0), to_float(src.get("trail_confirmed_high"), 0.0))
+    if m_ch > 0.0:
+        dst["trail_confirmed_high"] = m_ch
+    m_cs = max(to_float(dst.get("trail_confirmed_stop"), 0.0), to_float(src.get("trail_confirmed_stop"), 0.0))
+    if m_cs > 0.0:
+        dst["trail_confirmed_stop"] = m_cs
     if is_long_record(src):
         dst["is_long_term"] = True
 
@@ -339,6 +348,17 @@ def _merge_position_record(dst, src):
 
     if src.get("close_type") and (not dst.get("close_type") or src_close_ts >= dst_close_ts):
         dst["close_type"] = str(src.get("close_type"))
+    if src.get("trailing_mode") and (not dst.get("trailing_mode") or str(src.get("trailing_mode")) == "SIMPLE_100"):
+        dst["trailing_mode"] = str(src.get("trailing_mode"))
+    if to_float(src.get("trailing_callback_pct"), 0.0) > 0 and to_float(dst.get("trailing_callback_pct"), 0.0) <= 0:
+        dst["trailing_callback_pct"] = to_float(src.get("trailing_callback_pct"))
+    if to_float(src.get("funding_interval_h"), 0.0) > 0 and to_float(dst.get("funding_interval_h"), 0.0) <= 0:
+        dst["funding_interval_h"] = to_float(src.get("funding_interval_h"))
+    if src.get("funding_8h_pct") is not None and (dst.get("funding_8h_pct") is None or (abs(to_float(src.get("funding_8h_pct"), 0.0)) > 0 and abs(to_float(dst.get("funding_8h_pct"), 0.0)) == 0)):
+        dst["funding_8h_pct"] = to_float(src.get("funding_8h_pct"))
+    if isinstance(src.get("orderflow"), dict) and src.get("orderflow"):
+        if not (isinstance(dst.get("orderflow"), dict) and dst.get("orderflow")):
+            dst["orderflow"] = copy.deepcopy(src.get("orderflow"))
     if src.get("display_tps") and not dst.get("display_tps"):
         dst["display_tps"] = list(src.get("display_tps"))
 
@@ -701,6 +721,12 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
     max_fav = max(to_float(prev.get("max_favorable_pct")), to_float(t_item.get("max_favorable_pct")))
     t_item["max_high_price"] = max_h
     t_item["max_favorable_pct"] = max_fav
+    m_ch = max(to_float(prev.get("trail_confirmed_high"), 0.0), to_float(t_item.get("trail_confirmed_high"), 0.0))
+    if m_ch > 0.0:
+        t_item["trail_confirmed_high"] = m_ch
+    m_cs = max(to_float(prev.get("trail_confirmed_stop"), 0.0), to_float(t_item.get("trail_confirmed_stop"), 0.0))
+    if m_cs > 0.0:
+        t_item["trail_confirmed_stop"] = m_cs
     for tk_ts in _TS_MERGE_FIELDS:
         m_ts = max(int(to_float(prev.get(tk_ts), 0)), int(to_float(t_item.get(tk_ts), 0)))
         if m_ts > 0:
@@ -716,6 +742,18 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         t_item["realized_weighted_pct"] = realized_v
 
     turnover_v = to_float(t_item.get("turnover_m"), 0.0) or to_float(prev.get("turnover_m"), 0.0)
+    trailing_mode_v = str(t_item.get("trailing_mode") or prev.get("trailing_mode") or "")
+    trailing_cb_v = to_float(t_item.get("trailing_callback_pct") or prev.get("trailing_callback_pct"), 0.0)
+    f_iv_v = to_float(t_item.get("funding_interval_h") or prev.get("funding_interval_h"), 8.0)
+    f_8h_raw = t_item.get("funding_8h_pct") if t_item.get("funding_8h_pct") is not None else prev.get("funding_8h_pct")
+    f_8h_v = to_float(f_8h_raw, to_float(t_item.get("funding_pct", 0.0)))
+    of_v = t_item.get("orderflow") if (isinstance(t_item.get("orderflow"), dict) and t_item.get("orderflow")) else (prev.get("orderflow") if isinstance(prev.get("orderflow"), dict) else {})
+    if trailing_mode_v and not t_item.get("trailing_mode"):
+        t_item["trailing_mode"] = trailing_mode_v
+    if trailing_cb_v > 0 and to_float(t_item.get("trailing_callback_pct"), 0.0) <= 0:
+        t_item["trailing_callback_pct"] = trailing_cb_v
+    if of_v and not t_item.get("orderflow"):
+        t_item["orderflow"] = copy.deepcopy(of_v)
 
     signal_episodes[ep_key] = {
         "symbol": symbol, "created_at": c_at, "track_type": t_item.get("track_type", "TRACK_A"),
@@ -737,10 +775,19 @@ def sync_episode_ledger(signal_episodes, symbol, t_item, sl_history=None):
         "oi_m": to_float(t_item.get("oi_m", 0.0)), "oi_ratio": to_float(t_item.get("oi_ratio", 0.0)),
         "turnover_m": turnover_v,
         "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
+        "funding_interval_h": f_iv_v,
+        "funding_8h_pct": f_8h_v,
+        "orderflow": copy.deepcopy(of_v) if of_v else {},
         "change_24h": to_float(t_item.get("change_24h", 0.0)),
         "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
         "reasons": t_item.get("reasons") or prev.get("reasons") or [],
         "hold_minutes": int(t_item.get("hold_minutes", 0)),
+        "trailing_mode": trailing_mode_v,
+        "trailing_callback_pct": trailing_cb_v,
+        "trailing_armed_ts_ms": int(to_float(t_item.get("trailing_armed_ts_ms"), 0)),
+        "last_closed_bar_ts_ms": int(to_float(t_item.get("last_closed_bar_ts_ms"), 0)),
+        "trail_confirmed_high": to_float(t_item.get("trail_confirmed_high"), 0.0),
+        "trail_confirmed_stop": to_float(t_item.get("trail_confirmed_stop"), 0.0),
         "tp1_armed_ts_ms": int(to_float(t_item.get("tp1_armed_ts_ms"), 0)),
         "tp1_be_armed_ts_ms": int(to_float(t_item.get("tp1_be_armed_ts_ms"), 0)),
         "long_be_armed_ts_ms": int(to_float(t_item.get("long_be_armed_ts_ms"), 0)),

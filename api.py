@@ -104,6 +104,7 @@ _DYNAMIC_TRADFI_CACHE = {"ts": 0, "symbols": set(), "bases": set()}
 _MARKET_CAP_MEM_CACHE = {"ts": 0, "caps": {}}
 _ON_DEMAND_MC_CACHE = {}
 _LS_RATIO_MEM_CACHE = {}
+_FUNDING_INTERVAL_H_MAP = {}
 _BTC_REF_KLINE_CACHE = {"ts": 0.0, "data": None}
 BTC_REF_CACHE_TTL_SEC = 120.0
 _BYBIT_DIRECT_BLOCKED = False
@@ -797,8 +798,23 @@ def get_valid_bybit_linear_symbols():
     with _CACHE_LOCK:
         prev_known_cnt = len(_VALID_BYBIT_SYMBOLS_CACHE["symbols"])
 
+    def _is_st_or_prelisting(it):
+        st_raw = it.get("stTag")
+        if st_raw is True or (isinstance(st_raw, (int, float)) and not isinstance(st_raw, bool) and int(st_raw) == 1):
+            return True
+        if isinstance(st_raw, str) and st_raw.strip().lower() in ("1", "true"):
+            return True
+        pre_raw = it.get("isPreListing")
+        if pre_raw is True or (isinstance(pre_raw, (int, float)) and not isinstance(pre_raw, bool) and int(pre_raw) == 1):
+            return True
+        if isinstance(pre_raw, str) and pre_raw.strip().lower() in ("1", "true"):
+            return True
+        return False
+
     def _parse_bybit_instruments(items, dst_syms, dst_bases):
         for it in items:
+            if not isinstance(it, dict):
+                continue
             sym = str(it.get("symbol", "")).upper().strip()
             quote = str(it.get("quoteCoin", "")).upper().strip()
             status = str(it.get("status", "")).strip()
@@ -809,10 +825,18 @@ def get_valid_bybit_linear_symbols():
             if _is_bybit_item_tradfi(it):
                 _register_dynamic_tradfi(sym, base)
                 continue
+            if _is_st_or_prelisting(it):
+                continue
             if quote == "USDT" and status == "Trading" and contract_type == "LinearPerpetual":
                 if base.isascii() and not is_stock_or_tradfi_symbol(sym):
                     dst_syms.add(sym)
                     dst_bases.add(base)
+                    raw_iv = to_float(it.get("fundingInterval"), 0.0)
+                    if raw_iv > 0.0:
+                        iv_h = (raw_iv / 60.0) if raw_iv >= 30.0 else raw_iv
+                        if 1.0 <= iv_h <= 24.0:
+                            with _CACHE_LOCK:
+                                _FUNDING_INTERVAL_H_MAP[sym] = round(iv_h, 2)
 
     def _is_safe_authoritative_set(cand_syms):
         if len(cand_syms) < 80:
@@ -985,7 +1009,17 @@ def get_scanner_candidates():
             ask1 = to_float(it.get("ask1Price"), 0.0)
             spread_pct = round(((ask1 - bid1) / bid1) * 100.0, 4) if (bid1 > 0 and ask1 >= bid1) else 0.0
             next_funding_ts_ms = int(to_float(it.get("nextFundingTime"), 0))
-            funding_interval_h = int(to_float(it.get("fundingIntervalHour"), 8)) or 8
+            raw_iv_h = to_float(it.get("fundingIntervalHour"), 0.0)
+            if 1.0 <= raw_iv_h <= 24.0:
+                iv_h = round(raw_iv_h, 2)
+                with _CACHE_LOCK:
+                    _FUNDING_INTERVAL_H_MAP[sym] = iv_h
+            else:
+                with _CACHE_LOCK:
+                    iv_h = round(to_float(_FUNDING_INTERVAL_H_MAP.get(sym), 8.0), 2)
+                if not (1.0 <= iv_h <= 24.0):
+                    iv_h = 8.0
+            funding_8h_pct = round(funding_pct * (8.0 / max(iv_h, 1.0)), 4)
             if price <= 0 or turnover_m < 2.0 or oi_m <= 0.1:
                 continue
 
@@ -993,11 +1027,12 @@ def get_scanner_candidates():
                 "symbol": sym, "base_coin": base, "price": price,
                 "turnover_m": turnover_m, "oi_m": oi_m,
                 "change_24h": round(change_24h, 2), "funding_pct": funding_pct,
+                "funding_interval_h": iv_h,
+                "funding_8h_pct": funding_8h_pct,
                 "index_price": index_price,
                 "basis_pct": basis_pct,
                 "spread_pct": spread_pct,
                 "next_funding_ts_ms": next_funding_ts_ms,
-                "funding_interval_h": funding_interval_h,
             })
         return out
 
@@ -1069,15 +1104,21 @@ def get_scanner_candidates():
                         continue
 
                     pure_crypto_bases.add(base)
+                    with _CACHE_LOCK:
+                        cg_iv_h = round(to_float(_FUNDING_INTERVAL_H_MAP.get(sym), 8.0), 2)
+                    if not (1.0 <= cg_iv_h <= 24.0):
+                        cg_iv_h = 8.0
+                    cg_funding_8h_pct = round(funding_pct * (8.0 / max(cg_iv_h, 1.0)), 4)
                     candidates.append({
                         "symbol": sym, "base_coin": base, "price": price,
                         "turnover_m": turnover_m, "oi_m": oi_m,
                         "change_24h": round(change_24h, 2), "funding_pct": funding_pct,
+                        "funding_interval_h": cg_iv_h,
+                        "funding_8h_pct": cg_funding_8h_pct,
                         "index_price": price,
                         "basis_pct": 0.0,
                         "spread_pct": 0.0,
                         "next_funding_ts_ms": 0,
-                        "funding_interval_h": 8,
                     })
             else:
                 print(f"[후보군 CoinGecko HTTP {cg_resp.status_code}] 4순위 Bitget 직통 폴백 전환")
@@ -1120,15 +1161,21 @@ def get_scanner_candidates():
                         bid1 = to_float(it.get("bidPr"), 0.0)
                         ask1 = to_float(it.get("askPr"), 0.0)
                         spread_pct = round(((ask1 - bid1) / bid1) * 100.0, 4) if (bid1 > 0 and ask1 >= bid1) else 0.0
+                        with _CACHE_LOCK:
+                            bg_iv_h = round(to_float(_FUNDING_INTERVAL_H_MAP.get(sym), 8.0), 2)
+                        if not (1.0 <= bg_iv_h <= 24.0):
+                            bg_iv_h = 8.0
+                        bg_funding_8h_pct = round(funding_pct * (8.0 / max(bg_iv_h, 1.0)), 4)
                         candidates.append({
                             "symbol": sym, "base_coin": base, "price": price,
                             "turnover_m": turnover_m, "oi_m": oi_m,
                             "change_24h": round(change_24h, 2), "funding_pct": funding_pct,
+                            "funding_interval_h": bg_iv_h,
+                            "funding_8h_pct": bg_funding_8h_pct,
                             "index_price": index_price,
                             "basis_pct": basis_pct,
                             "spread_pct": spread_pct,
                             "next_funding_ts_ms": 0,
-                            "funding_interval_h": 8,
                         })
                     if candidates:
                         print(f"[후보군 4순위 Bitget 직통 폴백 성공] {len(candidates)}종목 확보 (Bybit 상장 검증 완료)")

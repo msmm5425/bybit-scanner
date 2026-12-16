@@ -48,6 +48,11 @@ try:
 except Exception:
     postmortem = None
 
+try:
+    import orderflow_shield
+except Exception:
+    orderflow_shield = None
+
 HISTORY_FILE = ANALYZER_HISTORY_FILE
 ELITE_SCORE_THRESHOLD = int(SCORE_THRESHOLD)
 REQUIRED_DNA_VERSION = "v4_clean_launchpad"
@@ -161,20 +166,23 @@ def _get_session_adjustment():
 
 
 def _evaluate_oi_quadrant(price, oi_m, oi_snapshot_prev):
-    """정규화된 OI × 가격 델타 4분면 (Q1 +2~+4점 / Q2 보수적 TP / Q3 진입 차단)"""
-    res = {"quadrant": "NEUTRAL", "bonus": 0, "block": False, "squeeze_warn": False, "note": ""}
+    """코인 수량 정규화 OI × 가격 델타 4분면 (Q1 +2~+4점 / Q2 보수적 TP / Q3 진입 차단)"""
+    res = {"quadrant": "NEUTRAL", "bonus": 0, "block": False, "squeeze_warn": False, "note": "", "doi_qty_pct": 0.0}
     if not isinstance(oi_snapshot_prev, dict):
         return res
     p_prev = to_float(oi_snapshot_prev.get("price"), 0.0)
     oi_prev = to_float(oi_snapshot_prev.get("oi_m"), 0.0)
-    if p_prev <= 0 or oi_prev <= 0:
+    if p_prev <= 0 or oi_prev <= 0 or price <= 0 or oi_m <= 0:
         return res
 
     dp_pct = ((price - p_prev) / p_prev) * 100.0
-    doi_pct = ((oi_m - oi_prev) / oi_prev) * 100.0
+    oi_qty_now = oi_m / max(price, 1e-12)
+    oi_qty_prev = oi_prev / max(p_prev, 1e-12)
+    doi_pct = ((oi_qty_now - oi_qty_prev) / oi_qty_prev) * 100.0
+    res["doi_qty_pct"] = round(doi_pct, 2)
 
     if dp_pct <= -0.5 and doi_pct >= 2.5:
-        res.update({"quadrant": "Q3", "block": True, "note": f"숏세력 유입 차단(가격 {dp_pct:+.1f}%, OI {doi_pct:+.1f}%)"})
+        res.update({"quadrant": "Q3", "block": True, "note": f"숏세력 유입 차단(가격 {dp_pct:+.1f}%, OI수량 {doi_pct:+.1f}%)"})
         return res
 
     if dp_pct >= 0.4 and doi_pct >= 2.0:
@@ -182,7 +190,7 @@ def _evaluate_oi_quadrant(price, oi_m, oi_snapshot_prev):
         res.update({
             "quadrant": "Q1",
             "bonus": bonus,
-            "note": f"[건전한 롱 매집] OI {doi_pct:+.1f}% 동반 상승(+{bonus}점)",
+            "note": f"[건전한 롱 매집] OI수량 {doi_pct:+.1f}% 동반 상승(+{bonus}점)",
         })
         return res
 
@@ -190,15 +198,122 @@ def _evaluate_oi_quadrant(price, oi_m, oi_snapshot_prev):
         res.update({
             "quadrant": "Q2",
             "squeeze_warn": True,
-            "note": f"[숏스퀴즈 주의] OI {doi_pct:+.1f}% 감소 반등(TP1·2 보수적 하향)",
+            "note": f"[숏스퀴즈 주의] OI수량 {doi_pct:+.1f}% 감소 반등(TP1·2 보수적 하향)",
         })
         return res
 
     if dp_pct <= -0.5 and doi_pct <= -2.0:
-        res.update({"quadrant": "Q4", "note": f"롱 청산 매물 소화(OI {doi_pct:+.1f}%)"})
+        res.update({"quadrant": "Q4", "note": f"롱 청산 매물 소화(OI수량 {doi_pct:+.1f}%)"})
         return res
 
     return res
+
+
+def _check_true_box_breakout(df_15m, atr14_15m, bb_width_pct):
+    """
+    [Tier 2-3] 최장 진성 박스 다중 검증 가점 (60/48/36/24봉 최장 유효 박스 탐색):
+    - 박스 높이 <= 6.0 * ATR(14)
+    - 고가가 박스 상단(box_hi - 0.3 * ATR) 터치 >= 3회 (연속봉 1회 병합)
+    - 종가가 상단 1/3 <-> 하단 1/3 사이를 >= 3회 왕복(swings >= 3)
+    - 최근 BB(20) 폭 하위 15% 이내 OR 현재 돌파봉 거래량 >= 박스 평균 1.5배
+    """
+    if df_15m is None or getattr(df_15m, "empty", True) or atr14_15m <= 0.0 or len(df_15m) < 25:
+        return False, ""
+    try:
+        if bb_width_pct is not None and len(bb_width_pct) >= 10:
+            bbw_ref = bb_width_pct.iloc[-min(len(bb_width_pct), 120):].astype(float)
+            bbw_p15 = float(np.percentile(bbw_ref.values, 15))
+            bbw_rec_min = to_float(bb_width_pct.iloc[-5:-1].min(), 999.0) if len(bb_width_pct) >= 6 else to_float(bb_width_pct.iloc[-1], 999.0)
+            bbw_squeeze_ok = bool(bbw_rec_min <= bbw_p15)
+        else:
+            bbw_squeeze_ok = False
+
+        curr_vol = to_float(df_15m["volume"].iloc[-1], 0.0)
+        for win in (60, 48, 36, 24):
+            if len(df_15m) < win + 1:
+                continue
+            box_df = df_15m.iloc[-win - 1 : -1]
+            b_h = box_df["high"].astype(float).values
+            b_l = box_df["low"].astype(float).values
+            b_c = box_df["close"].astype(float).values
+            b_v = box_df["volume"].astype(float).fillna(0.0).values
+            box_hi = float(np.max(b_h))
+            box_lo = float(np.min(b_l))
+            span = box_hi - box_lo
+            if span <= 0.0 or span > 6.0 * atr14_15m:
+                continue
+
+            top_thresh = box_hi - 0.3 * atr14_15m
+            top_touches = 0
+            in_touch = False
+            for hv in b_h:
+                if hv >= top_thresh:
+                    if not in_touch:
+                        top_touches += 1
+                        in_touch = True
+                else:
+                    in_touch = False
+            if top_touches < 3:
+                continue
+
+            up_third = box_lo + span * (2.0 / 3.0)
+            lo_third = box_lo + span * (1.0 / 3.0)
+            last_zone = 0
+            swings = 0
+            for cv in b_c:
+                if cv >= up_third:
+                    if last_zone == -1:
+                        swings += 1
+                    last_zone = 1
+                elif cv <= lo_third:
+                    if last_zone == 1:
+                        swings += 1
+                    last_zone = -1
+            if swings < 3:
+                continue
+
+            box_avg_vol = float(np.mean(b_v)) if len(b_v) > 0 else 0.0
+            vol_break_ok = bool(box_avg_vol > 0.0 and curr_vol >= box_avg_vol * 1.5)
+            if bbw_squeeze_ok or vol_break_ok:
+                return True, f"진성 박스({win}봉·{top_touches}터치·{swings}왕복)"
+    except Exception:
+        return False, ""
+    return False, ""
+
+
+def _check_stealth_accum(df_15m, atr14_15m, oi_q, vol_ratios):
+    """
+    [Tier 2-4] 0-API 사전 횡보 스텔스 매집 가점:
+    - 돌파 봉(iloc[-1])을 제외한 직전 2시간(iloc[-9:-1]) 횡보(순변동 <= 1.5%, 폭 <= 2.2 ATR)
+    - AND (OI Q1 코인수량 +3.0%+ OR 직전 횡보 거래량 배수 >= 2.5배)
+    """
+    if df_15m is None or getattr(df_15m, "empty", True) or len(df_15m) < 10 or atr14_15m <= 0.0:
+        return False, ""
+    try:
+        pre_win = df_15m.iloc[-9:-1]
+        if len(pre_win) < 6:
+            return False, ""
+        pre_open0 = to_float(pre_win["open"].iloc[0], 0.0)
+        pre_close_last = to_float(pre_win["close"].iloc[-1], 0.0)
+        if pre_open0 <= 0.0:
+            return False, ""
+        pre_net_chg_pct = abs(pre_close_last - pre_open0) / max(pre_open0, 1e-8) * 100.0
+        pre_span_atr = (to_float(pre_win["high"].max(), 0.0) - to_float(pre_win["low"].min(), 0.0)) / max(atr14_15m, 1e-12)
+        if pre_net_chg_pct > 1.5 or pre_span_atr > 2.2:
+            return False, ""
+
+        oi_stealth = bool(
+            isinstance(oi_q, dict)
+            and oi_q.get("quadrant") == "Q1"
+            and to_float(oi_q.get("doi_qty_pct"), 0.0) >= 3.0
+        )
+        vr_pre_max = to_float(vol_ratios.iloc[-9:-1].max(), 0.0) if (vol_ratios is not None and len(vol_ratios) >= 9) else 0.0
+        vol_stealth = bool(vr_pre_max >= 2.5)
+        if oi_stealth or vol_stealth:
+            return True, "횡보 속 스텔스 OI/거래 선행 매집"
+    except Exception:
+        return False, ""
+    return False, ""
 
 
 def _evaluate_supply_overlay(symbol, oi_m, turnover_m, market_cap_m, ls_info=None):
@@ -583,7 +698,13 @@ def analyze_symbol(
     spread_pct = to_float(coin.get("spread_pct"), 0.0)
     has_index_ref = to_float(coin.get("index_price"), 0.0) > 0.0
     next_funding_ts_ms = int(to_float(coin.get("next_funding_ts_ms"), 0))
-    funding_interval_h = int(to_float(coin.get("funding_interval_h"), 8)) or 8
+    funding_interval_h = to_float(coin.get("funding_interval_h"), 8.0)
+    if not (1.0 <= funding_interval_h <= 24.0):
+        funding_interval_h = 8.0
+    if coin.get("funding_8h_pct") is not None:
+        funding_8h_pct = round(to_float(coin.get("funding_8h_pct"), funding_pct * (8.0 / max(funding_interval_h, 1.0))), 4)
+    else:
+        funding_8h_pct = round(funding_pct * (8.0 / max(funding_interval_h, 1.0)), 4)
 
     if price <= 0 or turnover_m < 2.5:
         return None
@@ -598,6 +719,18 @@ def analyze_symbol(
     df_15m = trim_unclosed_candle(df_15m, 900_000)
     if df_15m.empty or len(df_15m) < 35:
         return None
+
+    # 평탄(좀비) 차트 차단: 최근 50봉 중 high == low (또는 (high - low)/close < 1e-6) 비율 > MAX_FLAT_BAR_PCT(10%)
+    max_flat_pct = to_float(getattr(cfg, "MAX_FLAT_BAR_PCT", 10.0), 10.0)
+    tail50 = df_15m.tail(50)
+    if not tail50.empty:
+        t50_h = tail50["high"].astype(float)
+        t50_l = tail50["low"].astype(float)
+        t50_c = tail50["close"].astype(float).replace(0, np.nan)
+        flat_mask = (t50_h == t50_l) | (((t50_h - t50_l) / t50_c).fillna(0.0) < 1e-6)
+        flat_pct = (float(flat_mask.sum()) / float(len(tail50))) * 100.0
+        if flat_pct > max_flat_pct:
+            return None
 
     closes = df_15m["close"].astype(float)
     highs = df_15m["high"].astype(float)
@@ -704,11 +837,44 @@ def analyze_symbol(
 
     p_1h_ago = to_float(closes.iloc[-5], price) if len(closes) >= 5 else (to_float(c_1h.iloc[-2], price) if len(c_1h) >= 2 else price)
     coin_1h_pct = ((price - p_1h_ago) / max(p_1h_ago, 1e-8)) * 100.0
-    ema20_1h = to_float(c_1h.ewm(span=20, adjust=False, min_periods=5).mean().iloc[-1], price)
+    ema20_1h_s = c_1h.ewm(span=20, adjust=False, min_periods=5).mean()
+    ema20_1h = to_float(ema20_1h_s.iloc[-1], price)
+    ema20_1h_up = bool(len(ema20_1h_s) >= 6 and to_float(ema20_1h_s.iloc[-1], 0.0) > to_float(ema20_1h_s.iloc[-6], 0.0))
     hi_48h_1h = to_float(df_1h["high"].astype(float).iloc[-min(len(df_1h), 48):-1].max(), price) if len(df_1h) >= 2 else price
     p_4h_ago = to_float(closes.iloc[-17], price) if len(closes) >= 17 else price
     coin_4h_pct = ((price - p_4h_ago) / max(p_4h_ago, 1e-8)) * 100.0
     rs_vs_btc = coin_4h_pct - btc_4h_pct
+
+    tr_15m_s = pd.concat([
+        highs - lows,
+        (highs - closes.shift(1)).abs(),
+        (lows - closes.shift(1)).abs(),
+    ], axis=1).max(axis=1)
+    atr14_15m = to_float(tr_15m_s.ewm(alpha=1.0 / 14.0, adjust=False, min_periods=14).mean().iloc[-1], 0.0)
+    ema20_15m = to_float(closes.ewm(span=20, adjust=False, min_periods=5).mean().iloc[-1], price)
+
+    def _eval_entry_orderflow(ov_data=None):
+        neutral_of = {
+            "data_ok": False, "state": "NEUTRAL", "veto_long_entry": False,
+            "alert_short_attack": False, "score_adj": 0,
+            "fut_taker_buy_pct": None, "spot_taker_buy_pct": None,
+            "oi_15m_qty_chg_pct": None, "account_long_pct": None,
+            "oi_ts_kst": "", "summary_badge": "⚪중립", "reason": "",
+        }
+        if not bool(getattr(cfg, "ENABLE_ORDERFLOW_SHIELD", True)) or orderflow_shield is None:
+            return neutral_of
+        try:
+            ls_arg = None
+            if isinstance(ov_data, dict) and to_float(ov_data.get("retail_ls"), 0.0) > 0.0:
+                ls_arg = {"retail_ls": to_float(ov_data.get("retail_ls"), 0.0)}
+            return orderflow_shield.evaluate_orderflow_shield(
+                symbol,
+                funding_8h_pct=funding_8h_pct,
+                macro_regime=macro_regime,
+                ls_info=ls_arg,
+            )
+        except Exception:
+            return neutral_of
 
     extra_meta = {
         "funding_pct": funding_pct,
@@ -768,14 +934,20 @@ def analyze_symbol(
             )
             if mtf_long["allow"]:
                 ov = _get_supply_overlay()
+                of_d = _eval_entry_orderflow(ov)
+                if of_d.get("veto_long_entry"):
+                    return None
                 d_vol_m = to_float(macro_d.get("vol_metric"), max(bull_vol_2, 1.0))
                 ov_long_adj = int(np.clip(ov["score_adj"], -5, 4))
+                of_d_pos = max(0, int(of_d.get("score_adj", 0)))
+                of_d_neg = min(0, int(of_d.get("score_adj", 0)))
+                d_pos_alpha = min(5, (2 if oi_q["quadrant"] == "Q1" else 0) + (1 if sess_adj > 0 else 0) + of_d_pos)
                 raw_d = (
                     macro_d["score"]
                     + mtf_long["score_adj"]
                     + ov_long_adj
-                    + (2 if oi_q["quadrant"] == "Q1" else 0)
-                    + (1 if sess_adj > 0 else 0)
+                    + d_pos_alpha
+                    + of_d_neg
                 )
                 d_score = int(np.clip(raw_d - _get_pm_penalty("TRACK_D", d_vol_m), 0, 99))
                 if d_score >= long_cut:
@@ -790,6 +962,8 @@ def analyze_symbol(
                         + ov["reasons"][:1]
                         + mtf_long["reasons"][:1]
                     )
+                    if of_d.get("reason"):
+                        reasons.append(of_d["reason"])
                     if oi_q["note"]:
                         reasons.append(oi_q["note"])
                     htf_long_str = f"{mtf_long['htf_tag']} ({htf_status})" if mtf_long["htf_tag"] else f"4H·1D 매집구조 ({htf_status})"
@@ -822,6 +996,9 @@ def analyze_symbol(
                         "retail_ls": ov["retail_ls"],
                         "ls_divergence": ov["ls_divergence"],
                         "funding_pct": funding_pct,
+                        "funding_interval_h": round(funding_interval_h, 2),
+                        "funding_8h_pct": funding_8h_pct,
+                        "orderflow": of_d,
                         "btc_1h_pct": btc_1h_pct,
                         "htf_status": htf_long_str,
                         "rsi6_15m": rsi6_15m,
@@ -859,7 +1036,7 @@ def analyze_symbol(
 
     swing_high_ref = to_float(highs.iloc[-min(len(highs) - 1, 48):-1].max(), price * 1.03)
 
-    supply_score = (6 if oi_ratio >= 20.0 else (5 if oi_ratio >= 9.0 else 3)) + (5 if funding_pct < -0.008 else (4 if funding_pct <= 0.012 else 2))
+    supply_score = (6 if oi_ratio >= 20.0 else (5 if oi_ratio >= 9.0 else 3)) + (5 if funding_8h_pct < -0.008 else (4 if funding_8h_pct <= 0.012 else 2))
     rsi_chase_pen = -4 if (change_24h >= 22.0 and rsi6_15m >= 70.0) else (-2 if rsi6_15m >= 74.0 else 0)
     btc_tail_bonus = 1 if btc_1h_pct >= 0.30 else (-2 if (btc_1h_pct <= -1.20 and rs_vs_btc < 2.0) else 0)
     basis_adj = -4 if basis_pct > 0.40 else (2 if (has_index_ref and basis_pct <= 0.10) else 0)
@@ -867,10 +1044,21 @@ def analyze_symbol(
     base_supply_reasons = []
     if oi_ratio >= 20.0:
         base_supply_reasons.append(f"OI 집중도 최상({oi_ratio:.0f}%)")
-    if funding_pct < -0.008:
-        base_supply_reasons.append(f"음수 펀딩 숏스퀴즈({funding_pct:+.4f}%)")
+    if funding_8h_pct < -0.008:
+        base_supply_reasons.append(f"음수 펀딩 숏스퀴즈(8H {funding_8h_pct:+.4f}%)")
     if basis_adj >= 2:
         base_supply_reasons.append(f"현물 주도 건강 베이시스({basis_pct:+.2f}%)")
+
+    true_box_ok, true_box_note = (
+        _check_true_box_breakout(df_15m, atr14_15m, bb_width_pct)
+        if bool(getattr(cfg, "ENABLE_TRUE_BOX_BONUS", True))
+        else (False, "")
+    )
+    stealth_ok, stealth_note = (
+        _check_stealth_accum(df_15m, atr14_15m, oi_q, vol_ratios)
+        if bool(getattr(cfg, "ENABLE_STEALTH_ACCUM_BONUS", True))
+        else (False, "")
+    )
 
     wave_bonus, wave_note = 0, ""
     if wave_engine is not None and hasattr(wave_engine, "evaluate_wave_bonus"):
@@ -882,8 +1070,10 @@ def analyze_symbol(
 
     short_candidates = []
 
-    def _register_candidate(tk, title, tech_sc, tk_reasons, vol_metric, extra_bonus=0):
-        capped_tech = min(83, int(tech_sc))
+    def _register_candidate(tk, title, tech_sc, tk_reasons, vol_metric, extra_bonus=0, sub_strategy="", extra_alpha_bonus=0):
+        sub_s = str(sub_strategy or "")
+        tech_cap = 82 if sub_s in ("B_HTF", "C_ATR") else 83
+        capped_tech = min(tech_cap, int(tech_sc))
         btc_adj = 0 if tk in ("TRACK_E", "TRACK_F") else btc_tail_bonus
         # 약세장 알트 전반 약세(alt_bleed) 일괄 감점 제거 + BTC 약세·약반등 구간 상대강도 탄력 대장주 가점(+2~+3)
         rs_1h_gap = coin_1h_pct - btc_1h_pct
@@ -893,8 +1083,19 @@ def analyze_symbol(
                 bear_elastic_bonus = 3
             elif rs_vs_btc >= 2.0 and rs_1h_gap >= 0.5:
                 bear_elastic_bonus = 2
-        struct_parts = (int(oi_q["bonus"]), int(btc_adj), int(basis_adj), int(extra_bonus))
-        capped_pos_alpha = min(5, sum(max(0, x) for x in struct_parts))
+        tier2_alpha = int(extra_alpha_bonus)
+        tier2_notes = []
+        if true_box_ok and tk in ("TRACK_A", "TRACK_B"):
+            tier2_alpha += 3
+            if true_box_note:
+                tier2_notes.append(true_box_note)
+        if stealth_ok and tk in ("TRACK_A", "TRACK_B", "TRACK_G"):
+            tier2_alpha += 3
+            if stealth_note:
+                tier2_notes.append(stealth_note)
+        struct_parts = (int(oi_q["bonus"]), int(btc_adj), int(basis_adj), int(extra_bonus), int(tier2_alpha))
+        pos_alpha_raw = sum(max(0, x) for x in struct_parts)
+        capped_pos_alpha = min(5, pos_alpha_raw)
         neg_alpha = sum(min(0, x) for x in struct_parts)
         raw_sc = (
             capped_tech
@@ -907,9 +1108,10 @@ def analyze_symbol(
             + rsi_chase_pen
             - _get_pm_penalty(tk, vol_metric)
         )
-        tk_cut = short_fg_cut if tk in ("TRACK_F", "TRACK_G") else short_cut
-        if raw_sc >= (tk_cut - 8):
-            r_list = list(tk_reasons) + list(base_supply_reasons)
+        # 하락장 Track G 89점 예외 할인 제거: TRACK_G는 일반 단기 컷(short_cut) 그대로 적용
+        tk_cut = short_fg_cut if tk == "TRACK_F" else short_cut
+        if raw_sc >= (tk_cut - 10):
+            r_list = list(tk_reasons) + list(tier2_notes) + list(base_supply_reasons)
             if bear_elastic_bonus > 0:
                 r_list.append(f"BTC 약반등 구간 상대강도 탄력 리더(RS +{rs_vs_btc:.1f}%, +{bear_elastic_bonus})")
             if oi_q["note"]:
@@ -920,6 +1122,10 @@ def analyze_symbol(
                 r_list.append(wave_note)
             short_candidates.append({
                 "track_type": tk,
+                "sub_strategy": sub_s,
+                "extra_alpha_bonus": int(tier2_alpha),
+                "pos_alpha_raw": int(pos_alpha_raw),
+                "capped_pos_alpha": int(capped_pos_alpha),
                 "track_title": title,
                 "raw_score": int(raw_sc),
                 "reasons": r_list,
@@ -1049,11 +1255,18 @@ def analyze_symbol(
                     extra_bonus=f_bear_bonus,
                 )
 
-    # [Track G] 💥 숏스퀴즈 강제청산 초입 (비잠금 전 구간 상시 허용 · 펀딩주기/임박·백워데이션 가산)
+    # [Track G] 💥 숏스퀴즈 강제청산 초입 (8H 환산 펀딩비 표준화 + 과열 차단 + 하락장 89점 할인 제거)
+    g_f8h_max = to_float(getattr(cfg, "TRACK_G_FUNDING_8H_MAX_PCT", -0.035), -0.035)
+    g_raw_f_max = to_float(getattr(cfg, "TRACK_G_RAW_FUNDING_MAX_PCT", -0.008), -0.008)
+    g_max_rsi6 = to_float(getattr(cfg, "TRACK_G_MAX_RSI6", 68.0), 68.0)
+    g_max_disp = to_float(getattr(cfg, "TRACK_G_MAX_MA20_DISP_PCT", 4.2), 4.2)
     if (
         (-6.0 <= change_24h <= 18.0)
         and price >= ma20_1h * 0.985
-        and funding_pct <= -0.015
+        and funding_8h_pct <= g_f8h_max
+        and funding_pct <= g_raw_f_max
+        and rsi6_15m <= g_max_rsi6
+        and ma20_disp_pct <= g_max_disp
         and oi_ratio >= 12.0
         and oi_q["quadrant"] != "Q3"
         and (ppo15_turn_up or ppo15_bull)
@@ -1078,18 +1291,18 @@ def analyze_symbol(
                 g_ls_bonus = 3 if ((0 < retail_ls_g <= 0.90) or (top_ls_g >= 1.30)) else 0
                 g_extra = g_interval_bonus + g_backw_bonus + g_ls_bonus
                 sc_g = (
-                    (36 if funding_pct <= -0.040 else 33)
+                    (36 if funding_8h_pct <= -0.040 else 33)
                     + (16 if oi_ratio >= 25.0 else 13)
                     + (14 if htf_aligned else 11)
                     + (12 if bull_vol_2 >= 2.2 else 9)
                     + (7 if obv_strong else 4)
                 )
                 r_g = [
-                    f"깊은 음수 펀딩({funding_pct:+.4f}%) + 고OI(OI/거래 {oi_ratio:.0f}% · OI/시총 {oi_mc_g:.1f}%) 숏 쏠림",
+                    f"극단 음수 펀딩(8H 환산 {funding_8h_pct:+.3f}% · 주기 {funding_interval_h:g}h) + 고OI({oi_ratio:.0f}% · OI/시총 {oi_mc_g:.1f}%)",
                     f"6H 저항 실제 돌파 건전 양봉 {bull_vol_2:.1f}배 + PPO({ppo15_now:+.2f}%)·CVD 폭발",
                 ]
                 if g_interval_bonus > 0:
-                    r_g.append(f"펀딩 단축({funding_interval_h}H)/정산 임박 압박(+3)")
+                    r_g.append(f"펀딩 단축({funding_interval_h:g}H)/정산 임박 압박(+3)")
                 if g_backw_bonus > 0:
                     r_g.append(f"백워데이션(베이시스 {basis_pct:+.2f}%) 현물강세(+2)")
                 if g_ls_bonus > 0:
@@ -1155,7 +1368,7 @@ def analyze_symbol(
             (close_confirmed_b or sr_flip_retest_b)
             and vcp_tight_b
             and vcp_contracting_b
-            and (funding_pct <= 0.015)
+            and (funding_8h_pct <= 0.015)
             and (oi_ratio >= 10.0)
             and (3.0 <= change_24h <= 28.0)
             and (ppo15_bull or ppo15_turn_up)
@@ -1181,7 +1394,59 @@ def analyze_symbol(
                 vol_metric=b_vol_show,
             )
 
+        # [Tier 2-1: Track B · B_HTF] 24H 전고점 압착 선취매 (직전 95봉 고점 기준 · 3.0M / 0.8M / OI비중 12%+)
+        b_htf_registered = False
+        if not is_breakout_b and bool(getattr(cfg, "ENABLE_TRACK_B_HTF", True)):
+            b_htf_min_turn = to_float(getattr(cfg, "B_HTF_MIN_TURNOVER_M", 3.0), 3.0)
+            b_htf_min_oi = to_float(getattr(cfg, "B_HTF_MIN_OI_M", 0.8), 0.8)
+            b_htf_min_oi_r = to_float(getattr(cfg, "B_HTF_MIN_OI_RATIO_PCT", 12.0), 12.0)
+            high_24h_prev = to_float(highs.iloc[-min(len(highs), 96):-1].max(), price) if len(highs) >= 2 else price
+            low_8_htf = to_float(lows.iloc[-8:].min(), price) if len(lows) >= 8 else to_float(lows.min(), price)
+            low_4_rec = to_float(lows.iloc[-4:].min(), price) if len(lows) >= 8 else low_8_htf
+            low_4_prev = to_float(lows.iloc[-8:-4].min(), price) if len(lows) >= 8 else low_8_htf
+            bear_htf_ok = (not is_bear_macro) or (rs_vs_btc >= 5.0 and coin_4h_pct >= 2.0)
+            if (
+                bear_htf_ok
+                and coin_4h_pct >= 2.0
+                and turnover_m >= b_htf_min_turn
+                and oi_m >= b_htf_min_oi
+                and oi_ratio >= b_htf_min_oi_r
+                and funding_8h_pct <= 0.015
+                and (8.0 <= change_24h <= 18.0)
+                and rsi6_15m < 74.0
+                and ma20_disp_pct < 4.5
+                and (high_24h_prev * 0.955 <= curr_c <= high_24h_prev * 0.996)
+                and (low_8_htf >= high_24h_prev * 0.935)
+                and (low_4_rec >= low_4_prev * 0.997)
+                and htf_aligned
+                and b_candle_healthy
+                and (bull_vol_2 >= 1.8)
+                and (ppo15_turn_up or ppo15_bull)
+                and obv_strong
+            ):
+                sc_htf = (
+                    76
+                    + (2 if bull_vol_2 >= 2.5 else 0)
+                    + (2 if curr_c >= high_24h_prev * 0.975 else 0)
+                    + (2 if (oi_ratio >= 20.0 or rs_vs_btc >= 4.0) else 0)
+                )
+                sc_htf = min(82, sc_htf)
+                dist_hi_pct = round(((curr_c - high_24h_prev) / max(high_24h_prev, 1e-8)) * 100.0, 1)
+                _register_candidate(
+                    "TRACK_B",
+                    "🔥 [Track B · 24H 전고점 압착 선취매 (HTF)]",
+                    sc_htf,
+                    [
+                        f"24H 전고점({dist_hi_pct:+.1f}%) 직하 압착 · Higher Low + 4H {coin_4h_pct:+.1f}% 강세",
+                        f"1H 정배열·OBV 강세 + 건전 양봉 {bull_vol_2:.1f}배 · OI 비중 {oi_ratio:.0f}%",
+                    ],
+                    vol_metric=bull_vol_2,
+                    sub_strategy="B_HTF",
+                )
+                b_htf_registered = True
+
         # [Track C] 🚀 대장주 심층 눌림목 + 1파 AVWAP 지지 + OBV 바닥 방어 + 5m MSS + 1H EMA20
+        orig_c_registered = False
         if (not is_bear_macro or rs_vs_btc >= 2.0) and change_24h >= 10.0 and not is_breakout_b and price >= ma50_1h * 0.985:
             win_len_c = min(len(df_15m) - 2, 48)
             win_h_c = highs.iloc[-win_len_c - 1 : -1]
@@ -1261,6 +1526,81 @@ def analyze_symbol(
                                         vol_metric=max(bull_vol_2, 1.0),
                                         extra_bonus=c_avwap_bonus,
                                     )
+                                    orig_c_registered = True
+
+        # [Tier 2-2: Track C · C_ATR] ATR 정규화 정석 추세 눌림목 (저점->고점 시간순서 강제 · B_HTF 비충돌)
+        if (
+            (not orig_c_registered)
+            and (not b_htf_registered)
+            and (not is_breakout_b)
+            and bool(getattr(cfg, "ENABLE_TRACK_C_ATR", True))
+            and len(df_15m) >= 35
+        ):
+            c_atr_bear_rs = to_float(getattr(cfg, "C_ATR_BEAR_MIN_RS_PCT", 3.0), 3.0)
+            c_atr_bear_ok = (not is_bear_macro) or (rs_vs_btc >= c_atr_bear_rs)
+            if (
+                c_atr_bear_ok
+                and price > ema20_1h * 0.995
+                and ema20_1h_up
+                and (2.0 <= change_24h <= 18.0)
+                and atr14_15m > 0.0
+            ):
+                peak_slice = highs.iloc[-30:-3]
+                if not peak_slice.empty:
+                    peak_rel = int(np.argmax(peak_slice.values))
+                    peak_abs = len(df_15m) - 30 + peak_rel
+                    peak_high = to_float(highs.iloc[peak_abs], price)
+                    pre_low_slice = lows.iloc[max(0, peak_abs - 27) : peak_abs]
+                    if not pre_low_slice.empty:
+                        pre_low = to_float(pre_low_slice.min(), price)
+                        wave1_gain = peak_high - pre_low
+                        wave1_atr = wave1_gain / atr14_15m
+                        pb_slice = df_15m.iloc[peak_abs + 1 :]
+                        if wave1_gain > 0.0 and wave1_atr >= 3.0 and (not pb_slice.empty):
+                            pb_low = to_float(pb_slice["low"].min(), curr_l)
+                            pb_atr = (peak_high - pb_low) / atr14_15m
+                            fib_ret = (peak_high - pb_low) / max(wave1_gain, 1e-12)
+                            ema_touch_ok = (
+                                (pb_low <= ema20_15m + 0.5 * atr14_15m)
+                                and (pb_low >= ema20_15m - 1.0 * atr14_15m)
+                            )
+                            curr_zone_ok = (
+                                ema20_15m <= curr_c <= min(ema20_15m + 1.2 * atr14_15m, peak_high * 0.995)
+                            )
+                            if (
+                                pb_atr >= 1.0
+                                and fib_ret <= 0.62
+                                and ema_touch_ok
+                                and curr_zone_ok
+                                and is_curr_healthy_bull
+                                and (curr_c > prev_h)
+                                and (recent_delta_sum > 0.0)
+                                and (rsi6_15m <= 66.0)
+                            ):
+                                w1_vols = vols.iloc[max(0, peak_abs - 27) : peak_abs + 1]
+                                pb_vols = vols.iloc[peak_abs + 1 : -1] if len(df_15m) > (peak_abs + 2) else vols.iloc[peak_abs + 1 :]
+                                avg_w1_v = to_float(w1_vols.mean(), 1.0)
+                                avg_pb_v = to_float(pb_vols.mean(), avg_w1_v)
+                                pb_vol_dry_30pct = bool(avg_w1_v > 0.0 and avg_pb_v <= avg_w1_v * 0.70)
+                                sc_c_atr = (
+                                    74
+                                    + (2 if wave1_atr >= 4.0 else 0)
+                                    + (2 if pb_vol_dry_30pct else 0)
+                                    + (2 if htf_aligned else 0)
+                                    + (2 if obv_strong else 0)
+                                )
+                                sc_c_atr = min(82, sc_c_atr)
+                                _register_candidate(
+                                    "TRACK_C",
+                                    "🚀 [Track C · ATR 정석 추세 눌림목 반등 (C-ATR)]",
+                                    sc_c_atr,
+                                    [
+                                        f"1파 +{wave1_atr:.1f} ATR 상승 후 {fib_ret * 100:.0f}%({pb_atr:.1f} ATR) 20EMA 정석 눌림",
+                                        f"1H EMA20 상승추세 지지 + 건전 반등 양봉(전봉 고점 돌파 · RSI6 {rsi6_15m:.1f})",
+                                    ],
+                                    vol_metric=max(bull_vol_2, 1.0),
+                                    sub_strategy="C_ATR",
+                                )
 
         # [Track A] 💎 TTM 스퀴즈 발사 & 델타 흡수 (BBW 하위20% · 24H VWAP · ADX14 · 약세장 완화)
         htf_ok_a = htf_bull
@@ -1328,7 +1668,7 @@ def analyze_symbol(
             and curr_c >= ma20_15m_val
             and (-5.0 <= change_24h < 12.0)
             and oi_ratio >= 15.0
-            and funding_pct <= 0.010
+            and funding_8h_pct <= 0.010
             and rsi6_15m < 72.0
             and kdj_j_15m < 82.0
             and ma20_disp_pct < 5.0
@@ -1391,9 +1731,18 @@ def analyze_symbol(
     if not short_candidates:
         return None
 
-    # [최종 정예 관문] 1W(주봉) · 1D(일봉) PPO + 공통 수급 오버레이 결합
+    # [최종 정예 관문] 1W(주봉) · 1D(일봉) PPO + 공통 수급 오버레이 + 오더플로우 방패 결합
     df_1d, df_1w = _get_1d_1w()
     ov_short = _get_supply_overlay()
+    of_res = _eval_entry_orderflow(ov_short)
+    if of_res.get("veto_long_entry"):
+        return None
+    of_pos_adj = max(0, int(of_res.get("score_adj", 0)))
+    of_neg_adj = min(0, int(of_res.get("score_adj", 0)))
+    # 단기 과열/현물이탈 중복 감점 -5점 캡 (postmortem / supply_overlay / 1W·1D 감점은 독립 유지!)
+    combined_ovh_pen = max(-5, int(rsi_chase_pen) + of_neg_adj)
+    ovh_delta = combined_ovh_pen - int(rsi_chase_pen)
+
     verified_candidates = []
     for cand in short_candidates:
         mtf_s = _evaluate_weekly_daily_pro_filter(
@@ -1406,11 +1755,27 @@ def analyze_symbol(
         )
         if not mtf_s["allow"]:
             continue
-        final_sc = int(np.clip(cand["raw_score"] + mtf_s["score_adj"] + ov_short["score_adj"], 0, 99))
-        req_cut = short_fg_cut if cand["track_type"] in ("TRACK_F", "TRACK_G") else short_cut
+        # 통합 양수 알파 단일 +5점 캡 (기존 구조알파 + 현물주도 +3 + 진성박스 +3 + 스텔스매집 +3)
+        final_pos_alpha = min(5, int(cand.get("pos_alpha_raw", 0)) + of_pos_adj)
+        alpha_delta = final_pos_alpha - int(cand.get("capped_pos_alpha", 0))
+        final_sc = int(np.clip(cand["raw_score"] + alpha_delta + ovh_delta + mtf_s["score_adj"] + ov_short["score_adj"], 0, 99))
+        cand_sub = str(cand.get("sub_strategy") or "")
+        if cand_sub == "B_HTF" and is_bear_macro:
+            req_cut = max(short_cut, int(getattr(cfg, "B_HTF_BEAR_SCORE_CUT", 92)))
+            b_htf_of_ok = (
+                (of_res.get("state") == "SPOT_LED_BULL")
+                or (to_float(of_res.get("fut_taker_buy_pct"), 0.0) >= 54.0)
+                or ((not of_res.get("data_ok")) and rs_vs_btc >= 7.0)
+            )
+            if not b_htf_of_ok:
+                continue
+        else:
+            # 하락장 Track G 89점 예외 할인 제거 -> TRACK_F만 short_fg_cut 적용
+            req_cut = short_fg_cut if cand["track_type"] == "TRACK_F" else short_cut
         if final_sc < req_cut:
             continue
-        merged_reasons = list(cand["reasons"][:2]) + list(ov_short["reasons"][:1]) + list(mtf_s["reasons"]) + list(cand["reasons"][2:])
+        of_notes = [of_res["reason"]] if of_res.get("reason") else []
+        merged_reasons = list(cand["reasons"][:2]) + of_notes + list(ov_short["reasons"][:1]) + list(mtf_s["reasons"]) + list(cand["reasons"][2:])
         cand["score"] = final_sc
         cand["reasons"] = merged_reasons[:4]
         cand["htf_tag"] = mtf_s["htf_tag"]
@@ -1437,6 +1802,7 @@ def analyze_symbol(
         "symbol": symbol,
         "base_coin": base_coin,
         "track_type": best["track_type"],
+        "sub_strategy": str(best.get("sub_strategy") or ""),
         "is_long_term": False,
         "macro_regime": macro_regime,
         "bear_bounce_entry": is_bear_bounce_entry,
@@ -1456,6 +1822,9 @@ def analyze_symbol(
         "retail_ls": ov_short["retail_ls"],
         "ls_divergence": ov_short["ls_divergence"],
         "funding_pct": funding_pct,
+        "funding_interval_h": round(funding_interval_h, 2),
+        "funding_8h_pct": funding_8h_pct,
+        "orderflow": of_res,
         "btc_1h_pct": btc_1h_pct,
         "htf_status": final_htf_status,
         "rsi6_15m": rsi6_15m,

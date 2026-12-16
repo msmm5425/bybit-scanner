@@ -36,6 +36,11 @@ try:
 except Exception:
     postmortem = None
 
+try:
+    import orderflow_shield
+except Exception:
+    orderflow_shield = None
+
 ELITE_SCORE_THRESHOLD = int(SCORE_THRESHOLD)
 DEFAULT_FIXED_SL_PCT = int(FIXED_SL_PCT)
 DEFAULT_LONGTERM_SL_PCT = int(LONGTERM_SL_PCT)
@@ -186,6 +191,18 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
     now_ms = now_ts * 1000
     prev_max_h = to_float(t_item.get("max_high_price"), default=entry_ref)
     prev_peak_ms = int(to_float(t_item.get("peak_ts_ms"), default=created_ms))
+    use_simple_100 = bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True))
+    # [PART E · 0단계] 캔들 fetch 갱신 직전 상태 백업 & sanitize 충돌 차단 (raw tp1_hit 단독 사용 금지!)
+    prev_saved_max_h = max(to_float(t_item.get("max_high_price"), entry_ref), entry_ref)
+    prev_saved_stop_p = to_float(t_item.get("stop_price"), init_stop_p)
+    if prev_saved_stop_p <= 0.0:
+        prev_saved_stop_p = init_stop_p
+    prev_confirmed_high = to_float(t_item.get("trail_confirmed_high"), 0.0)
+    prev_confirmed_stop = to_float(t_item.get("trail_confirmed_stop"), 0.0)
+    prev_last_closed_ms = int(to_float(t_item.get("last_closed_bar_ts_ms"), 0))
+    was_already_armed = bool(t_item.get("trailing_armed") or t_item.get("tp1_alerted"))
+    long_em_sl_pct = float(getattr(cfg, "LONGTERM_EMERGENCY_SL_PCT", 23.0))
+    hard_stop_long_p_100 = round_price_sig(entry_ref * (1.0 - long_em_sl_pct / 100.0))
     hard_stop_long_p = round(entry_ref * (1.0 - float(LONG_HARD_SL_PCT) / 100.0), 6)
     be_or_tp2_locked = bool(
         t_item.get("tp2_alerted")
@@ -251,30 +268,47 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         if not closed_post_tf.empty:
             closed_post_tf["close_ts_ms"] = close_ts_series[mask_closed].values
 
-    # 장기(TRACK_D)는 1H 확정 봉 기준 판정이므로 안전권이면 불필요한 1m API 폴링 생략 (방어선·1-A 비상 구간 근접 시 1m 실측 활성)
-    near_long_emergency = (
-        hist_min_low is not None
-        and hist_min_low > 0
-        and hist_min_low <= entry_ref * (1.0 - (float(LONG_HARD_SL_PCT) - 1.5) / 100.0)
-    )
-    near_def_emergency = False
-    if is_long and (be_or_tp2_locked or t_item.get("long_stage1a_armed") or t_item.get("tp1_hit")):
-        if stop_p >= entry_ref * 1.01:
-            def_trig = stop_p * 1.02
-        else:
-            def_trig = entry_ref * 0.935
-        near_def_emergency = bool(
-            (hist_min_low is not None and hist_min_low > 0 and hist_min_low <= def_trig)
-            or (hist_last_close > 0 and hist_last_close <= def_trig)
+    # 장기(TRACK_D)는 1H 확정 봉 기준 판정이므로 안전권이면 불필요한 1m API 폴링 생략 (방어선·1-A 비상·100% 트레일링 활성 구간 근접 시 1m 실측 활성)
+    tps_early = t_item.get("tps") or []
+    tp1_p_early = to_float(tps_early[0]) if len(tps_early) > 0 and to_float(tps_early[0]) > 0 else entry_ref * (1.0 + tp_params["tp1_min_pct"] / 100.0)
+    if use_simple_100 and is_long:
+        near_long_emergency = bool(
+            hist_min_low is not None
+            and hist_min_low > 0
+            and hist_min_low <= entry_ref * (1.0 - (long_em_sl_pct - 1.5) / 100.0)
         )
-    skip_1m_poll = bool(
-        is_long
-        and hist_last_close > 0
-        and hist_last_ts_ms > 0
-        and (now_ms - hist_last_ts_ms) <= 3900000
-        and (be_or_tp2_locked or not near_long_emergency)
-        and not near_def_emergency
-    )
+        near_def_emergency = bool(was_already_armed or prev_max_h >= tp1_p_early)
+        skip_1m_poll = bool(
+            hist_last_close > 0
+            and hist_last_ts_ms > 0
+            and (now_ms - hist_last_ts_ms) <= 3900000
+            and (not near_long_emergency)
+            and (not near_def_emergency)
+        )
+    else:
+        near_long_emergency = (
+            hist_min_low is not None
+            and hist_min_low > 0
+            and hist_min_low <= entry_ref * (1.0 - (float(LONG_HARD_SL_PCT) - 1.5) / 100.0)
+        )
+        near_def_emergency = False
+        if is_long and (be_or_tp2_locked or t_item.get("long_stage1a_armed") or t_item.get("tp1_hit")):
+            if stop_p >= entry_ref * 1.01:
+                def_trig = stop_p * 1.02
+            else:
+                def_trig = entry_ref * 0.935
+            near_def_emergency = bool(
+                (hist_min_low is not None and hist_min_low > 0 and hist_min_low <= def_trig)
+                or (hist_last_close > 0 and hist_last_close <= def_trig)
+            )
+        skip_1m_poll = bool(
+            is_long
+            and hist_last_close > 0
+            and hist_last_ts_ms > 0
+            and (now_ms - hist_last_ts_ms) <= 3900000
+            and (be_or_tp2_locked or not near_long_emergency)
+            and not near_def_emergency
+        )
     if skip_1m_poll:
         df_1m = df_confirm.iloc[0:0].copy() if df_confirm is not None else None
         post_1m = df_1m
@@ -506,12 +540,13 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             )
             allow_vid = bool(getattr(cfg, "AUTO_SEND_SINGLE_PROFIT_VIDEO", False))
             vid = _make_video_payload(win_video_type or win_close_type, breach_c, exit_g) if (allow_vid and win_video_type) else None
+            pm_win_final = pm_win_extra if pm_win_extra is not None else _build_pm_win_payload(symbol, t_item, now_ts, max_fav)
             return {
                 "messages": msgs,
                 "message_markups": msg_markups,
                 "sl_record": None,
                 "video_payload": vid,
-                "pm_win_payload": pm_win_extra,
+                "pm_win_payload": pm_win_final,
                 "pm_sl_payload": None,
             }
         if -0.5 <= exit_g <= 0.0:
@@ -574,6 +609,622 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 if last_close <= floor_p:
                     return last_close, f"단기 방어선 2.5% 갭하락 비상 하드스탑({fmt_price(floor_p)})"
         return None
+
+    # =========================================================================
+    # [PART E · USE_SIMPLE_TRAILING_100 == True]: 100% 전량 트레일링 스탑 메인 엔진
+    # (확정봉 워터마크 Zero-Lookahead + 비겹침 OHLC 경로 + SL vs TP1 선후 + 레거시 무사고 마이그레이션)
+    # =========================================================================
+    if use_simple_100:
+        callback_pct = float(
+            getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0)
+            if is_long
+            else getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0)
+        )
+        trail_mult = 1.0 - (callback_pct / 100.0)
+        t_item["trailing_mode"] = "SIMPLE_100"
+        t_item["trailing_callback_pct"] = callback_pct
+
+        # 2. 비겹침(Non-Overlapping) 캔들 타임라인 & SL vs TP1 정밀 선후 판정
+        p1m_min_ts = (
+            int(to_float(post_1m["timestamp"].min(), now_ms + 1))
+            if (post_1m is not None and not post_1m.empty)
+            else (now_ms + 1)
+        )
+        prior_confirm = None
+        if post_confirm is not None and not post_confirm.empty and "timestamp" in post_confirm.columns:
+            pc_ts = post_confirm["timestamp"].astype("int64")
+            prior_confirm = post_confirm[(pc_ts + confirm_tf_ms) <= p1m_min_ts].copy()
+
+        tp1_first_ts_ms = 0
+        if (not was_already_armed) and max_high >= tp1_p:
+            if prior_confirm is not None and not prior_confirm.empty:
+                pc_tp1 = prior_confirm[prior_confirm["high"].astype(float) >= tp1_p]
+                if not pc_tp1.empty:
+                    tp1_first_ts_ms = int(to_float(pc_tp1["timestamp"].iloc[0], now_ms))
+            if tp1_first_ts_ms <= 0 and post_1m is not None and not post_1m.empty:
+                p1m_tp1 = post_1m[post_1m["high"].astype(float) >= tp1_p]
+                if not p1m_tp1.empty:
+                    tp1_first_ts_ms = int(to_float(p1m_tp1["timestamp"].iloc[0], now_ms))
+            if tp1_first_ts_ms <= 0 and post_confirm is not None and not post_confirm.empty:
+                all_pc_tp1 = post_confirm[post_confirm["high"].astype(float) >= tp1_p]
+                if not all_pc_tp1.empty:
+                    tp1_first_ts_ms = int(to_float(all_pc_tp1["timestamp"].iloc[0], now_ms))
+            if tp1_first_ts_ms <= 0:
+                tp1_first_ts_ms = now_ms
+
+        sl_triggered = False
+        sl_trig_price = 0.0
+        sl_first_ts_ms = 0
+        sl_is_emergency = False
+        same_bar_bearish_or_gap_sl = False
+
+        if not was_already_armed:
+            sl_cands = []  # (ts_ms, trig_price, is_emergency, bar_o, bar_h, bar_l, bar_c, sl_lvl)
+            if is_long:
+                if has_closed_bar:
+                    sl_1h_bars = closed_post_tf[closed_post_tf["close"].astype(float) <= init_stop_p]
+                    if not sl_1h_bars.empty:
+                        row0 = sl_1h_bars.iloc[0]
+                        sl_cands.append((
+                            int(to_float(row0["timestamp"], now_ms)),
+                            to_float(row0["close"], last_closed_c),
+                            False,
+                            to_float(row0["open"], 0.0),
+                            to_float(row0["high"], 0.0),
+                            to_float(row0["low"], 0.0),
+                            to_float(row0["close"], 0.0),
+                            init_stop_p,
+                        ))
+                if post_1m is not None and not post_1m.empty:
+                    em_1m = post_1m[post_1m["low"].astype(float) <= hard_stop_long_p_100]
+                    if not em_1m.empty:
+                        row0 = em_1m.iloc[0]
+                        em_o = to_float(row0["open"], hard_stop_long_p_100)
+                        em_c = to_float(row0["close"], hard_stop_long_p_100)
+                        trig_em = em_o if (0 < em_o <= hard_stop_long_p_100) else (min(em_c, hard_stop_long_p_100) if em_c > 0 else hard_stop_long_p_100)
+                        sl_cands.append((
+                            int(to_float(row0["timestamp"], now_ms)),
+                            max(trig_em, entry_ref * 0.40),
+                            True,
+                            em_o,
+                            to_float(row0["high"], 0.0),
+                            to_float(row0["low"], 0.0),
+                            em_c,
+                            hard_stop_long_p_100,
+                        ))
+                if post_confirm is not None and not post_confirm.empty:
+                    em_1h = post_confirm[post_confirm["low"].astype(float) <= hard_stop_long_p_100]
+                    if not em_1h.empty:
+                        row0 = em_1h.iloc[0]
+                        em_o_h = to_float(row0["open"], hard_stop_long_p_100)
+                        em_c_h = to_float(row0["close"], hard_stop_long_p_100)
+                        trig_em_h = min(em_c_h, hard_stop_long_p_100) if (0 < em_c_h <= hard_stop_long_p_100) else hard_stop_long_p_100
+                        sl_cands.append((
+                            int(to_float(row0["timestamp"], now_ms)),
+                            max(trig_em_h, entry_ref * 0.40),
+                            True,
+                            em_o_h,
+                            to_float(row0["high"], 0.0),
+                            to_float(row0["low"], 0.0),
+                            em_c_h,
+                            hard_stop_long_p_100,
+                        ))
+                if has_live_price and last_close > 0.0 and last_close <= hard_stop_long_p_100:
+                    sl_cands.append((
+                        last_ts_ms if last_ts_ms > 0 else now_ms,
+                        max(last_close, entry_ref * 0.40),
+                        True,
+                        last_close,
+                        last_close,
+                        last_close,
+                        last_close,
+                        hard_stop_long_p_100,
+                    ))
+            else:
+                if prior_confirm is not None and not prior_confirm.empty:
+                    pc_closed = prior_confirm[(prior_confirm["timestamp"].astype("int64") + confirm_tf_ms) <= now_ms]
+                    sl_pc = pc_closed[
+                        (pc_closed["low"].astype(float) <= init_stop_p)
+                        & (pc_closed["close"].astype(float) <= init_stop_p)
+                    ]
+                    if not sl_pc.empty:
+                        row0 = sl_pc.iloc[0]
+                        sl_cands.append((
+                            int(to_float(row0["timestamp"], now_ms)),
+                            to_float(row0["close"], last_closed_c),
+                            False,
+                            to_float(row0["open"], 0.0),
+                            to_float(row0["high"], 0.0),
+                            to_float(row0["low"], 0.0),
+                            to_float(row0["close"], 0.0),
+                            init_stop_p,
+                        ))
+                if post_1m is not None and not post_1m.empty:
+                    sl_1m = post_1m[post_1m["low"].astype(float) <= init_stop_p]
+                    if not sl_1m.empty:
+                        row0 = sl_1m.iloc[0]
+                        b_o = to_float(row0["open"], init_stop_p)
+                        b_c = to_float(row0["close"], init_stop_p)
+                        trig_1m = b_o if (0 < b_o <= init_stop_p) else (b_c if (0 < b_c <= init_stop_p) else init_stop_p)
+                        sl_cands.append((
+                            int(to_float(row0["timestamp"], now_ms)),
+                            trig_1m,
+                            False,
+                            b_o,
+                            to_float(row0["high"], 0.0),
+                            to_float(row0["low"], 0.0),
+                            b_c,
+                            init_stop_p,
+                        ))
+                elif has_closed_bar:
+                    sl_15m_fb = closed_post_tf[
+                        (closed_post_tf["low"].astype(float) <= init_stop_p)
+                        & (closed_post_tf["close"].astype(float) <= init_stop_p)
+                    ]
+                    if not sl_15m_fb.empty:
+                        row0 = sl_15m_fb.iloc[0]
+                        sl_cands.append((
+                            int(to_float(row0["timestamp"], now_ms)),
+                            to_float(row0["close"], last_closed_c),
+                            False,
+                            to_float(row0["open"], 0.0),
+                            to_float(row0["high"], 0.0),
+                            to_float(row0["low"], 0.0),
+                            to_float(row0["close"], 0.0),
+                            init_stop_p,
+                        ))
+                if (not sl_cands) and has_live_price and last_close > 0.0 and last_close <= init_stop_p:
+                    sl_cands.append((
+                        last_ts_ms if last_ts_ms > 0 else now_ms,
+                        last_close,
+                        False,
+                        last_close,
+                        last_close,
+                        last_close,
+                        last_close,
+                        init_stop_p,
+                    ))
+
+            if sl_cands:
+                sl_cands.sort(key=lambda x: x[0])
+                sl_first_ts_ms, sl_trig_price, sl_is_emergency, sb_o, sb_h, sb_l, sb_c, sb_lvl = sl_cands[0]
+                if sl_trig_price > 0.0:
+                    sl_triggered = True
+                    same_bar_bearish_or_gap_sl = bool(
+                        (sb_o > 0.0 and sb_o <= sb_lvl)
+                        or (sb_c < sb_o)
+                        or (sb_l <= sb_lvl and sb_c <= sb_lvl)
+                    )
+
+        if (not was_already_armed) and sl_triggered and sl_trig_price > 0.0:
+            if (
+                (tp1_first_ts_ms <= 0)
+                or (sl_first_ts_ms < tp1_first_ts_ms)
+                or (sl_first_ts_ms == tp1_first_ts_ms and same_bar_bearish_or_gap_sl)
+            ):
+                em_lbl = f"비상 하드스탑(-{int(round(long_em_sl_pct))}%) 즉시 손절" if sl_is_emergency else ""
+                return _build_sl_result(sl_trig_price, sl_basis_override=em_lbl)
+
+        # 3. TP1 도달 & 100% 전량 트레일링 스탑 가동 (및 레거시 무사고 마이그레이션)
+        just_migrated = False
+        if max_high >= tp1_p or was_already_armed:
+            if not t_item.get("tp1_alerted"):
+                armed_ts_ms = tp1_first_ts_ms if tp1_first_ts_ms > 0 else now_ms
+                t_item["tp1_hit"] = True
+                t_item["tp1_alerted"] = True
+                t_item["trailing_armed"] = True
+                t_item["trailing_armed_ts_ms"] = armed_ts_ms
+                prev_confirmed_high = tp1_p
+                prev_confirmed_stop = max(init_stop_p, prev_saved_stop_p, tp1_p * trail_mult)
+                prev_last_closed_ms = armed_ts_ms - 1
+                _push_alert(
+                    (
+                        f"✅ {horizon_tag}[1차 저항(TP1) 도달 · 100% 트레일링 가동!] ${base} ({symbol})\n"
+                        f"• 포착가 {fmt_price(entry_ref)} -> 현재 최고 {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                        f"• 🛡️ 100% 전량 홀딩 · 고점 대비 -{callback_pct:g}% 트레일링 스탑 자동 가동"
+                    ),
+                    (
+                        f"✅ {horizon_en}[TP1 Reached · 100% Trailing Active!] ${base} ({symbol})\n"
+                        f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)\n"
+                        f"• 🛡️ Holding 100% with -{callback_pct:g}% trailing stop"
+                    ),
+                )
+            elif was_already_armed and not t_item.get("trailing_armed_ts_ms"):
+                t_item["trailing_armed"] = True
+                t_item["trailing_armed_ts_ms"] = now_ms
+                t_item["last_closed_bar_ts_ms"] = ((now_ms // 60000) - 1) * 60000
+                stop_p = max(prev_saved_stop_p, max_high * trail_mult)
+                t_item["stop_price"] = stop_p
+                t_item["trail_confirmed_high"] = max_high
+                t_item["trail_confirmed_stop"] = stop_p
+                just_migrated = True
+
+        # 4. 확정봉 워터마크 기반 Zero-Lookahead + 비겹침 OHLC 경로 시뮬레이션
+        if t_item.get("trailing_armed") and (not just_migrated) and (not t_item.get("closed_alerted")):
+            armed_ts_ms = int(to_float(t_item.get("trailing_armed_ts_ms"), now_ms))
+            watermark_ms = prev_last_closed_ms if prev_last_closed_ms > 0 else (armed_ts_ms - 1)
+
+            sim_closed_map = {}
+            cut_confirm_end = min(p1m_min_ts, now_ms)
+            if post_confirm is not None and not post_confirm.empty and "timestamp" in post_confirm.columns:
+                pc_ts = post_confirm["timestamp"].astype("int64")
+                pc_sub = post_confirm[(pc_ts > watermark_ms) & ((pc_ts + confirm_tf_ms) <= cut_confirm_end)]
+                for _, rw in pc_sub.iterrows():
+                    b_ts = int(to_float(rw["timestamp"], 0.0))
+                    if b_ts > 0:
+                        sim_closed_map[b_ts] = (
+                            b_ts,
+                            to_float(rw["open"], 0.0),
+                            to_float(rw["high"], 0.0),
+                            to_float(rw["low"], 0.0),
+                            to_float(rw["close"], 0.0),
+                        )
+
+            live_bar = None
+            if post_1m is not None and not post_1m.empty and "timestamp" in post_1m.columns:
+                p1_ts = post_1m["timestamp"].astype("int64")
+                p1_closed = post_1m[(p1_ts > watermark_ms) & ((p1_ts + 60000) <= now_ms)]
+                for _, rw in p1_closed.iterrows():
+                    b_ts = int(to_float(rw["timestamp"], 0.0))
+                    if b_ts > 0:
+                        sim_closed_map[b_ts] = (
+                            b_ts,
+                            to_float(rw["open"], 0.0),
+                            to_float(rw["high"], 0.0),
+                            to_float(rw["low"], 0.0),
+                            to_float(rw["close"], 0.0),
+                        )
+                p1_live = post_1m[((p1_ts + 60000) > now_ms) & (p1_ts >= armed_ts_ms)]
+                if not p1_live.empty:
+                    live_bar = p1_live.iloc[-1]
+
+            sim_closed_bars = [sim_closed_map[k] for k in sorted(sim_closed_map.keys())]
+
+            # 반드시 확정봉 워터마크 기준만 초기 투입 (미래 라이브 고점 선투입 금지!)
+            sim_max_h = max(prev_confirmed_high, tp1_p) if prev_confirmed_high > 0.0 else max(prev_saved_max_h, tp1_p)
+            sim_stop = max(
+                init_stop_p,
+                prev_confirmed_stop if prev_confirmed_stop > 0.0 else prev_saved_stop_p,
+                sim_max_h * trail_mult,
+            )
+            fill_p = 0.0
+            new_last_closed_ms = watermark_ms
+
+            # (1) 마감봉 순차 시뮬레이션 (각 봉 딱 1번만 평가)
+            for b_ts, b_o, b_h, b_l, b_c in sim_closed_bars:
+                if b_ts == armed_ts_ms:
+                    if b_h > sim_max_h:
+                        sim_max_h = b_h
+                        sim_stop = max(sim_stop, sim_max_h * trail_mult)
+                    if b_c > 0.0 and b_c <= sim_stop:
+                        fill_p = min(b_c, sim_stop)
+                        new_last_closed_ms = max(new_last_closed_ms, b_ts)
+                        break
+                else:
+                    if b_o > 0.0 and b_o <= sim_stop:
+                        fill_p = b_o
+                        new_last_closed_ms = max(new_last_closed_ms, b_ts)
+                        break
+                    if b_c >= b_o:  # 양봉 경로: O -> L -> H -> C
+                        if b_l > 0.0 and b_l <= sim_stop:
+                            fill_p = sim_stop
+                            new_last_closed_ms = max(new_last_closed_ms, b_ts)
+                            break
+                        if b_h > sim_max_h:
+                            sim_max_h = b_h
+                            sim_stop = max(sim_stop, sim_max_h * trail_mult)
+                        if b_c > 0.0 and b_c <= sim_stop:
+                            fill_p = min(b_c, sim_stop)
+                            new_last_closed_ms = max(new_last_closed_ms, b_ts)
+                            break
+                    else:  # 음봉 경로: O -> H -> L -> C
+                        if b_h > sim_max_h:
+                            sim_max_h = b_h
+                            sim_stop = max(sim_stop, sim_max_h * trail_mult)
+                        if b_l > 0.0 and b_l <= sim_stop:
+                            fill_p = sim_stop
+                            new_last_closed_ms = max(new_last_closed_ms, b_ts)
+                            break
+                new_last_closed_ms = max(new_last_closed_ms, b_ts)
+
+            # (2) 마감봉 미체결 시 현재 진행 중인 라이브 봉 / last_close 실시간 체크
+            if fill_p <= 0.0:
+                live_h = to_float(live_bar["high"], 0.0) if live_bar is not None else 0.0
+                live_c = to_float(live_bar["close"], last_close) if live_bar is not None else last_close
+                live_max_h = max(sim_max_h, live_h)
+                live_stop = max(sim_stop, live_max_h * trail_mult)
+                if has_live_price and live_c > 0.0 and live_c <= live_stop:
+                    fill_p = min(live_c, live_stop)
+                    sim_max_h = live_max_h
+                    sim_stop = live_stop
+
+            # (3) 체결 결과 처리
+            if fill_p > 0.0:
+                t_item["max_high_price"] = max(prev_saved_max_h, sim_max_h)
+                t_item["max_favorable_pct"] = round((t_item["max_high_price"] - entry_ref) / entry_ref * 100.0, 2)
+                t_item["stop_price"] = sim_stop
+                t_item["trail_confirmed_high"] = sim_max_h
+                t_item["trail_confirmed_stop"] = sim_stop
+                t_item["last_closed_bar_ts_ms"] = new_last_closed_ms
+                if t_item["max_high_price"] >= tp2_p:
+                    t_item["tp2_hit"] = True
+                if t_item["max_high_price"] >= tp3_p:
+                    t_item["tp3_hit"] = True
+
+                # 5. 최종 트레일링 체결 시 3갈래 실정산 분류 & postmortem 승리 누락 수정
+                exit_g = round(((fill_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+                if exit_g > 0.0:
+                    t_item["trailing_closed"] = True
+                    t_item["tp3_completed"] = True
+                    t_item["closed_alerted"] = True
+                    t_item["sl_alerted"] = False
+                    t_item["be_closed"] = False
+                    t_item["tp3_at"] = now_ts
+                    t_item["closed_at"] = now_ts
+                    t_item["exit_price"] = fill_p
+                    t_item["realized_weighted_pct"] = exit_g
+                    t_item["close_type"] = "TRAILING_100_PROFIT"
+                    pm_win_out = _build_pm_win_payload(symbol, t_item, now_ts, t_item["max_favorable_pct"])
+                    _push_alert(
+                        (
+                            f"🎯 {horizon_tag}[100% 트레일링 스탑(-{callback_pct:g}%) 수익 마감] ${base} ({symbol})\n"
+                            f"• 포착 {fmt_price(entry_ref)} -> 최고 {fmt_price(t_item['max_high_price'])} (+{t_item['max_favorable_pct']:.1f}%) -> 체결 {fmt_price(fill_p)}\n"
+                            f"• 💰 [최종 확정 수익률]: {exit_g:+.2f}% (100% 전량 · 비용반영 · 보유 {hold_min}분)"
+                        ),
+                        (
+                            f"🎯 {horizon_en}[100% Trailing Stop (-{callback_pct:g}%) Profit Closed] ${base} ({symbol})\n"
+                            f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(t_item['max_high_price'])} (+{t_item['max_favorable_pct']:.1f}%) -> Fill {fmt_price(fill_p)}\n"
+                            f"• 💰 Net: {exit_g:+.2f}% (100% full · {hold_min}m held)"
+                        ),
+                    )
+                    allow_vid = bool(getattr(cfg, "AUTO_SEND_SINGLE_PROFIT_VIDEO", False))
+                    vid = _make_video_payload("TRAILING_100_PROFIT", fill_p, exit_g) if allow_vid else None
+                    return {
+                        "messages": msgs,
+                        "message_markups": msg_markups,
+                        "sl_record": None,
+                        "video_payload": vid,
+                        "pm_win_payload": pm_win_out,
+                        "pm_sl_payload": None,
+                    }
+                if -0.5 <= exit_g <= 0.0:
+                    t_item["be_closed"] = True
+                    t_item["be_protected"] = True
+                    t_item["closed_alerted"] = True
+                    t_item["trailing_closed"] = False
+                    t_item["sl_alerted"] = False
+                    t_item["be_at"] = now_ts
+                    t_item["tp3_at"] = now_ts
+                    t_item["closed_at"] = now_ts
+                    t_item["exit_price"] = fill_p
+                    t_item["realized_weighted_pct"] = exit_g
+                    t_item["close_type"] = "TRAILING_100_BE"
+                    _push_alert(
+                        (
+                            f"⚖️ {horizon_tag}[100% 트레일링 본절 부근 마감] ${base} ({symbol})\n"
+                            f"• 최고 +{t_item['max_favorable_pct']:.1f}% -> 체결 {fmt_price(fill_p)} (실정산 {exit_g:+.2f}% · 무손실 방어)"
+                        ),
+                        (
+                            f"⚖️ {horizon_en}[100% Trailing Breakeven Closed] ${base} ({symbol})\n"
+                            f"• Peak +{t_item['max_favorable_pct']:.1f}% -> Fill {fmt_price(fill_p)} (Net {exit_g:+.2f}% · Breakeven)"
+                        ),
+                    )
+                    return {
+                        "messages": msgs,
+                        "message_markups": msg_markups,
+                        "sl_record": None,
+                        "video_payload": None,
+                        "pm_win_payload": None,
+                        "pm_sl_payload": None,
+                    }
+                # Case C (exit_g < -0.5): TP1 직후 반락 손실 축소 마감
+                t_item["sl_alerted"] = True
+                t_item["closed_alerted"] = True
+                t_item["trailing_closed"] = False
+                t_item["be_closed"] = False
+                t_item["trailing_reduced_sl"] = True
+                t_item["sl_at"] = now_ts
+                t_item["closed_at"] = now_ts
+                t_item["exit_price"] = fill_p
+                t_item["realized_weighted_pct"] = exit_g
+                t_item["close_type"] = "TRAILING_100_REDUCED_SL"
+                oi_r_val = to_float(t_item.get("oi_ratio"), 0.0)
+                if oi_r_val <= 0 and to_float(t_item.get("turnover_m"), 0.0) > 0:
+                    oi_r_val = round(to_float(t_item.get("oi_m"), 0.0) / to_float(t_item.get("turnover_m"), 1.0) * 100.0, 1)
+                sl_payload_100 = {
+                    "symbol": symbol, "track_type": t_item.get("track_type", "TRACK_A"),
+                    "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)), "entry_price": entry_ref,
+                    "stop_price": sim_stop, "initial_stop_price": init_stop_p, "sl_trigger_price": fill_p,
+                    "sl_pct": sl_pct_use, "actual_sl_pct": exit_g,
+                    "created_at": created_at, "sl_at": now_ts, "closed_at": now_ts,
+                    "close_type": "TRAILING_100_REDUCED_SL",
+                    "hold_minutes": hold_min, "max_high_price": t_item["max_high_price"],
+                    "max_favorable_pct": t_item["max_favorable_pct"],
+                    "vol_mult": to_float(t_item.get("vol_mult", 1.0)), "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
+                    "oi_m": to_float(t_item.get("oi_m", 0.0)), "oi_ratio": oi_r_val,
+                    "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
+                    "change_24h": to_float(t_item.get("change_24h", 0.0)),
+                    "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
+                    "reasons": t_item.get("reasons", []),
+                }
+                _push_alert(
+                    (
+                        f"🛡️ {horizon_tag}[TP1 발동 100% 트레일링 방어 마감 (손실 축소)] ${base} ({symbol})\n"
+                        f"• 최고 +{t_item['max_favorable_pct']:.1f}% 도달 후 -{callback_pct:g}% 트레일링({fmt_price(fill_p)}) 체결 (초기SL -{sl_pct_use}% 대비 손실 축소 · 실정산 {exit_g:+.2f}%)"
+                    ),
+                    (
+                        f"🛡️ {horizon_en}[100% Trailing Reduced-Loss Exit] ${base} ({symbol})\n"
+                        f"• Peak +{t_item['max_favorable_pct']:.1f}% -> -{callback_pct:g}% trail fill {fmt_price(fill_p)} (Net {exit_g:+.2f}% vs init SL -{sl_pct_use}%)"
+                    ),
+                )
+                return {
+                    "messages": msgs,
+                    "message_markups": msg_markups,
+                    "sl_record": (f"{symbol}_{created_at}", sl_payload_100),
+                    "video_payload": None,
+                    "pm_win_payload": None,
+                    "pm_sl_payload": sl_payload_100,
+                }
+            else:
+                # 미체결 · 정상 홀딩 유지: 워터마크에는 마감봉 기준만, 표시용 stop_price는 라이브 포함 최신치!
+                t_item["trail_confirmed_high"] = sim_max_h
+                t_item["trail_confirmed_stop"] = sim_stop
+                t_item["last_closed_bar_ts_ms"] = new_last_closed_ms
+                disp_stop = max(sim_stop, max_high * trail_mult, prev_saved_stop_p)
+                t_item["stop_price"] = disp_stop
+                if max_high >= tp2_p and not t_item.get("tp2_alerted"):
+                    t_item["tp2_hit"] = True
+                    t_item["tp2_alerted"] = True
+                    _push_alert(
+                        (
+                            f"🔥 {horizon_tag}[2차 저항(TP2) 돌파 · 100% 대시세 추격 중] ${base} ({symbol})\n"
+                            f"• 최고 {fmt_price(max_high)} (+{max_fav:.1f}%) | 현재 -{callback_pct:g}% 트레일링 방어선 {fmt_price(disp_stop)}"
+                        ),
+                        (
+                            f"🔥 {horizon_en}[TP2 Reached · 100% Trailing Active] ${base} ({symbol})\n"
+                            f"• Peak {fmt_price(max_high)} (+{max_fav:.1f}%) | -{callback_pct:g}% stop {fmt_price(disp_stop)}"
+                        ),
+                    )
+                if max_high >= tp3_p and not t_item.get("tp3_alerted"):
+                    t_item["tp3_hit"] = True
+                    t_item["tp3_alerted"] = True
+                    _push_alert(
+                        (
+                            f"🚀 {horizon_tag}[3차 저항(TP3) 돌파 · 100% 대시세 추격 중!] ${base} ({symbol})\n"
+                            f"• 최고 {fmt_price(max_high)} (+{max_fav:.1f}%) | 현재 -{callback_pct:g}% 트레일링 방어선 {fmt_price(disp_stop)}"
+                        ),
+                        (
+                            f"🚀 {horizon_en}[TP3 Reached · 100% Trailing Active!] ${base} ({symbol})\n"
+                            f"• Peak {fmt_price(max_high)} (+{max_fav:.1f}%) | -{callback_pct:g}% stop {fmt_price(disp_stop)}"
+                        ),
+                    )
+
+        # 6. 보유 고수익권 오더플로우 숏 공격 참고 경보 (ALERT_ONLY 모드 — 트레일링 방어선 무간섭!)
+        if (
+            bool(getattr(cfg, "ENABLE_ORDERFLOW_PROFIT_SHIELD", True))
+            and orderflow_shield is not None
+            and (not t_item.get("closed_alerted"))
+            and (not t_item.get("of_warn_alerted"))
+        ):
+            high_p_thr = float(
+                getattr(cfg, "ORDERFLOW_HIGH_PROFIT_LONG_PCT", 50.0)
+                if is_long
+                else getattr(cfg, "ORDERFLOW_HIGH_PROFIT_SHORT_PCT", 25.0)
+            )
+            if max_fav >= high_p_thr:
+                try:
+                    of_exit_res = orderflow_shield.evaluate_orderflow_shield(
+                        symbol,
+                        funding_8h_pct=to_float(t_item.get("funding_8h_pct"), to_float(t_item.get("funding_pct"), 0.0)),
+                        macro_regime=macro_regime,
+                    )
+                except Exception:
+                    of_exit_res = {}
+                if isinstance(of_exit_res, dict) and of_exit_res.get("alert_short_attack"):
+                    shield_mode = str(getattr(cfg, "ORDERFLOW_PROFIT_SHIELD_MODE", "ALERT_ONLY") or "ALERT_ONLY").upper()
+                    manual_cb = "6%" if is_long else "4%"
+                    if shield_mode == "ALERT_ONLY":
+                        t_item["of_warn_alerted"] = True
+                        _push_alert(
+                            (
+                                f"⚠️ {horizon_tag}[고수익권 숏 공격 감지 참고] ${base} ({symbol})\n"
+                                f"• 최고 +{max_fav:.1f}% 구간에서 세력 신규 숏 압력 포착({of_exit_res.get('reason', '')})\n"
+                                f"• 현재 100% 트레일링 방어선({fmt_price(t_item.get('stop_price'))}) 유지 중 · 차트 고점 징후(긴 윗꼬리) 확인 시 Bybit 수동 콜백 {manual_cb} 축소를 검토하세요."
+                            ),
+                            (
+                                f"⚠️ {horizon_en}[High-Profit Short Attack Alert] ${base} ({symbol})\n"
+                                f"• Peak +{max_fav:.1f}%: short attack detected | 100% stop ({fmt_price(t_item.get('stop_price'))}) kept\n"
+                                f"• Consider manual Bybit callback {manual_cb} on top reversal wicks."
+                            ),
+                        )
+                    elif shield_mode == "TIGHTEN":
+                        tight_cb = 6.0 if is_long else 4.0
+                        tight_stop = round_price_sig(max_high * (1.0 - tight_cb / 100.0))
+                        t_item["stop_price"] = max(to_float(t_item.get("stop_price"), 0.0), tight_stop)
+                        t_item["of_warn_alerted"] = True
+                        _push_alert(
+                            (
+                                f"🛡️ {horizon_tag}[고수익권 숏 공격 감지 · 방어선 축소] ${base} ({symbol})\n"
+                                f"• 최고 +{max_fav:.1f}% 구간에서 세력 신규 숏 압력 포착({of_exit_res.get('reason', '')})\n"
+                                f"• 트레일링 방어선을 -{tight_cb:g}% 기준 {fmt_price(t_item['stop_price'])}로 축소합니다."
+                            ),
+                            (
+                                f"🛡️ {horizon_en}[High-Profit Short Attack · Stop Tightened] ${base} ({symbol})\n"
+                                f"• Peak +{max_fav:.1f}%: trailing stop tightened to -{tight_cb:g}% ({fmt_price(t_item['stop_price'])})"
+                            ),
+                        )
+
+        # TP1 미도달 구간에서 기존 BTC 하락장 약반등 타이트 익절 보호 유지
+        if (not t_item.get("trailing_armed")) and (not t_item.get("closed_alerted")):
+            is_bear_bounce_pos = (not is_long) and (
+                bool(t_item.get("bear_bounce_entry"))
+                or str(t_item.get("macro_regime") or "").upper() == "BTC_BEAR_MACRO"
+            )
+            live_macro_now = str(regime_dict.get("macro_regime") or "").upper()
+            if is_bear_bounce_pos and (live_macro_now == "BTC_BEAR_MACRO"):
+                btc_15m_now = to_float(regime_dict.get("btc_15m_pct"), 0.0)
+                btc_1h_now = to_float(regime_dict.get("btc_1h_pct"), 0.0)
+                gate_mode_now = str(regime_dict.get("gate_mode") or "OPEN").upper()
+                btc_weakening_now = (btc_15m_now <= -0.60) or (btc_1h_now <= -1.00) or (gate_mode_now != "OPEN")
+                live_gain_now = ((last_close - entry_ref) / entry_ref * 100.0) if (has_live_price and last_close > 0) else 0.0
+                just_armed_bear_trail = False
+                if (not t_item.get("bear_weak_trail_armed")) and btc_weakening_now and live_gain_now >= 3.0:
+                    tight_stop = round_price_sig(max(entry_ref * 1.015, max_high * 0.980))
+                    t_item["bear_weak_trail_armed"] = True
+                    t_item["bear_weak_trail_armed_ts_ms"] = max(now_ms, peak_ts_ms)
+                    t_item["bear_weak_trail_stop"] = max(to_float(t_item.get("bear_weak_trail_stop"), 0.0), tight_stop)
+                    just_armed_bear_trail = True
+                    t_pct = round((t_item["bear_weak_trail_stop"] - entry_ref) / entry_ref * 100.0, 1)
+                    _push_alert(
+                        (
+                            f"🛡️ [BTC 약반등 약화 → 타이트 익절 보호 전환] ${base} ({symbol})\n"
+                            f"• 포착금액 {fmt_price(entry_ref)} → 현재 +{live_gain_now:.1f}% (최고 +{max_fav:.1f}%)\n"
+                            f"• BTC 하락장 내 재약화(15m {btc_15m_now:+.2f}% / 1H {btc_1h_now:+.2f}%) 감지: 고점 -2.0% · 최소 +1.5% 익절 방어선({fmt_price(t_item['bear_weak_trail_stop'])}, +{t_pct:.1f}%)을 가동합니다. (상승장 전환 시 자동 해제)"
+                        ),
+                        (
+                            f"🛡️ [BTC Bounce Weakening -> Tight Profit Lock] ${base} ({symbol})\n"
+                            f"• Entry {fmt_price(entry_ref)} -> Now +{live_gain_now:.1f}% (Peak +{max_fav:.1f}%)\n"
+                            f"• Tight stop active: {fmt_price(t_item['bear_weak_trail_stop'])} (+{t_pct:.1f}%, -2% trail / min +1.5%)"
+                        ),
+                    )
+                if t_item.get("bear_weak_trail_armed") and not just_armed_bear_trail:
+                    prev_bt_stop = to_float(t_item.get("bear_weak_trail_stop"), 0.0)
+                    new_bt_stop = round_price_sig(max(prev_bt_stop, entry_ref * 1.015, max_high * 0.980))
+                    if new_bt_stop > prev_bt_stop and peak_ts_ms > 0:
+                        t_item["bear_weak_trail_armed_ts_ms"] = max(
+                            int(to_float(t_item.get("bear_weak_trail_armed_ts_ms"), 0)),
+                            peak_ts_ms,
+                        )
+                    t_item["bear_weak_trail_stop"] = new_bt_stop
+                    bt_arm_ms = int(to_float(t_item.get("bear_weak_trail_armed_ts_ms"), 0))
+                    bt_breach_c = 0.0
+                    bt_tf_lbl = confirm_tf_lbl
+                    if has_closed_bar and bt_arm_ms > 0:
+                        bt_after = closed_post_tf[closed_post_tf["close_ts_ms"] > bt_arm_ms]
+                        bt_hit = bt_after[(bt_after["close"].astype(float) > 0) & (bt_after["close"].astype(float) <= new_bt_stop)]
+                        if not bt_hit.empty:
+                            bt_breach_c = to_float(bt_hit["close"].iloc[0], last_closed_c)
+                    if bt_breach_c <= 0 and has_live_price and last_close > 0 and last_ts_ms > bt_arm_ms and last_close <= new_bt_stop:
+                        bt_breach_c = last_close
+                        bt_tf_lbl = "장중 1m"
+                    if bt_breach_c > 0:
+                        return _close_by_defense(
+                            bt_breach_c,
+                            win_title=f"🛡️ {horizon_tag}[BTC 약반등 약화 타이트 익절 완료]",
+                            win_close_type="PROFIT_LOCK",
+                            active_stop=new_bt_stop,
+                            breach_tf_lbl=bt_tf_lbl,
+                            en_title=f"🛡️ {horizon_en}[BTC Weak-Bounce Tight Take-Profit]",
+                        )
+
+        return {
+            "messages": msgs,
+            "message_markups": msg_markups,
+            "sl_record": None,
+            "video_payload": None,
+            "pm_win_payload": None,
+            "pm_sl_payload": None,
+        }
 
     # [시계열 선후 정밀 판정] 각 방어 단계 진입 전에 SL(또는 장기 -23% 비상 스탑)이 선행했는지 산출
     sl_triggered = False

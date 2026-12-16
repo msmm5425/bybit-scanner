@@ -39,11 +39,13 @@ LOCK_FLAGS = (
     "tp1_alerted", "tp2_alerted", "tp3_alerted",
     "tp1_be_armed", "long_stage1a_armed", "long_be_armed", "long_lock15_armed", "be_closed", "be_protected",
     "defense_gap_sl", "ratchet60_alerted", "ratchet100_alerted",
+    "trailing_armed", "trailing_reduced_sl", "of_warn_alerted",
     "tp3_completed", "trailing_closed", "sl_alerted", "expired_closed", "closed_alerted",
 )
 TS_FIELDS = (
     "tp1_armed_ts_ms", "tp1_be_armed_ts_ms", "long_be_armed_ts_ms", "long_lock15_armed_ts_ms",
     "long_ratchet_armed_ts_ms", "tp2_armed_ts_ms", "tp3_armed_ts_ms",
+    "trailing_armed_ts_ms", "last_closed_bar_ts_ms",
     "be_at", "tp3_at", "sl_at", "expired_at", "closed_at", "last_checked_ts",
 )
 
@@ -75,6 +77,12 @@ def _merge_record_safe(prev_sv, sv):
 
     cand["max_high_price"] = max(to_float(prev_sv.get("max_high_price")), to_float(sv.get("max_high_price")))
     cand["max_favorable_pct"] = max(to_float(prev_sv.get("max_favorable_pct")), to_float(sv.get("max_favorable_pct")))
+    m_ch = max(to_float(prev_sv.get("trail_confirmed_high"), 0.0), to_float(sv.get("trail_confirmed_high"), 0.0))
+    if m_ch > 0.0:
+        cand["trail_confirmed_high"] = m_ch
+    m_cs = max(to_float(prev_sv.get("trail_confirmed_stop"), 0.0), to_float(sv.get("trail_confirmed_stop"), 0.0))
+    if m_cs > 0.0:
+        cand["trail_confirmed_stop"] = m_cs
 
     prev_exit = to_float(prev_sv.get("exit_price"), 0.0)
     new_exit = to_float(sv.get("exit_price"), 0.0)
@@ -125,6 +133,13 @@ def calc_weighted_realized_pct(e, c):
 
     if abs(saved_w) > 0:
         return round(saved_w, 2)
+
+    ct_u = str(e.get("close_type") or "").upper()
+    is_simple_100 = (str(e.get("trailing_mode") or "").upper() == "SIMPLE_100") or ct_u.startswith("TRAILING_100_")
+    if is_simple_100:
+        if exit_p > 0 and entry_ref > 0:
+            return round(((exit_p - entry_ref) / entry_ref * 100.0) - FEE_SLIPPAGE_PCT, 2)
+        return round(c["fav"], 2) if c["tp1"] else 0.0
 
     trail_drop = 12.0 if is_long else 5.5
     tps = e.get("tps") or []
@@ -316,12 +331,13 @@ def classify_episode_by_actual_flags(e):
     is_sl = bool(
         e.get("sl_alerted")
         or e.get("defense_gap_sl")
-        or ct == "DEFENSE_GAP_SL"
+        or e.get("trailing_reduced_sl")
+        or ct in ("DEFENSE_GAP_SL", "TRAILING_100_REDUCED_SL")
         or (has_closed_flag and eff_rw < -0.5)
     )
     is_expired = (not is_sl) and bool(e.get("expired_closed"))
     is_be = (not is_sl) and (not is_expired) and (
-        ct == "BE_PROTECTED"
+        ct in ("BE_PROTECTED", "TRAILING_100_BE")
         or (bool(e.get("be_closed") or e.get("be_protected")) and eff_rw <= 0.0)
         or (has_closed_flag and (-0.5 <= eff_rw < 0.0))
     )
@@ -334,19 +350,16 @@ def classify_episode_by_actual_flags(e):
         and (("realized_weighted_pct" in e) or exit_p > 0)
         and eff_rw <= 0.0
     )
-    raw_win_closed = bool(
-        e.get("tp3_completed")
-        or e.get("trailing_closed")
-        or (e.get("closed_alerted") and eff_rw > 0.0)
-    )
-    trailing_closed = bool(
+    realized_saved = eff_rw
+    is_profit_closed = bool(
         (not is_sl)
         and (not is_expired)
         and (not is_be)
         and (not has_explicit_nonpos_rw)
-        and ((eff_rw > 0.0) or tp2)
-        and raw_win_closed
+        and bool(e.get("trailing_closed") or e.get("tp3_completed") or e.get("closed_alerted"))
+        and ((realized_saved > 0.0) or (realized_saved == 0.0 and tp2))
     )
+    trailing_closed = is_profit_closed
     is_closed = bool(is_sl or is_expired or is_be or trailing_closed or has_closed_flag)
     legacy_closed = (not is_sl) and (not is_expired) and (not is_be) and (not trailing_closed) and is_closed
 
@@ -359,6 +372,7 @@ def classify_episode_by_actual_flags(e):
         "expired": is_expired,
         "be": is_be,
         "legacy_closed": legacy_closed,
+        "is_profit_closed": is_profit_closed,
         "trailing_closed": trailing_closed,
         "is_closed": is_closed,
         "is_active": not is_closed,
@@ -499,7 +513,7 @@ def main():
     # 확정 마감 모수(전체 마감 건수) 기반 승률 교정 + 진행 중 TP2+ 확보 건수 별도 분리
     closed_eps = [(e, c) for e, c in weekly_eps if c["is_closed"]]
     closed_total_cnt = len(closed_eps)
-    closed_profit_cnt = sum(1 for e, c in closed_eps if c["trailing_closed"] and calc_weighted_realized_pct(e, c) > 0)
+    closed_profit_cnt = sum(1 for e, c in closed_eps if c["is_profit_closed"] and calc_weighted_realized_pct(e, c) > 0.0)
     active_tp2_cnt = sum(1 for _, c in weekly_eps if c["is_active"] and c["tp2"])
     win_rate = round((closed_profit_cnt / closed_total_cnt) * 100.0, 1) if closed_total_cnt > 0 else 0.0
 
@@ -536,7 +550,7 @@ def main():
         if tk not in track_stats:
             track_stats[tk] = [0, 0, 0, [], 0]
         track_stats[tk][0] += 1
-        if c["trailing_closed"] and calc_weighted_realized_pct(e, c) > 0:
+        if c["is_profit_closed"] and calc_weighted_realized_pct(e, c) > 0.0:
             track_stats[tk][1] += 1
         if c["sl"]:
             track_stats[tk][2] += 1
@@ -548,7 +562,7 @@ def main():
         [
             (e, c, calc_weighted_realized_pct(e, c))
             for e, c in closed_eps
-            if (not c["sl"]) and (not c["expired"]) and calc_weighted_realized_pct(e, c) > 0
+            if c["is_profit_closed"] and calc_weighted_realized_pct(e, c) > 0.0
         ],
         key=lambda x: (x[2], x[1]["fav"]),
         reverse=True,
@@ -608,11 +622,15 @@ def main():
             max_h = to_float(b.get("max_high_price"))
             fav_pct = c["fav"]
             h_tag = "[장기] " if (b.get("is_long_term") or b.get("track_type") == "TRACK_D") else ""
-            stage = (
-                "3차35%·트레일링마감"
-                if c["tp3"]
-                else ("TP1방어선마감" if c["tp2"] else ("본절보호마감(BE)" if c.get("be") else "익절마감"))
-            )
+            is_s100_b = (str(b.get("trailing_mode") or "").upper() == "SIMPLE_100") or str(b.get("close_type") or "").upper().startswith("TRAILING_100_")
+            if is_s100_b:
+                stage = "100%트레일링마감"
+            else:
+                stage = (
+                    "3차35%·트레일링마감"
+                    if c["tp3"]
+                    else ("TP1방어선마감" if c["tp2"] else ("본절보호마감(BE)" if c.get("be") else "익절마감"))
+                )
             lines.append(
                 f"{idx}. {h_tag}${base} ({sym}): 진입 {fmt_price(entry_p)} → 최고 {fmt_price(max_h)} (최고 +{fav_pct:.1f}% | 실현 {w_pct:+.2f}% | {stage})"
             )
@@ -628,11 +646,18 @@ def main():
             max_h = to_float(b.get("max_high_price"))
             fav_pct = c["fav"]
             h_tag = "[장기] " if (b.get("is_long_term") or b.get("track_type") == "TRACK_D") else ""
-            stage = (
-                "3차35%·트레일링중"
-                if c["tp3"]
-                else ("2차안착·TP1방어중" if c["tp2"] else "1차돌파·방어추적중")
-            )
+            if str(b.get("trailing_mode") or "").upper() == "SIMPLE_100":
+                stage = (
+                    "TP3돌파·100%트레일링중"
+                    if c["tp3"]
+                    else ("TP2돌파·100%트레일링중" if c["tp2"] else "TP1발동·100%트레일링중")
+                )
+            else:
+                stage = (
+                    "3차35%·트레일링중"
+                    if c["tp3"]
+                    else ("2차안착·TP1방어중" if c["tp2"] else "1차돌파·방어추적중")
+                )
             lines.append(
                 f"{idx}. {h_tag}${base} ({sym}): 진입 {fmt_price(entry_p)} → 장중최고 {fmt_price(max_h)} (최고 +{fav_pct:.1f}% | {stage})"
             )
@@ -645,7 +670,7 @@ def main():
         )
         plc_wins = sum(
             1 for _, c, p, _, _ in past_long_closed
-            if (not (c["sl"] or p < -0.5)) and (not (c.get("be") or (-0.5 <= p <= 0.0))) and p > 0.0
+            if c["is_profit_closed"] and p > 0.0
         )
         plc_be_note = f" · 본절 {plc_be}건" if plc_be > 0 else ""
         plc_items = ", ".join(
@@ -691,9 +716,14 @@ def main():
     dna_line = _load_dna_summary_line()
     if dna_line:
         lines.append(dna_line)
-    lines.append(
-        "• 운용 원칙: 단기·장기 분리 3파동 계단식 방어선 및 레짐 연동 트레일링 자동 정산 적용."
-    )
+    if bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True)):
+        lines.append(
+            "• 운용 원칙: 단기(-6% SL · TP1 발동 100% 트레일링 10%) · 장기(-20% 1H/-23% 비상 · TP1 발동 100% 트레일링 15%) | 부분 익절 없이 대시세 전량 추격."
+        )
+    else:
+        lines.append(
+            "• 운용 원칙: 단기·장기 분리 3파동 계단식 방어선 및 레짐 연동 트레일링 자동 정산 적용."
+        )
 
     if candidates:
         top_mkt = candidates[:3]

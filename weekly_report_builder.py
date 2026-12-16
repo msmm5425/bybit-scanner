@@ -307,10 +307,10 @@ def _is_profitable_non_sl_record(rec):
     """TOP 3 / Peak 후보 자격: 손절(SL)·방어선 손절·무효 만료 종목 철저 배제"""
     if not isinstance(rec, dict):
         return False
-    if rec.get("sl_alerted") or rec.get("defense_gap_sl"):
+    if rec.get("sl_alerted") or rec.get("defense_gap_sl") or rec.get("trailing_reduced_sl"):
         return False
     close_type = str(rec.get("close_type") or "").upper()
-    if close_type in ("SL", "DEFENSE_GAP_SL", "SL_TRAILING"):
+    if close_type in ("SL", "DEFENSE_GAP_SL", "SL_TRAILING", "TRAILING_100_REDUCED_SL"):
         return False
     tp1 = bool(rec.get("tp1_hit"))
     tp2 = bool(rec.get("tp2_hit"))
@@ -319,8 +319,10 @@ def _is_profitable_non_sl_record(rec):
     if rec.get("expired_closed") and not (tp1 or tp2 or tp3 or locked):
         return False
     mfe = max(to_float(rec.get("max_favorable_pct"), 0.0), to_float(rec.get("peak_pct"), 0.0))
-    if rec.get("be_closed") and not (tp2 or tp3 or locked or mfe >= 12.0):
+    if (rec.get("be_closed") or close_type == "TRAILING_100_BE") and not (tp2 or tp3 or locked or mfe >= 12.0):
         return False
+    if close_type == "TRAILING_100_PROFIT" and to_float(rec.get("realized_weighted_pct"), 0.0) > 0.0:
+        return True
     return bool(tp2 or tp3 or locked or (tp1 and mfe >= 6.0) or mfe >= 10.0)
 
 

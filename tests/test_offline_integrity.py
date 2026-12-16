@@ -844,6 +844,11 @@ class TestOfflineIntegrity(unittest.TestCase):
         import position_tracker
         import weekly_report
 
+        with mock.patch.object(config, "USE_SIMPLE_TRAILING_100", False):
+            self._run_legacy_position_tracker_wave_defenses_and_trump_simulation(config, position_tracker, weekly_report)
+
+    def _run_legacy_position_tracker_wave_defenses_and_trump_simulation(self, config, position_tracker, weekly_report):
+
         tp_params = {
             "tp1_min_pct": 6.5, "tp2_min_pct": 12.0, "tp3_min_pct": 19.5,
             "trail_drop_pct": 5.5, "long_trail_drop_pct": 12.0,
@@ -1339,7 +1344,7 @@ class TestOfflineIntegrity(unittest.TestCase):
 
         # 3) COUNTER_TREND_ONLY 시 Track D 미호출 및 Track G 상시 허용 검증
         coin_ct_g = {
-            "symbol": "GTRIGGERUSDT", "price": 1.009, "change_24h": 4.0,
+            "symbol": "GTRIGGERUSDT", "price": 1.006, "change_24h": 4.0,
             "turnover_m": 10.0, "oi_m": 2.6, "funding_pct": -0.025,
             "index_price": 1.012, "basis_pct": -0.30, "spread_pct": 0.05, "funding_interval_h": 4,
         }
@@ -1354,12 +1359,12 @@ class TestOfflineIntegrity(unittest.TestCase):
             g_l.append(min(prev_px, base_px) - 0.0015)
             g_v.append(1000.0)
         g_o += [1.0015, 0.9985, 1.0010]
-        g_c += [0.9985, 1.0010, 1.0090]
-        g_h += [1.0020, 1.0020, 1.0100]
+        g_c += [0.9985, 1.0010, 1.0060]
+        g_h += [1.0020, 1.0020, 1.0070]
         g_l += [0.9975, 0.9980, 1.0005]
         g_v += [800.0, 1100.0, 3000.0]
         df15_g = pd.DataFrame({"timestamp": [i * 900_000 for i in range(n_g)], "open": g_o, "high": g_h, "low": g_l, "close": g_c, "volume": g_v})
-        df1h_g = _make_df(80, base=0.95, step=0.0006, last_close=1.009, last_high=1.012)
+        df1h_g = _make_df(80, base=0.95, step=0.0006, last_close=1.006, last_high=1.010)
 
         def _g_router(sym, interval="15", limit=120):
             if interval == "15":
@@ -1374,6 +1379,10 @@ class TestOfflineIntegrity(unittest.TestCase):
             "score_adj": 0, "market_cap_m": 20.0, "oi_mc_pct": 13.0, "turn_mc_pct": 50.0,
             "ls_source": "OKX", "top_ls": 1.4, "retail_ls": 0.85, "ls_divergence": 1.65, "reasons": [],
         }
+        neutral_of = {
+            "data_ok": False, "state": "NEUTRAL", "veto_long_entry": False,
+            "alert_short_attack": False, "score_adj": 0, "summary_badge": "⚪중립", "reason": "",
+        }
         with (
             mock.patch.object(analyzer, "fetch_klines", side_effect=_g_router),
             mock.patch.object(analyzer, "_fetch_1d_and_1w", return_value=(df1d_base.copy(), df1w_base.copy())),
@@ -1382,6 +1391,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             mock.patch.object(analyzer, "_evaluate_weekly_daily_pro_filter", return_value={"allow": True, "score_adj": 0, "reasons": [], "htf_tag": "1D강세"}),
             mock.patch.object(analyzer, "fetch_smart_money_ls_ratio", return_value=None),
             mock.patch.object(analyzer.postmortem, "get_setup_penalty", return_value=0),
+            mock.patch.object(analyzer.orderflow_shield, "evaluate_orderflow_shield", return_value=neutral_of),
         ):
             res_g = analyzer.analyze_symbol(
                 coin_ct_g,
@@ -1410,6 +1420,17 @@ class TestOfflineIntegrity(unittest.TestCase):
         import scanner
         import state_manager
         import weekly_report
+
+        with mock.patch.object(config, "USE_SIMPLE_TRAILING_100", False):
+            self._run_step1_hotfixes_legacy(
+                analyzer, binance_analyzer, config, position_tracker,
+                post_templates, scanner, state_manager, weekly_report,
+            )
+
+    def _run_step1_hotfixes_legacy(
+        self, analyzer, binance_analyzer, config, position_tracker,
+        post_templates, scanner, state_manager, weekly_report,
+    ):
 
         tp_params = {
             "tp1_min_pct": 6.5, "tp2_min_pct": 12.0, "tp3_min_pct": 19.5,
@@ -1754,6 +1775,10 @@ class TestOfflineIntegrity(unittest.TestCase):
         def _ov_router(s, interval="15", limit=120):
             return df15_ov.copy() if interval == "15" else df1h_ov.copy()
 
+        neutral_of_ov = {
+            "data_ok": False, "state": "NEUTRAL", "veto_long_entry": False,
+            "alert_short_attack": False, "score_adj": 0, "summary_badge": "⚪중립", "reason": "",
+        }
         with (
             mock.patch.object(analyzer, "fetch_klines", side_effect=_ov_router),
             mock.patch.object(analyzer, "_fetch_1d_and_1w", return_value=(df1d_ov.copy(), df1d_ov.copy())),
@@ -1765,6 +1790,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             mock.patch.object(analyzer.wave_engine, "evaluate_wave_bonus", return_value=(0, "")),
             mock.patch.object(analyzer, "fetch_smart_money_ls_ratio", return_value=None),
             mock.patch.object(analyzer.postmortem, "get_setup_penalty", return_value=0),
+            mock.patch.object(analyzer.orderflow_shield, "evaluate_orderflow_shield", return_value=neutral_of_ov),
         ):
             r_cool = analyzer.analyze_symbol(_ov_coin(15.0), oi_snapshot_prev={"price": 1.00, "oi_m": 2.0}, market_regime={"gate_mode": "OPEN", "macro_regime": "BTC_BULL_MACRO", "btc_1h_pct": 0.5, "btc_4h_pct": 1.0}, scan_long_term=False, min_score_short=88, min_score_long=88)
             r_hot = analyzer.analyze_symbol(_ov_coin(25.7), oi_snapshot_prev={"price": 1.00, "oi_m": 2.0}, market_regime={"gate_mode": "OPEN", "macro_regime": "BTC_BULL_MACRO", "btc_1h_pct": 0.5, "btc_4h_pct": 1.0}, scan_long_term=False, min_score_short=88, min_score_long=88)

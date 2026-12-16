@@ -2,6 +2,7 @@ import re
 import html
 import urllib.parse
 
+import config as cfg
 from config import (
     FIXED_SL_PCT,
     LONGTERM_SL_PCT,
@@ -167,6 +168,33 @@ def _build_supply_overlay_line(res):
     return f"• 수급심층: {' | '.join(parts)}" if parts else ""
 
 
+def _build_orderflow_line(res):
+    of_data = res.get("orderflow")
+    if not isinstance(of_data, dict) or not of_data.get("data_ok"):
+        return ""
+    parts = []
+    fb = of_data.get("fut_taker_buy_pct")
+    sb = of_data.get("spot_taker_buy_pct")
+    badge = str(of_data.get("summary_badge") or "⚪중립")
+    if fb is not None and sb is not None:
+        parts.append(f"선물 매수 {to_float(fb):.0f}% / 현물 매수 {to_float(sb):.0f}%({badge})")
+    elif fb is not None:
+        parts.append(f"선물 매수 {to_float(fb):.0f}%({badge})")
+    elif sb is not None:
+        parts.append(f"현물 매수 {to_float(sb):.0f}%({badge})")
+
+    oi_q_chg = of_data.get("oi_15m_qty_chg_pct")
+    oi_ts = str(of_data.get("oi_ts_kst") or "")
+    if oi_q_chg is not None:
+        ts_sfx = f"({oi_ts})" if oi_ts else ""
+        parts.append(f"15m OI수량 {to_float(oi_q_chg):+.1f}%{ts_sfx}")
+
+    st_u = str(of_data.get("state") or "NEUTRAL").upper()
+    short_lvl = "🔴높음" if st_u == "STRONG_SHORT_ATTACK" else ("🟠주의" if st_u in ("CROWDED_LONG_TRAP", "SPOT_DISTRIBUTION") else "🟢낮음")
+    parts.append(f"숏압력 {short_lvl}")
+    return f"• 오더플로우: {' | '.join(parts)}" if parts else ""
+
+
 def build_briefing_message(res, now_str=""):
     base = res.get("base_coin") or res.get("base") or ""
     symbol = res.get("symbol", "")
@@ -211,27 +239,57 @@ def build_briefing_message(res, now_str=""):
         else "터치시 -2% 완충(-3.5%비상) → 안착·+10.5%시 본절+0.5%"
     )
 
+    f_iv_h = to_float(res.get("funding_interval_h"), 8.0)
+    f_8h = to_float(
+        res.get("funding_8h_pct"),
+        round(fund * (8.0 / max(f_iv_h, 1.0)), 4) if f_iv_h > 0 else fund,
+    )
+    if 0.0 < f_iv_h < 8.0:
+        fund_str = f"{fund:+.4f}%({f_iv_h:g}h·8H {f_8h:+.3f}%)"
+    else:
+        fund_str = f"{fund:+.4f}%"
+
     lines = [
         f"{title} ${base} ({symbol})",
         f"📌 포지션 구분: 【{horizon}】 | 종합점수: {score}점 | 레짐: {regime_label}",
         f"🕒 포착 시각: {now_str}",
         f"• 현재가: {fmt_price(price)} USDT (24h {chg:+.2f}%)",
-        f"• 수급: 거래대금 {turn_m:.1f}M | OI {oi_m:.1f}M (비중 {oi_ratio:.0f}%) | 펀딩 {fund:+.4f}%",
+        f"• 수급: 거래대금 {turn_m:.1f}M | OI {oi_m:.1f}M (비중 {oi_ratio:.0f}%) | 펀딩 {fund_str}",
     ]
     overlay_line = _build_supply_overlay_line(res)
     if overlay_line:
         lines.append(overlay_line)
+    of_line = _build_orderflow_line(res)
+    if of_line:
+        lines.append(of_line)
 
-    lines.extend([
-        f"• 멀티프레임: {htf} | 15m RSI6 {rsi15:.1f} · J {kdj15:.1f}{ppo_str}",
-        "",
-        f"🎯 [{'장기 포지션 매매 전략 가이드' if is_long else '매매 전략 가이드'}]",
-        f"• 진입 구간: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT",
-        f"• 손절가(SL): {fmt_price(sl_p)} USDT (-{sl_pct}% | {sl_note})",
-        f"• 1차 구간(TP1·2단계방어): {fmt_price(tps[0])} USDT (+{to_float(tp_pcts[0]):.1f}% | {tp_labels[0]} · {tp1_rule})",
-        f"• 2차 구간(TP2·전량 홀딩): {fmt_price(tps[1])} USDT (+{to_float(tp_pcts[1]):.1f}% | {tp_labels[1]} · 돌파시 방어선 TP1({fmt_price(tps[0])}) 상향 고정)",
-        f"• 3차 목표(TP3·{tp3_part}% 익절): {fmt_price(tps[2])} USDT (+{to_float(tp_pcts[2]):.1f}% | {tp_labels[2]} · 방어선 TP2 상향 & 잔여 {rem_part}% 고점 -{trail_str}% 트레일링)",
-    ])
+    if bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True)):
+        cb_pct = float(
+            getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0)
+            if is_long
+            else getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0)
+        )
+        cb_str = f"{cb_pct:g}%"
+        lines.extend([
+            f"• 멀티프레임: {htf} | 15m RSI6 {rsi15:.1f} · J {kdj15:.1f}{ppo_str}",
+            "",
+            f"🎯 [{'장기 포지션 매매 전략 가이드' if is_long else '매매 전략 가이드'}]",
+            f"• 진입 구간: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT",
+            f"• 초기 손절가(SL): {fmt_price(sl_p)} USDT (-{sl_pct}% | Bybit SL 예약)",
+            f"• 100% 트레일링 스탑 (Bybit 예약): 발동가(TP1) {fmt_price(tps[0])} (+{to_float(tp_pcts[0]):.1f}%) | 콜백 {cb_str} (부분 익절 없음 · 전량 추격)",
+            f"• 참고 저항선: TP1 {fmt_price(tps[0])} (+{to_float(tp_pcts[0]):.1f}%) · TP2 {fmt_price(tps[1])} (+{to_float(tp_pcts[1]):.1f}%) · TP3 {fmt_price(tps[2])} (+{to_float(tp_pcts[2]):.1f}%)",
+        ])
+    else:
+        lines.extend([
+            f"• 멀티프레임: {htf} | 15m RSI6 {rsi15:.1f} · J {kdj15:.1f}{ppo_str}",
+            "",
+            f"🎯 [{'장기 포지션 매매 전략 가이드' if is_long else '매매 전략 가이드'}]",
+            f"• 진입 구간: {fmt_price(e_low)} ~ {fmt_price(e_high)} USDT",
+            f"• 손절가(SL): {fmt_price(sl_p)} USDT (-{sl_pct}% | {sl_note})",
+            f"• 1차 구간(TP1·2단계방어): {fmt_price(tps[0])} USDT (+{to_float(tp_pcts[0]):.1f}% | {tp_labels[0]} · {tp1_rule})",
+            f"• 2차 구간(TP2·전량 홀딩): {fmt_price(tps[1])} USDT (+{to_float(tp_pcts[1]):.1f}% | {tp_labels[1]} · 돌파시 방어선 TP1({fmt_price(tps[0])}) 상향 고정)",
+            f"• 3차 목표(TP3·{tp3_part}% 익절): {fmt_price(tps[2])} USDT (+{to_float(tp_pcts[2]):.1f}% | {tp_labels[2]} · 방어선 TP2 상향 & 잔여 {rem_part}% 고점 -{trail_str}% 트레일링)",
+        ])
     if reasons:
         lines.append("\n🔍 [포착 근거]")
         for r in reasons:
@@ -408,6 +466,15 @@ def build_x_hook_triplet(res):
              "resistance breakout fueled by heavy negative funding shorts"),
         ], symbol)
     if track_type == "TRACK_C":
+        if str(res.get("sub_strategy") or "").upper() == "C_ATR":
+            return _pick_triplet([
+                ("강한 1파 상승 후 20EMA 정석 눌림 지지! 추세 재가속 2파 초입 포착",
+                 "力強い第1波上昇後の20EMA押し目サポートからの第2波反発初動シグナル",
+                 "classic ATR-normalized pullback bouncing off the 20 EMA into wave two"),
+                ("건강한 거래량 건조 눌림 마무리! 20EMA 위 반등 양봉으로 2차 파동 시동",
+                 "健全な出来高減少の押し目を終え、20EMA上での反発陽線で第2波始動",
+                 "healthy low-volume trend pullback reclaiming momentum above the 20 EMA"),
+            ], symbol)
         return _pick_triplet([
             ("급등 대장주 핵심 눌림목 지지 후 2차 파동 시도중",
              "急騰リーダー銘柄の重要押し目サポートからの第2波上昇シグナル",
@@ -420,6 +487,15 @@ def build_x_hook_triplet(res):
              "5m market structure shift launching wave two from support"),
         ], symbol)
     if track_type == "TRACK_B":
+        if str(res.get("sub_strategy") or "").upper() == "B_HTF":
+            return _pick_triplet([
+                ("24H 전고점 직하 압착 · Higher Low 에너지 응축 돌파 선취매 포착",
+                 "24時間高値直下での圧縮と安値切り上げからのブレイク先回りシグナル",
+                 "tight coil beneath the 24H high with higher lows priming a breakout"),
+                ("고점 매물대 바로 아래서 거래량 싣고 압착 중인 24H 돌파 선취매 타점",
+                 "高値抵抗帯の直下で出来高を伴い圧縮する24時間高値先回りシグナル",
+                 "high-tight flag coiling directly beneath 24H resistance with volume"),
+            ], symbol)
         return _pick_triplet([
             ("거래량이 살아나면서 24H 전고점 돌파 시도중",
              "出来高の急増を伴う24時間高値ブレイクアウトシグナル",

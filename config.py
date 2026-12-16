@@ -93,6 +93,44 @@ LONG_STAGE2_MFE = 35.0
 LONG_STAGE2_LOCK_PCT = 15.0
 LONG_TP3_PARTIAL_WEIGHT = 0.35
 
+# --- 100% 전량 트레일링 스탑 (Bybit 20초 Set & Forget 1:1 동기화) ---
+USE_SIMPLE_TRAILING_100 = True              # True: TP1 발동 100% 전량 트레일링 / False: 기존 다단계 복귀
+SHORT_TRAILING_CALLBACK_PCT = 10.0          # 단기 콜백 10.0% (TP1 +8% 터치 시 -2.8%, +11.2% 본절, 대시세 전량 추격)
+LONG_TRAILING_CALLBACK_PCT = 15.0           # 장기 콜백 15.0% (TP1 +20% 터치 시 +2.0% 즉시 수익 잠금)
+LONGTERM_EMERGENCY_SL_PCT = 23.0            # 장기 초기 SL(-20% 1H 종가) 대기 중 급락 비상 하드스탑(-23%)
+
+# --- Tier 1: 데이터 정규화 & Track G / 평탄봉 필터 ---
+TRACK_G_FUNDING_8H_MAX_PCT = -0.035         # 8시간 환산 펀딩비 <= -0.035% (퍼센트 단위!)
+TRACK_G_RAW_FUNDING_MAX_PCT = -0.008        # 1시간 주기 미세 노이즈 방지용 원시 펀딩 상한 (퍼센트 단위!)
+TRACK_G_MAX_RSI6 = 68.0                     # Track G 과열 추격 차단
+TRACK_G_MAX_MA20_DISP_PCT = 4.2
+MAX_FLAT_BAR_PCT = 10.0                     # 최근 50봉 평탄봉(high == low) 10% 초과 시 차단
+
+# --- Tier 1: Long-Only 오더플로우 방패 (orderflow_shield.py) ---
+ENABLE_ORDERFLOW_SHIELD = True              # 입구 Anti-Long Veto & 현물 주도 가산
+ENABLE_ORDERFLOW_PROFIT_SHIELD = True       # 보유 고수익권 숏 공격 감지
+ORDERFLOW_PROFIT_SHIELD_MODE = "ALERT_ONLY" # "ALERT_ONLY": 10%/15% 트레일링 유지 + 참고 경보만 / "TIGHTEN": 방어선 축소
+ORDERFLOW_CACHE_TTL_SEC = 180               # 3분 메모리 캐시
+ORDERFLOW_OI_MAX_STALE_SEC = 1800           # OI 데이터 30분 초과 지연 시 무효화
+ORDERFLOW_SHORT_OI_MIN_PCT = 0.8            # 15m 코인수량 OI 증가 임계치 (%)
+ORDERFLOW_FUT_SELL_MAX_BUY_PCT = 43.0       # 선물 시장가 매수 43% 이하 = 매도 주도
+ORDERFLOW_SPOT_SELL_MAX_BUY_PCT = 44.0      # 현물 시장가 매수 44% 이하 = 매도 주도
+ORDERFLOW_CROWDED_LONG_PCT = 70.0           # 개미 계정 롱 비중 70% 이상 = 과밀
+ORDERFLOW_SPOT_BULL_MIN_PCT = 60.0          # 현물 주도 매집 기준 (%)
+ORDERFLOW_HIGH_PROFIT_SHORT_PCT = 25.0      # 단기 숏 공격 참고 경보 최소 수익률 (%)
+ORDERFLOW_HIGH_PROFIT_LONG_PCT = 50.0       # 장기 숏 공격 참고 경보 최소 수익률 (%)
+
+# --- Tier 2: 사각지대 확장 (B_HTF / C_ATR / 진성박스 / 스텔스매집) ---
+ENABLE_TRACK_B_HTF = True
+B_HTF_MIN_TURNOVER_M = 3.0                  # 초박형 잡알트(225K~1.3M) 차단 + 초입 대어 포착
+B_HTF_MIN_OI_M = 0.8
+B_HTF_MIN_OI_RATIO_PCT = 12.0
+B_HTF_BEAR_SCORE_CUT = 92
+ENABLE_TRACK_C_ATR = True
+C_ATR_BEAR_MIN_RS_PCT = 3.0                 # 1단 하락장 C_ATR 최소 BTC 대비 4H 상대강도 (%)
+ENABLE_TRUE_BOX_BONUS = True
+ENABLE_STEALTH_ACCUM_BONUS = True
+
 # STEP 1 / STEP 4 전환 스위치: 개별 익절 리플레이 영상 자동 발송 기본 비활성화 (Top3·주간 합본 전환 준비)
 AUTO_SEND_SINGLE_PROFIT_VIDEO = False
 
