@@ -119,7 +119,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
 
         # 1a) Bybit instruments-info fundingInterval=60(분) -> 1.0h 정규화 & 8H 환산
         inst_items = [
-            {"symbol": f"COIN{i}USDT", "quoteCoin": "USDT", "status": "Trading", "contractType": "LinearPerpetual", "fundingInterval": 480}
+            {"symbol": f"ALTX{i}USDT", "quoteCoin": "USDT", "status": "Trading", "contractType": "LinearPerpetual", "fundingInterval": 480}
             for i in range(90)
         ] + [
             {"symbol": "ONEHRUSDT", "quoteCoin": "USDT", "status": "Trading", "contractType": "LinearPerpetual", "fundingInterval": 60},
@@ -797,7 +797,15 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
         bbw = pd.Series([6.0] * 75 + [2.0] * 25)
         ok_box, note_box = analyzer._check_true_box_breakout(df_box, atr14_15m=0.015, bb_width_pct=bbw)
         self.assertTrue(ok_box)
-        self.assertIn("24봉", note_box)
+        self.assertIn("48봉", note_box)
+
+        # 28봉 전(idx=71)까지 급등 후 최근 24봉 진성 박스 -> 60/48/36봉 스킵하고 24봉 정확히 탐색!
+        df_box_24 = df_box.copy()
+        df_box_24.loc[71, "high"] = 1.35
+        df_box_24.loc[71, "close"] = 1.30
+        ok_box_24, note_box_24 = analyzer._check_true_box_breakout(df_box_24, atr14_15m=0.015, bb_width_pct=bbw)
+        self.assertTrue(ok_box_24)
+        self.assertIn("24봉", note_box_24)
 
         # 1회성 V자 반등 (상단 터치 1회, 왕복 1회) -> 미가산!
         v_c = [1.04 - i * 0.003 for i in range(12)] + [1.004 + i * 0.003 for i in range(12)] + [1.055]
@@ -841,6 +849,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             mock.patch.object(analyzer, "_evaluate_supply_overlay", return_value=ov_m),
             mock.patch.object(analyzer, "_evaluate_weekly_daily_pro_filter", return_value={"allow": True, "score_adj": 0, "reasons": [], "htf_tag": "1D"}),
             mock.patch.object(analyzer, "_calc_1h_air_pocket_ok", return_value=True),
+            mock.patch.object(analyzer, "_calc_rsi", return_value=pd.Series([52.0] * 98 + [58.0, 62.0])),
             mock.patch.object(analyzer, "_check_true_box_breakout", return_value=(True, "진성 박스")),
             mock.patch.object(analyzer, "_check_stealth_accum", return_value=(True, "스텔스 매집")),
             mock.patch.object(analyzer.wave_engine, "evaluate_wave_bonus", return_value=(0, "")),
@@ -1054,7 +1063,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
         tp_params = {"tp1_min_pct": 8.0, "tp2_min_pct": 15.0, "tp3_min_pct": 22.0}
 
         # 19a) 비겹침: post_confirm(15m)과 post_1m이 겹치는 구간은 중복 시뮬레이션 금지
-        item_ov = {
+        base_item_19 = {
             "symbol": "NOOVUSDT", "track_type": "TRACK_A", "is_long_term": False,
             "created_at": t_base - 60, "entry_price": 1.0, "initial_stop_price": 0.94,
             "stop_price": 1.00, "sl_pct": 6, "tps": [1.08, 1.15, 1.25],
@@ -1062,6 +1071,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             "trailing_armed_ts_ms": t_ms, "last_closed_bar_ts_ms": t_ms,
             "max_high_price": 1.111111, "trail_confirmed_high": 1.111111, "trail_confirmed_stop": 1.00,
         }
+        item_ov = copy.deepcopy(base_item_19)
         # 15m 봉이 t_ms+60s~t_ms+960s와 겹치며 가짜 저가 0.80 보유 (포함되면 청산되지만 비겹침 규칙으로 배제되어야 함!)
         df_15m_ov = pd.DataFrame({
             "timestamp": [t_ms + 60_000], "open": [1.05], "high": [1.10], "low": [0.80], "close": [1.06], "volume": [500.0],
@@ -1078,7 +1088,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
         self.assertFalse(bool(item_ov.get("closed_alerted")))
 
         # 19b) 양봉 경로 (O=1.02, L=0.98, H=1.15, C=1.12, 기존 방어선 1.00) -> L 먼저 체크되어 1.00 체결!
-        item_bull = copy.deepcopy(item_ov)
+        item_bull = copy.deepcopy(base_item_19)
         df_1m_bull = pd.DataFrame({
             "timestamp": [t_ms + 60_000], "open": [1.02], "high": [1.15], "low": [0.98], "close": [1.12], "volume": [200.0],
         })
@@ -1091,7 +1101,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
         self.assertAlmostEqual(item_bull.get("exit_price"), 1.00, places=4)
 
         # 19c) 음봉 경로 (O=1.10, H=1.20, L=1.06, C=1.07, 10% 콜백 -> 갱신 방어선 1.08) -> H 갱신 후 L<=1.08 체결!
-        item_bear = copy.deepcopy(item_ov)
+        item_bear = copy.deepcopy(base_item_19)
         df_1m_bear = pd.DataFrame({
             "timestamp": [t_ms + 60_000], "open": [1.10], "high": [1.20], "low": [1.06], "close": [1.07], "volume": [200.0],
         })
@@ -1463,7 +1473,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             with mock.patch.object(video_replay, "synth_voice_segment", return_value=(False, "skip")):
-                plan, _ = video_replay._build_profit_narration_plan(win_rec, 1.0, 2.85, t0 - 7200, td, lang="en")
+                plan = video_replay._build_profit_narration_plan(win_rec, 1.0, 2.85, t0 - 7200, td, lang="en")[0]
         self.assertIn("segments", plan)
         self.assertGreater(len(plan["segments"]), 0)
 
