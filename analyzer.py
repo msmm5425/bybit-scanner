@@ -126,11 +126,16 @@ def _calc_p75_tr_pct(df, lookback=72):
         return None
 
 
-def _compute_adaptive_trailing_callback(is_long, df_1h, df_1d=None, df_4h=None):
+def _compute_adaptive_trailing_callback(is_long, df_1h, df_1d=None, df_4h=None, market_cap_m=0.0):
     """
-    1안: 종목별 동적 트레일링 콜백 (Adaptive Chandelier · 횡보 돌파 직후 변동성 팽창 보정 · 0-API-Call).
-    - 단기: max(1H ATR, 1D ATR / 3.0) * 3.0 -> clip(7.0, 11.5) -> 0.5% 단위 반올림
-    - 장기: max(1D ATR, 4H ATR * 2.0) * 1.8 -> clip(12.0, 18.0) -> 0.5% 단위 반올림
+    트레일링 콜백 산출 (추가 API 호출 0회 · 3모드 우선순위):
+    1) ENABLE_ADAPTIVE_TRAILING_CALLBACK == True:
+       - 종목별 연속 동적 콜백 (단기 7.0~11.5% / 장기 12.0~18.0%, 0.5% 단위)
+    2) ENABLE_3TIER_FIXED_CALLBACK == True (현재 12월 말까지 기본 운용):
+       - 장기(Track D): 18.5% 고정
+       - 단기 저변동 대형주(시총 >= 500M USDT AND 실효 1H ATR <= 2.5%): 8.5% 고정
+       - 그 외 일반 단기: 11.5% 고정
+    3) 둘 다 False: 레거시 2단 고정 (단기 10.0% / 장기 15.0%)
     """
     step = max(0.1, float(getattr(cfg, "ADAPTIVE_CB_STEP_PCT", 0.5)))
 
@@ -139,51 +144,84 @@ def _compute_adaptive_trailing_callback(is_long, df_1h, df_1d=None, df_4h=None):
         snapped = round(clamped / step) * step
         return round(float(np.clip(snapped, lo, hi)), 1)
 
-    enable_adaptive = bool(getattr(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True))
+    def _calc_eff_1h_vol():
+        atr_1h = _calc_robust_atr_pct(df_1h, 14)
+        atr_1d = _calc_robust_atr_pct(df_1d, 14)
+        div_1d = max(0.5, float(getattr(cfg, "ADAPTIVE_SHORT_1D_DIVISOR", 3.0)))
+        if atr_1d is not None and atr_1d > 0.0:
+            floor_1h = atr_1d / div_1d
+            return max(atr_1h or 0.0, floor_1h), atr_1h, atr_1d, floor_1h, None
+        p75_1h = _calc_p75_tr_pct(df_1h, 72)
+        if atr_1h is None and p75_1h is None:
+            return None, None, None, None, None
+        return max(atr_1h or 0.0, p75_1h or 0.0), atr_1h, None, None, p75_1h
+
+    enable_adaptive = bool(getattr(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", False))
+    enable_3tier = bool(getattr(cfg, "ENABLE_3TIER_FIXED_CALLBACK", True))
+
     if is_long:
         long_def = float(getattr(cfg, "LONG_TRAILING_CALLBACK_PCT", 15.0))
         enable_long = bool(getattr(cfg, "ENABLE_ADAPTIVE_LONG_CALLBACK", True))
-        if not (enable_adaptive and enable_long):
-            return (long_def, f"고정 {long_def:g}%")
-        atr_1d = _calc_robust_atr_pct(df_1d, 14)
-        atr_4h = _calc_robust_atr_pct(df_4h, 14)
-        if atr_1d is None and atr_4h is None:
-            return (long_def, f"기본폴백 {long_def:g}%")
-        mult_4h = float(getattr(cfg, "ADAPTIVE_LONG_4H_MULT", 2.0))
-        mult_long = float(getattr(cfg, "ADAPTIVE_LONG_ATR_MULT", 1.8))
-        lo_long = float(getattr(cfg, "ADAPTIVE_LONG_CB_MIN_PCT", 12.0))
-        hi_long = float(getattr(cfg, "ADAPTIVE_LONG_CB_MAX_PCT", 18.0))
-        eff_1d = max(atr_1d or 0.0, (atr_4h or 0.0) * mult_4h)
-        cb = _round_step(eff_1d * mult_long, lo_long, hi_long)
-        d_s = f"{atr_1d:.1f}%" if atr_1d is not None else "-"
-        h4_s = f"{atr_4h:.1f}%" if atr_4h is not None else "-"
-        return (cb, f"1D ATR {d_s} · 4H {h4_s} -> {cb:g}%")
+        if enable_adaptive and enable_long:
+            atr_1d = _calc_robust_atr_pct(df_1d, 14)
+            atr_4h = _calc_robust_atr_pct(df_4h, 14)
+            if atr_1d is None and atr_4h is None:
+                return (long_def, f"기본폴백 {long_def:g}%")
+            mult_4h = float(getattr(cfg, "ADAPTIVE_LONG_4H_MULT", 2.0))
+            mult_long = float(getattr(cfg, "ADAPTIVE_LONG_ATR_MULT", 1.8))
+            lo_long = float(getattr(cfg, "ADAPTIVE_LONG_CB_MIN_PCT", 12.0))
+            hi_long = float(getattr(cfg, "ADAPTIVE_LONG_CB_MAX_PCT", 18.0))
+            eff_1d = max(atr_1d or 0.0, (atr_4h or 0.0) * mult_4h)
+            cb = _round_step(eff_1d * mult_long, lo_long, hi_long)
+            d_s = f"{atr_1d:.1f}%" if atr_1d is not None else "-"
+            h4_s = f"{atr_4h:.1f}%" if atr_4h is not None else "-"
+            return (cb, f"1D ATR {d_s} · 4H {h4_s} -> {cb:g}%")
+        if enable_3tier:
+            long_3t = round(float(getattr(cfg, "FIXED_LONG_CB_PCT", 18.5)), 1)
+            return (long_3t, f"3단 고정 장기 -> {long_3t:g}%")
+        return (long_def, f"고정 {long_def:g}%")
 
     short_def = float(getattr(cfg, "SHORT_TRAILING_CALLBACK_PCT", 10.0))
-    if not enable_adaptive:
-        return (short_def, f"고정 {short_def:g}%")
-    atr_1h = _calc_robust_atr_pct(df_1h, 14)
-    atr_1d = _calc_robust_atr_pct(df_1d, 14)
+    eff_1h, atr_1h, atr_1d, floor_1h, p75_1h = _calc_eff_1h_vol()
     div_1d = max(0.5, float(getattr(cfg, "ADAPTIVE_SHORT_1D_DIVISOR", 3.0)))
-    mult_short = float(getattr(cfg, "ADAPTIVE_SHORT_ATR_MULT", 3.0))
-    lo_short = float(getattr(cfg, "ADAPTIVE_SHORT_CB_MIN_PCT", 7.0))
-    hi_short = float(getattr(cfg, "ADAPTIVE_SHORT_CB_MAX_PCT", 11.5))
 
-    if atr_1d is not None and atr_1d > 0.0:
-        floor_1h = atr_1d / div_1d
-        eff_1h = max(atr_1h or 0.0, floor_1h)
+    if enable_adaptive:
+        mult_short = float(getattr(cfg, "ADAPTIVE_SHORT_ATR_MULT", 3.0))
+        lo_short = float(getattr(cfg, "ADAPTIVE_SHORT_CB_MIN_PCT", 7.0))
+        hi_short = float(getattr(cfg, "ADAPTIVE_SHORT_CB_MAX_PCT", 11.5))
+        if eff_1h is None:
+            return (short_def, f"기본폴백 {short_def:g}%")
         cb = _round_step(eff_1h * mult_short, lo_short, hi_short)
-        h1_val = atr_1h if atr_1h is not None else 0.0
-        basis = f"1H {h1_val:.1f}% · 1D체급 {atr_1d:.1f}%(÷{div_1d:g}={floor_1h:.1f}%) -> {cb:g}%"
-        return (cb, basis)
+        if atr_1d is not None and floor_1h is not None:
+            h1_val = atr_1h if atr_1h is not None else 0.0
+            return (cb, f"1H {h1_val:.1f}% · 1D체급 {atr_1d:.1f}%(÷{div_1d:g}={floor_1h:.1f}%) -> {cb:g}%")
+        return (cb, f"신규상장 1H {atr_1h or 0.0:.1f}% · 72h-p75 {p75_1h or 0.0:.1f}% -> {cb:g}%")
 
-    p75_1h = _calc_p75_tr_pct(df_1h, 72)
-    if atr_1h is None and p75_1h is None:
-        return (short_def, f"기본폴백 {short_def:g}%")
-    eff_1h = max(atr_1h or 0.0, p75_1h or 0.0)
-    cb = _round_step(eff_1h * mult_short, lo_short, hi_short)
-    basis = f"신규상장 1H {atr_1h or 0.0:.1f}% · 72h-p75 {p75_1h or 0.0:.1f}% -> {cb:g}%"
-    return (cb, basis)
+    if enable_3tier:
+        low_cb = round(float(getattr(cfg, "FIXED_SHORT_LOW_VOL_LARGE_CAP_CB_PCT", 8.5)), 1)
+        norm_cb = round(float(getattr(cfg, "FIXED_SHORT_NORMAL_CB_PCT", 11.5)), 1)
+        min_mc = float(getattr(cfg, "LARGE_CAP_MIN_MC_M", 500.0))
+        max_vol = float(getattr(cfg, "LOW_VOL_MAX_EFF_1H_ATR_PCT", 2.5))
+        mc_val = to_float(market_cap_m, 0.0)
+        eff_1h_cmp = round(eff_1h, 4) if eff_1h is not None else None
+        vol_s = f"{round(eff_1h, 2):g}%" if eff_1h is not None else "미확인"
+        mc_s = f"{mc_val:.0f}M" if mc_val > 0.0 else "미확인"
+        if mc_val >= min_mc and (eff_1h_cmp is not None) and (eff_1h_cmp <= max_vol):
+            return (
+                low_cb,
+                f"저변동 대형주(시총 {mc_s}≥{min_mc:g}M · 변동 {vol_s}≤{max_vol:g}%) -> {low_cb:g}%",
+            )
+        if mc_val >= min_mc and (eff_1h_cmp is not None) and (eff_1h_cmp > max_vol):
+            return (
+                norm_cb,
+                f"대형주 고변동(시총 {mc_s} · 변동 {vol_s}>{max_vol:g}%) -> 일반 단기 {norm_cb:g}%",
+            )
+        return (
+            norm_cb,
+            f"일반 단기(시총 {mc_s} · 변동 {vol_s}) -> {norm_cb:g}%",
+        )
+
+    return (short_def, f"고정 {short_def:g}%")
 
 
 def _safe_get_market_cap_m(symbol_or_base, allow_on_demand=False, turnover_m=0.0):
@@ -1098,7 +1136,7 @@ def analyze_symbol(
                         else "🐋 [장기 포지션 · 세력 대시세 매집 초입]"
                     )
                     cb_long, cb_basis_long = _compute_adaptive_trailing_callback(
-                        True, df_1h, df_1d=df_1d, df_4h=df_4h
+                        True, df_1h, df_1d=df_1d, df_4h=df_4h, market_cap_m=ov.get("market_cap_m", 0.0)
                     )
                     return {
                         "symbol": symbol,
@@ -1927,7 +1965,7 @@ def analyze_symbol(
     stop_price = round_price_sig(price * (1.0 - FIXED_SL_PCT / 100.0))
     final_htf_status = f"{best['htf_tag']} · {htf_status}" if best.get("htf_tag") else htf_status
     cb_short, cb_basis_short = _compute_adaptive_trailing_callback(
-        False, df_1h, df_1d=df_1d, df_4h=None
+        False, df_1h, df_1d=df_1d, df_4h=None, market_cap_m=ov_short.get("market_cap_m", 0.0)
     )
 
     return {

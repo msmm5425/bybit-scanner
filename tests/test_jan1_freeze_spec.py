@@ -1334,7 +1334,7 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
         self.assertIn("Track B (24H 돌파·S-R Flip): 총 2건 (수익마감 1건 vs 손절 1건 | 확정승률 50.0%", rep)
         self.assertIn("100%트레일링마감", rep)
         self.assertIn("TP2돌파·100%트레일링중", rep)
-        self.assertIn("단기(-6% SL · TP1 발동 100% 동적 트레일링 7~11.5%)", rep)
+        self.assertIn("단기(-6% SL · TP1 발동 100% 트레일링 저변동 대형주 8.5% / 일반 11.5%)", rep)
 
     # =========================================================================
     # 24. [F · state_manager 16종 필드 보존]

@@ -95,13 +95,21 @@ LONG_TP3_PARTIAL_WEIGHT = 0.35
 
 # --- 100% 전량 트레일링 스탑 (Bybit 20초 Set & Forget 1:1 동기화) ---
 USE_SIMPLE_TRAILING_100 = True              # True: TP1 발동 100% 전량 트레일링 / False: 기존 다단계 복귀
-SHORT_TRAILING_CALLBACK_PCT = 10.0          # 단기 콜백 10.0% (TP1 +8% 터치 시 -2.8%, +11.2% 본절, 대시세 전량 추격)
-LONG_TRAILING_CALLBACK_PCT = 15.0           # 장기 콜백 15.0% (TP1 +20% 터치 시 +2.0% 즉시 수익 잠금)
+SHORT_TRAILING_CALLBACK_PCT = 10.0          # 레거시·기본 단기 폴백 콜백 10.0% (기존 활성 보유 포지션 무사고 보호)
+LONG_TRAILING_CALLBACK_PCT = 15.0           # 레거시·기본 장기 폴백 콜백 15.0% (기존 활성 보유 포지션 무사고 보호)
 LONGTERM_EMERGENCY_SL_PCT = 23.0            # 장기 초기 SL(-20% 1H 종가) 대기 중 급락 비상 하드스탑(-23%)
 
-# --- 1안: 종목별 동적 트레일링 콜백 (Adaptive Chandelier · 변동성 팽창 보정) ---
-ENABLE_ADAPTIVE_TRAILING_CALLBACK = True    # True: 종목별 ATR 동적 콜백 / False: 기존 10%/15% 고정
-ENABLE_ADAPTIVE_LONG_CALLBACK = True        # False 시 장기는 기존 LONG_TRAILING_CALLBACK_PCT(15.0) 고정
+# --- 3단 고정 트레일링 콜백 (12월 말까지 실전 운용 · 기준 1: 시총 + 변동성 이중 판별 · 0-API-Call) ---
+ENABLE_3TIER_FIXED_CALLBACK = True          # True: 저변동 대형주 8.5% / 일반 단기 11.5% / 장기 18.5%
+FIXED_SHORT_LOW_VOL_LARGE_CAP_CB_PCT = 8.5  # 저변동 대형주 단기 (시총 >= 500M AND 실효 1H ATR <= 2.5%)
+FIXED_SHORT_NORMAL_CB_PCT = 11.5            # 일반 단기 고정 콜백
+FIXED_LONG_CB_PCT = 18.5                    # 장기(Track D) 고정 콜백
+LARGE_CAP_MIN_MC_M = 500.0                  # 대형주 최소 시가총액 기준 (M USDT)
+LOW_VOL_MAX_EFF_1H_ATR_PCT = 2.5            # 저변동 최대 실효 1H ATR 기준 (%)
+
+# --- 1안: 종목별 동적 트레일링 콜백 (Adaptive Chandelier · 1월 전환 대기용 1줄 스위치) ---
+ENABLE_ADAPTIVE_TRAILING_CALLBACK = False   # True 전환 시 7.0~11.5% / 12.0~18.0% 연속 동적 콜백 즉시 활성
+ENABLE_ADAPTIVE_LONG_CALLBACK = True        # False 시 장기는 기존 LONG_TRAILING_CALLBACK_PCT 고정
 ADAPTIVE_SHORT_CB_MIN_PCT = 7.0             # 단기 최소 콜백 (대형 저변동성 알트 본절 방어)
 ADAPTIVE_SHORT_CB_MAX_PCT = 11.5            # 단기 최대 콜백 (소형 급등 알트 변동성 팽창 흡수)
 ADAPTIVE_SHORT_ATR_MULT = 3.0               # eff_1h_atr * 3.0

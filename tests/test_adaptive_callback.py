@@ -41,10 +41,11 @@ def _make_tr_df(tr_pcts, base_close=100.0):
 
 class TestAdaptiveTrailingCallback(unittest.TestCase):
     def test_01_algo_low_vol_callback_and_tp1_net_profit(self):
-        """[1] 대형 저변동성 $ALGO: 1H 1.9% / 1D 5.1% -> 7.0% 콜백 + TP1(+8.0%) 후 반락 시 +0.29% 순수익 마감."""
+        """[1] 동적 콜백(1월 스위치) 대형 저변동성 $ALGO: 1H 1.9% / 1D 5.1% -> 7.0% 콜백 + TP1(+8.0%) 후 반락 시 +0.29% 순수익 마감."""
         df_1h = _make_tr_df([1.9] * 20)
         df_1d = _make_tr_df([5.1] * 20)
-        cb, basis = analyzer._compute_adaptive_trailing_callback(False, df_1h, df_1d=df_1d)
+        with mock.patch.object(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True):
+            cb, basis = analyzer._compute_adaptive_trailing_callback(False, df_1h, df_1d=df_1d)
         self.assertEqual(cb, 7.0)
         self.assertIn("1H 1.9%", basis)
         self.assertIn("1D체급 5.1%", basis)
@@ -94,10 +95,11 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
         self.assertTrue(any("-7%" in m for m in out.get("messages", [])))
 
     def test_02_init_squeeze_volatility_expansion_floor(self):
-        """[2] 횡보 스퀴즈 직후 급등주 $INIT: 1H 1.5% / 1D 11.4% -> 1D/3=3.8% 바닥선 작동으로 11.5% 산출."""
+        """[2] 동적 콜백(1월 스위치) 횡보 스퀴즈 직후 급등주 $INIT: 1H 1.5% / 1D 11.4% -> 1D/3=3.8% 바닥선 작동으로 11.5% 산출."""
         df_1h = _make_tr_df([1.5] * 20)
         df_1d = _make_tr_df([11.4] * 20)
-        cb, basis = analyzer._compute_adaptive_trailing_callback(False, df_1h, df_1d=df_1d)
+        with mock.patch.object(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True):
+            cb, basis = analyzer._compute_adaptive_trailing_callback(False, df_1h, df_1d=df_1d)
         self.assertEqual(cb, 11.5)
         self.assertIn("1D체급 11.4%", basis)
         self.assertIn("=3.8%", basis)
@@ -111,42 +113,43 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
         self.assertLess(atr_val, 7.5)
 
     def test_04_new_listing_p75_and_empty_fallback(self):
-        """[4] 신규 상장 df_1d < 5봉: 1H 72봉 p75(3.4%) 바닥선 -> 10.0% + 빈 입력 시 10.0% 폴백."""
+        """[4] 동적 콜백(1월 스위치) 신규 상장 df_1d < 5봉: 1H 72봉 p75(3.4%) 바닥선 -> 10.0% + 빈 입력 시 10.0% 폴백."""
         df_1d_short = _make_tr_df([8.0] * 3)
         df_1h_new = _make_tr_df([3.4] * 58 + [1.8] * 14)
-        cb, basis = analyzer._compute_adaptive_trailing_callback(False, df_1h_new, df_1d=df_1d_short)
+        with mock.patch.object(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True):
+            cb, basis = analyzer._compute_adaptive_trailing_callback(False, df_1h_new, df_1d=df_1d_short)
+            cb_empty, basis_empty = analyzer._compute_adaptive_trailing_callback(False, None, df_1d=None)
+            cb_long_empty, _ = analyzer._compute_adaptive_trailing_callback(True, None, df_1d=None, df_4h=None)
         self.assertEqual(cb, 10.0)
         self.assertIn("신규상장", basis)
         self.assertIn("72h-p75 3.4%", basis)
-
-        cb_empty, basis_empty = analyzer._compute_adaptive_trailing_callback(False, None, df_1d=None)
         self.assertEqual(cb_empty, float(cfg.SHORT_TRAILING_CALLBACK_PCT))
         self.assertIn("기본폴백", basis_empty)
-
-        cb_long_empty, _ = analyzer._compute_adaptive_trailing_callback(True, None, df_1d=None, df_4h=None)
         self.assertEqual(cb_long_empty, float(cfg.LONG_TRAILING_CALLBACK_PCT))
 
     def test_05_half_percent_step_snap_validation(self):
-        """[5] 0.5% 단위 스냅 및 경계(단기 7.0~11.5 / 장기 12.0~18.0) 전수 검증."""
-        for h1, d1 in [(0.8, 2.0), (2.17, 5.83), (2.53, 7.21), (3.11, 9.47), (4.8, 16.0)]:
-            cb_s, _ = analyzer._compute_adaptive_trailing_callback(False, _make_tr_df([h1] * 20), df_1d=_make_tr_df([d1] * 20))
-            self.assertGreaterEqual(cb_s, 7.0)
-            self.assertLessEqual(cb_s, 11.5)
-            self.assertAlmostEqual((cb_s * 2.0) % 1.0, 0.0, places=6)
+        """[5] 동적 콜백(1월 스위치) 0.5% 단위 스냅 및 경계(단기 7.0~11.5 / 장기 12.0~18.0) 전수 검증."""
+        with mock.patch.object(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True):
+            for h1, d1 in [(0.8, 2.0), (2.17, 5.83), (2.53, 7.21), (3.11, 9.47), (4.8, 16.0)]:
+                cb_s, _ = analyzer._compute_adaptive_trailing_callback(False, _make_tr_df([h1] * 20), df_1d=_make_tr_df([d1] * 20))
+                self.assertGreaterEqual(cb_s, 7.0)
+                self.assertLessEqual(cb_s, 11.5)
+                self.assertAlmostEqual((cb_s * 2.0) % 1.0, 0.0, places=6)
 
-        for d1, h4 in [(3.5, 1.5), (6.77, 3.12), (8.31, 4.05), (9.63, 4.5), (14.2, 6.8)]:
-            cb_l, _ = analyzer._compute_adaptive_trailing_callback(
-                True, _make_tr_df([2.0] * 20), df_1d=_make_tr_df([d1] * 20), df_4h=_make_tr_df([h4] * 20)
-            )
-            self.assertGreaterEqual(cb_l, 12.0)
-            self.assertLessEqual(cb_l, 18.0)
-            self.assertAlmostEqual((cb_l * 2.0) % 1.0, 0.0, places=6)
+            for d1, h4 in [(3.5, 1.5), (6.77, 3.12), (8.31, 4.05), (9.63, 4.5), (14.2, 6.8)]:
+                cb_l, _ = analyzer._compute_adaptive_trailing_callback(
+                    True, _make_tr_df([2.0] * 20), df_1d=_make_tr_df([d1] * 20), df_4h=_make_tr_df([h4] * 20)
+                )
+                self.assertGreaterEqual(cb_l, 12.0)
+                self.assertLessEqual(cb_l, 18.0)
+                self.assertAlmostEqual((cb_l * 2.0) % 1.0, 0.0, places=6)
 
     def test_06_long_track_d_adaptive_callbacks(self):
-        """[6] 장기 Track D 동적 콜백: 대형(5.0%->12.0%), 중형(8.2%->15.0%), 소형급등(11.0%->18.0%)."""
-        cb1, b1 = analyzer._compute_adaptive_trailing_callback(True, None, df_1d=_make_tr_df([5.0] * 20), df_4h=_make_tr_df([2.0] * 20))
-        cb2, b2 = analyzer._compute_adaptive_trailing_callback(True, None, df_1d=_make_tr_df([8.2] * 20), df_4h=_make_tr_df([3.5] * 20))
-        cb3, b3 = analyzer._compute_adaptive_trailing_callback(True, None, df_1d=_make_tr_df([11.0] * 20), df_4h=_make_tr_df([4.8] * 20))
+        """[6] 동적 콜백(1월 스위치) 장기 Track D: 대형(5.0%->12.0%), 중형(8.2%->15.0%), 소형급등(11.0%->18.0%)."""
+        with mock.patch.object(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True):
+            cb1, b1 = analyzer._compute_adaptive_trailing_callback(True, None, df_1d=_make_tr_df([5.0] * 20), df_4h=_make_tr_df([2.0] * 20))
+            cb2, b2 = analyzer._compute_adaptive_trailing_callback(True, None, df_1d=_make_tr_df([8.2] * 20), df_4h=_make_tr_df([3.5] * 20))
+            cb3, b3 = analyzer._compute_adaptive_trailing_callback(True, None, df_1d=_make_tr_df([11.0] * 20), df_4h=_make_tr_df([4.8] * 20))
         self.assertEqual(cb1, 12.0)
         self.assertEqual(cb2, 15.0)
         self.assertEqual(cb3, 18.0)
@@ -288,12 +291,30 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
         self.assertEqual(merged["signal_episodes"][ep_k]["trailing_callback_basis"], item_in["trailing_callback_basis"])
 
     def test_10_feature_flag_one_line_rollback(self):
-        """[10] Feature Flag 1줄 롤백: ENABLE_ADAPTIVE_TRAILING_CALLBACK=False 시 고정 10.0%/15.0% 반환."""
+        """[10] 3모드 Feature Flag 전환 검증: 기본 3단 고정(8.5/11.5/18.5) + 레거시 2단 롤백(10.0/15.0)."""
         df_1h = _make_tr_df([1.9] * 20)
         df_1d = _make_tr_df([5.1] * 20)
-        with mock.patch.object(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", False):
-            cb_s, b_s = analyzer._compute_adaptive_trailing_callback(False, df_1h, df_1d=df_1d)
-            cb_l, b_l = analyzer._compute_adaptive_trailing_callback(True, df_1h, df_1d=df_1d, df_4h=df_1h)
+
+        # (A) 현재 기본값: ENABLE_ADAPTIVE_TRAILING_CALLBACK=False, ENABLE_3TIER_FIXED_CALLBACK=True
+        self.assertFalse(cfg.ENABLE_ADAPTIVE_TRAILING_CALLBACK)
+        self.assertTrue(cfg.ENABLE_3TIER_FIXED_CALLBACK)
+        cb_low, b_low = analyzer._compute_adaptive_trailing_callback(False, df_1h, df_1d=df_1d, market_cap_m=900.0)
+        cb_norm, b_norm = analyzer._compute_adaptive_trailing_callback(False, df_1h, df_1d=df_1d, market_cap_m=120.0)
+        cb_long, b_long = analyzer._compute_adaptive_trailing_callback(True, df_1h, df_1d=df_1d, df_4h=df_1h, market_cap_m=900.0)
+        self.assertEqual(cb_low, 8.5)
+        self.assertEqual(cb_norm, 11.5)
+        self.assertEqual(cb_long, 18.5)
+        self.assertIn("저변동 대형주", b_low)
+        self.assertIn("일반 단기", b_norm)
+        self.assertIn("3단 고정 장기", b_long)
+
+        # (B) 완전 레거시 2단 롤백: 둘 다 False -> 10.0% / 15.0%
+        with (
+            mock.patch.object(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", False),
+            mock.patch.object(cfg, "ENABLE_3TIER_FIXED_CALLBACK", False),
+        ):
+            cb_s, b_s = analyzer._compute_adaptive_trailing_callback(False, df_1h, df_1d=df_1d, market_cap_m=900.0)
+            cb_l, b_l = analyzer._compute_adaptive_trailing_callback(True, df_1h, df_1d=df_1d, df_4h=df_1h, market_cap_m=900.0)
         self.assertEqual(cb_s, 10.0)
         self.assertEqual(cb_l, 15.0)
         self.assertIn("고정 10%", b_s)
@@ -390,6 +411,26 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
             },
             "sl_history": {},
         }
+        # (1) 기본값(3단 고정) weekly_report 출력 문구 검증
+        sent_3tier = []
+        with (
+            mock.patch.object(weekly_report.time, "time", return_value=now_ts),
+            mock.patch.object(weekly_report, "load_merged_state_readonly", return_value=st),
+            mock.patch.object(weekly_report, "backfill_in_memory_only"),
+            mock.patch.object(weekly_report, "get_scanner_candidates", return_value=([], 0.0, {})),
+            mock.patch.object(weekly_report, "send_telegram_weekly", side_effect=lambda txt: sent_3tier.append(txt) or True),
+            mock.patch.object(cfg, "USE_SIMPLE_TRAILING_100", True),
+        ):
+            weekly_report.main()
+        self.assertEqual(len(sent_3tier), 1)
+        rep_3t = sent_3tier[0]
+        self.assertIn("TP1발동(100%트레일링)", rep_3t)
+        self.assertIn("저변동 대형주 8.5% / 일반 11.5%", rep_3t)
+        self.assertIn("100% 트레일링 18.5%", rep_3t)
+        self.assertNotIn("35%익절+65%트레일링", rep_3t)
+        self.assertNotIn("1차돌파(완충/본절)", rep_3t)
+
+        # (2) 1월 동적 콜백 전환 시 weekly_report 출력 문구 검증
         with (
             mock.patch.object(weekly_report.time, "time", return_value=now_ts),
             mock.patch.object(weekly_report, "load_merged_state_readonly", return_value=st),
@@ -421,6 +462,145 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
             "weekly_report_builder.py",
         ):
             py_compile.compile(os.path.join(repo_root, mod_file), doraise=True)
+
+    def test_13_three_tier_fixed_dual_filter_and_edge_cases(self):
+        """[13] 3단 고정 콜백(8.5/11.5/18.5) 기준 1(시총>=500M AND 변동<=2.5%) 전수 경계·예외 교차검증."""
+        # 1) 대형주 + 저변동 ($ALGO · 시총 900M · 1H 1.9% · 1D 5.1% -> eff=1.9% <= 2.5%) -> 8.5%
+        cb, basis = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([1.9] * 20), df_1d=_make_tr_df([5.1] * 20), market_cap_m=900.0
+        )
+        self.assertEqual(cb, 8.5)
+        self.assertIn("저변동 대형주", basis)
+        self.assertIn("-> 8.5%", basis)
+
+        # 2) 대형주 + 1H 고변동 (시총 2000M · 1H 3.2% · 1D 6.0% -> eff=3.2% > 2.5%) -> 일반 단기 11.5%
+        cb, basis = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([3.2] * 20), df_1d=_make_tr_df([6.0] * 20), market_cap_m=2000.0
+        )
+        self.assertEqual(cb, 11.5)
+        self.assertIn("대형주 고변동", basis)
+        self.assertIn("-> 일반 단기 11.5%", basis)
+
+        # 3) 대형주 + 횡보 스퀴즈(1H 1.5%이나 1D 9.0% -> floor=3.0% > 2.5%) -> 1D 체급 바닥으로 11.5% 보호!
+        cb, basis = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([1.5] * 20), df_1d=_make_tr_df([9.0] * 20), market_cap_m=1500.0
+        )
+        self.assertEqual(cb, 11.5)
+        self.assertIn("대형주 고변동", basis)
+
+        # 4) 소형주 + 저변동 (시총 120M < 500M · 1H 1.5% · 1D 5.1%) -> 일반 단기 11.5% (8.5% 오분류 차단)
+        cb, basis = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([1.5] * 20), df_1d=_make_tr_df([5.1] * 20), market_cap_m=120.0
+        )
+        self.assertEqual(cb, 11.5)
+        self.assertIn("일반 단기", basis)
+
+        # 5) 시총 미확인(0.0) + 저변동 -> 안전하게 일반 단기 11.5%
+        cb, basis = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([1.5] * 20), df_1d=_make_tr_df([5.1] * 20), market_cap_m=0.0
+        )
+        self.assertEqual(cb, 11.5)
+        self.assertIn("시총 미확인", basis)
+
+        # 6) OHLC 누락(None) + 대형주(2000M) -> 변동 미확인으로 안전하게 11.5%
+        cb, basis = analyzer._compute_adaptive_trailing_callback(False, None, df_1d=None, market_cap_m=2000.0)
+        self.assertEqual(cb, 11.5)
+        self.assertIn("변동 미확인", basis)
+
+        # 7) 대형주 1봉 120% 스파이크 이상치 오염 방어: 13봉 5.1% + 1봉 120% -> Robust ATR ~5.46%(÷3=1.82%<=2.5%) -> 8.5%
+        cb, basis = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([1.9] * 20), df_1d=_make_tr_df([5.1] * 13 + [120.0]), market_cap_m=800.0
+        )
+        self.assertEqual(cb, 8.5)
+        self.assertIn("저변동 대형주", basis)
+
+        # 8) 정밀 경계값 검증 (500M / 2.5% 경계 및 2.54% 반올림 표기 무모순)
+        cb_eq, _ = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([2.5] * 20), df_1d=_make_tr_df([7.5] * 20), market_cap_m=500.0
+        )
+        cb_mc_low, _ = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([2.5] * 20), df_1d=_make_tr_df([7.5] * 20), market_cap_m=499.9
+        )
+        cb_vol_hi, b_vol_hi = analyzer._compute_adaptive_trailing_callback(
+            False, _make_tr_df([2.54] * 20), df_1d=_make_tr_df([6.0] * 20), market_cap_m=500.0
+        )
+        self.assertEqual(cb_eq, 8.5)
+        self.assertEqual(cb_mc_low, 11.5)
+        self.assertEqual(cb_vol_hi, 11.5)
+        self.assertIn("2.54%>2.5%", b_vol_hi)
+
+        # 9) 장기(Track D)는 시총·변동성과 무관하게 항상 18.5%
+        for mc_v, d1_v in [(50.0, 12.0), (5000.0, 4.0), (0.0, 8.0)]:
+            cb_l, b_l = analyzer._compute_adaptive_trailing_callback(
+                True, _make_tr_df([2.0] * 20), df_1d=_make_tr_df([d1_v] * 20), df_4h=_make_tr_df([3.0] * 20), market_cap_m=mc_v
+            )
+            self.assertEqual(cb_l, 18.5)
+            self.assertIn("3단 고정 장기 -> 18.5%", b_l)
+
+    def test_14_three_tier_tracker_and_briefing_e2e(self):
+        """[14] 3단 고정 콜백(8.5/11.5/18.5) 실전 종단검증: tracker 비덮어쓰기 + 브리핑 표기 + SL 하한 클램프."""
+        t0 = 1_800_050_000
+        c_ts = t0 - 1800
+        tp_p = {"tp1_min_pct": 8.0, "tp2_min_pct": 14.0, "tp3_min_pct": 21.0}
+
+        # (A) 8.5% 저변동 대형주 & 11.5% 일반 단기 & 18.5% 장기: tracker가 각 콜백을 그대로 보존해 방어선 산출
+        cases = [
+            ("ALGOUSDT", False, 8.5, 108.0, 112.0, 112.0 * 0.915),
+            ("INITUSDT", False, 11.5, 108.0, 115.0, 115.0 * 0.885),
+            ("CKBUSDT", True, 18.5, 120.0, 130.0, 130.0 * 0.815),
+        ]
+        for sym, is_l, cb_val, tp1_v, peak_v, exp_stop in cases:
+            item = {
+                "created_at": c_ts, "last_checked_ts": c_ts,
+                "track_type": "TRACK_D" if is_l else "TRACK_A",
+                "is_long_term": is_l,
+                "entry_price": 100.0,
+                "stop_price": 80.0 if is_l else 94.0,
+                "initial_stop_price": 80.0 if is_l else 94.0,
+                "sl_pct": 20 if is_l else 6,
+                "tps": [tp1_v, tp1_v + 10.0, tp1_v + 20.0],
+                "tp_pcts": [tp1_v - 100.0, tp1_v - 90.0, tp1_v - 80.0],
+                "max_high_price": 100.0,
+                "trailing_callback_pct": cb_val,
+            }
+            df_post = pd.DataFrame({
+                "timestamp": [(c_ts + 900) * 1000],
+                "open": [100.0], "high": [peak_v], "low": [99.5], "close": [peak_v - 0.5],
+            })
+            df_1m = pd.DataFrame({
+                "timestamp": [(t0 - 120) * 1000, (t0 - 60) * 1000],
+                "open": [peak_v - 0.5, peak_v - 0.3],
+                "high": [peak_v, peak_v],
+                "low": [peak_v - 1.0, peak_v - 0.8],
+                "close": [peak_v - 0.3, peak_v - 0.2],
+            })
+            with (
+                mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", True),
+                mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=df_post),
+                mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df_1m),
+            ):
+                position_tracker.evaluate_single_tracked_1m(sym, item, t0, tp_p)
+            self.assertEqual(item["trailing_callback_pct"], cb_val)
+            self.assertAlmostEqual(item["stop_price"], exp_stop, places=2)
+
+        # (B) 하락장 좁은 TP1(+5.5%) + 11.5% 콜백 시 브리핑 발동 방어선이 초기 SL(-6.0%) 아래로 표시되지 않음
+        res_tight = {
+            "symbol": "BEARUSDT", "base_coin": "BEAR", "track_type": "TRACK_A", "is_long_term": False,
+            "macro_regime": "BTC_BEAR_MACRO", "track_title": "⚡ [Track A]", "score": 93,
+            "price": 100.0, "change_24h": 4.0, "turnover_m": 10.0, "oi_m": 3.0, "oi_ratio": 30.0,
+            "funding_pct": -0.01, "funding_interval_h": 8.0, "funding_8h_pct": -0.01,
+            "htf_status": "1H 정배열", "rsi6_15m": 55.0, "kdj_j_15m": 60.0,
+            "entry_low": 99.7, "entry_high": 100.15, "stop_price": 94.0, "sl_pct": 6,
+            "tps": [105.5, 111.0, 118.0], "tp_pcts": [5.5, 11.0, 18.0],
+            "trailing_callback_pct": 11.5,
+            "trailing_callback_basis": "일반 단기(시총 120M · 변동 3.1%) -> 11.5%",
+            "reasons": ["스퀴즈 돌파"],
+        }
+        brief_tight = post_templates.build_briefing_message(res_tight, "2026-12-17 00:05 KST")
+        self.assertIn("콜백 11.5%", brief_tight)
+        self.assertIn("발동 시 방어선 -6.0%", brief_tight)
+        self.assertIn("• 콜백 산출 근거: 일반 단기(시총 120M · 변동 3.1%) -> 11.5%", brief_tight)
+        self.assertNotIn("11.5%", post_templates.build_x_post_message(res_tight))
 
 
 if __name__ == "__main__":

@@ -273,7 +273,8 @@ def build_briefing_message(res, now_str=""):
         cb_pct = cb_raw if cb_raw > 0.0 else default_cb
         cb_basis = str(res.get("trailing_callback_basis") or "").strip()
         tp1_drop_dist = round(tps[0] * (cb_pct / 100.0), 6)
-        arm_stop_pct = round(((tps[0] * (1.0 - cb_pct / 100.0) - price) / max(price, 1e-8)) * 100.0, 1)
+        arm_stop_px = max(sl_p, tps[0] * (1.0 - cb_pct / 100.0))
+        arm_stop_pct = round(((arm_stop_px - price) / max(price, 1e-8)) * 100.0, 1)
         guide_lines = [
             f"• 멀티프레임: {htf} | 15m RSI6 {rsi15:.1f} · J {kdj15:.1f}{ppo_str}",
             "",

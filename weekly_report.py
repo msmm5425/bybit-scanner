@@ -733,9 +733,16 @@ def main():
     if dna_line:
         lines.append(dna_line)
     if is_simple_100_mode:
-        if bool(getattr(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", True)):
+        if bool(getattr(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", False)):
             lines.append(
                 "• 운용 원칙: 단기(-6% SL · TP1 발동 100% 동적 트레일링 7~11.5%) · 장기(-20% 1H/-23% 비상 · TP1 발동 100% 동적 트레일링 12~18%) | 1D 체급 보정으로 횡보 돌파 헛털림 차단."
+            )
+        elif bool(getattr(cfg, "ENABLE_3TIER_FIXED_CALLBACK", True)):
+            low_cb = float(getattr(cfg, "FIXED_SHORT_LOW_VOL_LARGE_CAP_CB_PCT", 8.5))
+            norm_cb = float(getattr(cfg, "FIXED_SHORT_NORMAL_CB_PCT", 11.5))
+            long_cb = float(getattr(cfg, "FIXED_LONG_CB_PCT", 18.5))
+            lines.append(
+                f"• 운용 원칙: 단기(-6% SL · TP1 발동 100% 트레일링 저변동 대형주 {low_cb:g}% / 일반 {norm_cb:g}%) · 장기(-20% 1H/-23% 비상 · TP1 발동 100% 트레일링 {long_cb:g}%) | 부분 익절 없이 대시세 전량 추격."
             )
         else:
             lines.append(
