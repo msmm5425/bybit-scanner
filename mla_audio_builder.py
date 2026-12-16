@@ -630,43 +630,55 @@ def build_mla_pack_zip_bytes(pack_res, zip_name="", include_meta=False):
     return buf.getvalue(), zip_name, {"audio": audio_cnt, "srt": srt_cnt, "meta": has_meta, "html": has_html}
 
 
-def send_mla_pack_zip_to_telegram(pack_res, label_prefix="", zip_name="", notif_mod=None, is_test=False, copy_page_url=""):
-    """8개국 더빙(.mp3) + 9개국 자막(.srt · 영문 유지 · UTF-8 BOM) 통합 ZIP 텔레그램 + PC용 이메일 전송"""
+def send_mla_pack_zip_to_telegram(
+    pack_res,
+    label_prefix="",
+    zip_name="",
+    notif_mod=None,
+    is_test=False,
+    copy_page_url="",
+    send_telegram_doc=False,
+):
+    """다국어 자막·더빙 통합 ZIP 전송 (기본값: 텔레그램 .zip 미발송, PC 지메일 백업만 발송)."""
     ntf = notif_mod or notifier
     zip_bytes, zname, counts = build_mla_pack_zip_bytes(pack_res, zip_name=zip_name)
     if not zip_bytes:
         return False
-    send_doc = getattr(ntf, "send_telegram_document", None) or getattr(notifier, "send_telegram_document", None)
-    if not callable(send_doc):
-        return False
-    mb = len(zip_bytes) / (1024 * 1024)
-    test_tag = "🧪 [테스트] " if is_test else ""
     audio_langs_list = sorted((pack_res.get("audio_files") or {}).keys(), key=format_lang_sort_key)
-    audio_langs = format_lang_display_list(audio_langs_list) or "없음"
-    dub_line = (
-        f"• 🎙️ 더빙 오디오({counts['audio']}개국·한국어 제외): {audio_langs}\n"
-        if counts.get("audio", 0) > 0
-        else "• 🎙️ 더빙 오디오: 유튜브 자동 더빙 활용(커스텀 .mp3 생략)\n"
-    )
-    cap = (
-        f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 팩] ({mb:.1f} MB)\n"
-        f"{dub_line}"
-        f"• 💬 자막 파일({counts['srt']}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
-        f"• 📋 다국어 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
-    )
-    tg_ok = bool(send_doc(zip_bytes, filename=zname, caption_text=cap, mime_type="application/zip"))
+    tg_ok = False
+    if send_telegram_doc:
+        send_doc = getattr(ntf, "send_telegram_document", None) or getattr(notifier, "send_telegram_document", None)
+        if callable(send_doc):
+            mb = len(zip_bytes) / (1024 * 1024)
+            test_tag = "🧪 [테스트] " if is_test else ""
+            audio_langs = format_lang_display_list(audio_langs_list) or "없음"
+            dub_line = (
+                f"• 🎙️ 더빙 오디오({counts['audio']}개국·한국어 제외): {audio_langs}\n"
+                if counts.get("audio", 0) > 0
+                else "• 🎙️ 더빙 오디오: 유튜브 자동 더빙 활용(커스텀 .mp3 생략)\n"
+            )
+            cap = (
+                f"{test_tag}🌍 [{label_prefix or 'B.C.S'} 유튜브 다국어 자막·더빙 팩] ({mb:.1f} MB)\n"
+                f"{dub_line}"
+                f"• 💬 자막 파일({counts['srt']}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
+                f"• 📋 다국어 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
+            )
+            tg_ok = bool(send_doc(zip_bytes, filename=zname, caption_text=cap, mime_type="application/zip"))
+    mail_ok = False
     send_mail = getattr(ntf, "send_email_mla_pack", None) or getattr(notifier, "send_email_mla_pack", None)
     if callable(send_mail):
-        send_mail(
-            label=label_prefix or "B.C.S",
-            copy_page_url=copy_page_url,
-            zip_bytes=zip_bytes,
-            zip_filename=zname,
-            counts=counts,
-            audio_langs=audio_langs_list,
-            is_test=is_test,
+        mail_ok = bool(
+            send_mail(
+                label=label_prefix or "B.C.S",
+                copy_page_url=copy_page_url,
+                zip_bytes=zip_bytes,
+                zip_filename=zname,
+                counts=counts,
+                audio_langs=audio_langs_list,
+                is_test=is_test,
+            )
         )
-    return tg_ok
+    return tg_ok if send_telegram_doc else mail_ok
 
 
 def _synthesize_lang_mixed_audio(segments, bed_wav_path, total_sec, out_mp3_path, lang):

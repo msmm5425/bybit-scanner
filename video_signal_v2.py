@@ -1944,37 +1944,17 @@ def _dispatch_v2_signal_to_telegram(out, eff_res, base_lbl, lg="en", thumb_png="
         reply_markup=x_markup,
     )
     vid_ok = True if vid_res is None else bool(vid_res)
-    # X는 영상 하단 인라인 버튼으로만 제공, Rumble·YouTube는 1개 통합 영문 복사 + 하단 8개국 개별 버튼 발송
+    # X는 영상 하단 인라인 버튼으로만 제공, Rumble·YouTube 공용 영문 복사 문구는 유지하되
+    # YouTube API 자동 업로드 전환에 따라 텔레그램 하단 8개국·스튜디오 버튼과 .zip 발송은 제거(지메일 백업만 유지).
     ntf.send_telegram_single(
         tg_bundle["unified_guide_ko_html"],
-        reply_markup=tg_bundle.get("multilang_reply_markup"),
         parse_mode="HTML",
     )
     mla_zip = out.get("mla_zip_bytes")
     if mla_zip:
-        send_doc = getattr(ntf, "send_telegram_document", None) or getattr(_notif_default, "send_telegram_document", None)
         counts = out.get("mla_counts") or {}
         langs_list = out.get("mla_audio_langs") or []
-        try:
-            from mla_audio_builder import format_lang_display_list as _fmt_mla_langs
-            langs_txt = _fmt_mla_langs(langs_list) or "없음"
-        except Exception:
-            langs_txt = ", ".join(langs_list) or "없음"
-        mb = len(mla_zip) / (1024 * 1024)
         zname = out.get("mla_zip_filename") or f"{str(base_lbl).lower()}_signal_mla_dub_srt_pack.zip"
-        if callable(send_doc):
-            dub_line = (
-                f"• 🎙️ 더빙 오디오({counts.get('audio', 0)}개국·한국어 제외): {langs_txt}\n"
-                if counts.get("audio", 0) > 0
-                else "• 🎙️ 더빙 오디오: 유튜브 자동 더빙 활용(커스텀 .mp3 생략)\n"
-            )
-            zcap = (
-                f"{test_tag}🌍 [${base_lbl} 포착영상 유튜브 다국어 자막·더빙 팩] ({mb:.1f} MB)\n"
-                f"{dub_line}"
-                f"• 💬 자막 파일({counts.get('srt', 0)}개국 .srt · 영문자막 유지 · UTF-8 BOM)\n"
-                f"• 📋 다국어 제목·설명·태그는 위 다국어 복사 버튼(PC·모바일 공용)에서 복사"
-            )
-            send_doc(mla_zip, filename=zname, caption_text=zcap, mime_type="application/zip")
         send_mail = getattr(ntf, "send_email_mla_pack", None) or getattr(_notif_default, "send_email_mla_pack", None)
         ext_url = getattr(_notif_default, "extract_copy_page_url", None)
         if callable(send_mail):

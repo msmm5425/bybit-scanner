@@ -2783,6 +2783,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             tg_photos = []
             tg_texts = []
             tg_docs = []
+            mail_calls = []
 
             def _rec_voice(txt, out_mp3, lang="en", max_slot_sec=None, fixed_atempo=None):
                 voice_calls.append((lang, fixed_atempo))
@@ -2814,6 +2815,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_single", side_effect=lambda *a, **kw: tg_texts.append((a[0], kw)) or True),
                 mock.patch.dict(os.environ, {"GENERATE_MULTILANG_DUB_AUDIO": "true"}, clear=False),
                 mock.patch.object(weekly_report_builder.notifier, "send_telegram_document", side_effect=lambda b, **kw: tg_docs.append((b, kw)) or True),
+                mock.patch.object(weekly_report_builder.notifier, "send_email_mla_pack", side_effect=lambda *a, **kw: mail_calls.append((a, kw)) or True),
             ):
                 unified_rep = weekly_report_builder.generate_weekly_report(
                     mode="monday",
@@ -2846,15 +2848,55 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", tg_texts[0][0])
             self.assertIn("<code>", tg_texts[0][0])
             self.assertIn("<pre>", tg_texts[0][0])
-            rep_ml_kb = (tg_texts[0][1].get("reply_markup") or {}).get("inline_keyboard") or []
-            self.assertEqual(sum(len(r) for r in rep_ml_kb), 2)
+            self.assertIsNone(tg_texts[0][1].get("reply_markup"))
             self.assertFalse(any("=== X (" in t[0] for t in tg_texts))
-            self.assertEqual(len(tg_docs), 1)
-            self.assertEqual(tg_docs[0][1].get("filename"), "monday_youtube_mla_dub_srt_pack.zip")
+            self.assertEqual(len(tg_docs), 0)
+            self.assertEqual(len(mail_calls), 1)
+            self.assertEqual(mail_calls[0][1].get("zip_filename"), "monday_youtube_mla_dub_srt_pack.zip")
+            self.assertIn("copy.html#", str(mail_calls[0][1].get("copy_page_url") or ""))
             self.assertEqual(
                 set(unified_rep["mla"]["srt_files"].keys()),
                 {"en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"},
             )
+
+            # 2-b) 포착영상 V2 텔레그램 디스패치: 영문 1탭 복사 유지 + 8개국·스튜디오 버튼 제거 + .zip 텔레그램 미발송(지메일 백업 유지)
+            import video_signal_v2 as _v2_chk
+            v2_sent_texts = []
+            v2_sent_docs = []
+            v2_sent_mails = []
+            fake_ntf = mock.Mock()
+            fake_ntf.send_telegram_photo_with_caption.return_value = True
+            fake_ntf.send_telegram_video_with_caption.return_value = True
+            fake_ntf.send_telegram_single.side_effect = lambda txt, **kw: v2_sent_texts.append((txt, kw)) or True
+            fake_ntf.send_telegram_document.side_effect = lambda b, **kw: v2_sent_docs.append((b, kw)) or True
+            fake_ntf.send_email_mla_pack.side_effect = lambda **kw: v2_sent_mails.append(kw) or True
+            _v2_chk._dispatch_v2_signal_to_telegram(
+                {
+                    "video": b"\x00\x00\x00\x18ftypmp42",
+                    "thumb_bytes": b"\x89PNG\r\n\x1a\n",
+                    "duration": 102.0,
+                    "width": 1920,
+                    "height": 1080,
+                    "lang": "en",
+                    "snapshot_path": "",
+                    "recipe_path": "",
+                    "display_tps": [],
+                    "mla_zip_bytes": b"PK\x03\x04dummy",
+                    "mla_zip_filename": "btc_signal_mla_dub_srt_pack.zip",
+                    "mla_counts": {"audio": 0, "srt": 4},
+                    "mla_audio_langs": [],
+                },
+                {"symbol": "BTCUSDT", "base_coin": "BTC", "price": 90000.0, "stop_price": 84600.0, "sl_pct": 6},
+                "BTC",
+                notif_mod=fake_ntf,
+            )
+            self.assertEqual(len(v2_sent_texts), 1)
+            self.assertIn("Rumble · YouTube 공용 영문 업로드 1탭 복사", v2_sent_texts[0][0])
+            self.assertIsNone(v2_sent_texts[0][1].get("reply_markup"))
+            self.assertEqual(len(v2_sent_docs), 0)
+            self.assertEqual(len(v2_sent_mails), 1)
+            self.assertEqual(v2_sent_mails[0].get("zip_filename"), "btc_signal_mla_dub_srt_pack.zip")
+            self.assertIn("copy.html#", str(v2_sent_mails[0].get("copy_page_url") or ""))
 
             # 3) 워크플로우 YAML 보안·정지방지(upload-artifact 0건, pull_request 0건, 임시파일 정리, STRATEGY_PARAMS_JSON) 검증
             repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

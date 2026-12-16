@@ -2367,20 +2367,22 @@ def _dispatch_report_to_telegram(res):
                 notifier.send_telegram_single(f"📲 [{mode_kor}] X 포스팅 바로가기", reply_markup=markup)
 
     if unified_copy.get("telegram_html"):
+        # Rumble·YouTube 영문 제목·본문 복사 문구 유지, 텔레그램 하단 8개국·유튜브 스튜디오 버튼은 제거
         notifier.send_telegram_single(
             unified_copy["telegram_html"],
-            reply_markup=unified_copy.get("reply_markup"),
             parse_mode="HTML",
         )
     if isinstance(res.get("mla"), dict):
         ext_url = getattr(notifier, "extract_copy_page_url", None)
         copy_url = ext_url(unified_copy.get("reply_markup")) if callable(ext_url) else ""
+        # 알집(.zip) 및 8개국 복사 URL은 PC 지메일 백업으로만 발송 (텔레그램 .zip 미발송)
         status["zip_sent"] = bool(send_mla_pack_zip_to_telegram(
             res["mla"],
             label_prefix=f"B.C.S {mode_kor}",
             zip_name=f"{mode}_youtube_mla_dub_srt_pack.zip",
             notif_mod=notifier,
             copy_page_url=copy_url,
+            send_telegram_doc=False,
         ))
     return status
 
