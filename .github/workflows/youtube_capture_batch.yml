@@ -46,10 +46,7 @@ jobs:
       - name: Fast pre-check queue non-empty (0 units & 0 Playwright waste when empty)
         id: qcheck
         run: |
-          python3 -c "import json, os
-p = 'state/yt_capture_queue.json'
-items = json.load(open(p, encoding='utf-8')).get('items', []) if os.path.exists(p) else []
-print(f'has_items={\"true\" if len(items) > 0 else \"false\"}')" >> "$GITHUB_OUTPUT"
+          python3 -c "import json, os; p = 'state/yt_capture_queue.json'; items = json.load(open(p, encoding='utf-8')).get('items', []) if os.path.exists(p) else []; print('has_items=' + ('true' if len(items) > 0 else 'false'))" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         if: ${{ steps.qcheck.outputs.has_items == 'true' }}
@@ -157,15 +154,7 @@ print(f'has_items={\"true\" if len(items) > 0 else \"false\"}')" >> "$GITHUB_OUT
             cp state/yt_quota_state.json /tmp/yt_quota_local.json 2>/dev/null || true
             git fetch origin main
             git reset --hard origin/main
-            python -c "import json, os, youtube_capture_batch as b, youtube_uploader as y
-if os.path.exists('/tmp/yt_capq_local.json'):
-    loc_q = json.load(open('/tmp/yt_capq_local.json', encoding='utf-8'))
-    rem_q = b.load_capture_queue()
-    b.save_capture_queue(b.merge_capture_queues(loc_q, rem_q))
-if os.path.exists('/tmp/yt_quota_local.json'):
-    loc_u = json.load(open('/tmp/yt_quota_local.json', encoding='utf-8'))
-    rem_u = y.load_yt_quota_state()
-    y.save_yt_quota_state(y.merge_yt_quota_states(loc_u, rem_u))"
+            python3 -c "import json, os, youtube_capture_batch as b, youtube_uploader as y; os.path.exists('/tmp/yt_capq_local.json') and b.save_capture_queue(b.merge_capture_queues(json.load(open('/tmp/yt_capq_local.json', encoding='utf-8')), b.load_capture_queue())); os.path.exists('/tmp/yt_quota_local.json') and y.save_yt_quota_state(y.merge_yt_quota_states(json.load(open('/tmp/yt_quota_local.json', encoding='utf-8')), y.load_yt_quota_state()))"
             git add state/yt_capture_queue.json state/yt_quota_state.json
             if ! git diff --staged --quiet; then
               git commit -m "chore: update yt capture queue & quota state [skip ci]"
