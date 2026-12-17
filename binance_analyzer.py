@@ -1017,7 +1017,7 @@ def backfill_historical_regime_dna(now_ts=None, max_symbols=75, target_per_regim
                         })
                         i += 48  # 동일 급등 파동 중복 집계 차단
                         continue
-                i += 2
+                i += 1
         except Exception:
             pass
         return found
