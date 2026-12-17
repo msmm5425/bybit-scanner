@@ -44,7 +44,7 @@ AMBIGUOUS_MC_TICKERS = set(
 
 SCHEME = "ht" + "tps://"
 HISTORY_FILE = ANALYZER_HISTORY_FILE
-DNA_RETENTION_SEC = 100 * 86400  # 100일 정제 표본 유지 (실데이터 백필 + 12월 누적 -> 1/1 동결까지 만료 방지)
+DNA_RETENTION_SEC = 135 * 86400  # 135일 정제 표본 유지 (실데이터 백필 + 12월 누적 -> 1/1 동결까지 만료 방지)
 DNA_VERSION = "v4_clean_launchpad"
 STATE_CANDIDATE_FILES = list(dict.fromkeys([
     SHORT_STATE_FILE, LONGTERM_STATE_FILE, STATE_FILE, LEGACY_DUPLICATE_STATE_FILE,
@@ -911,9 +911,9 @@ def _extract_dna_from_window(sym, df_15m, df_1h, btc_regime, chg_24h, sustain_pc
 
 
 def _build_btc_historical_regime_series():
-    """BTCUSDT 과거 ~100일 1D + 4H 캔들로 시점별 BEAR/BULL 레짐 판별 함수를 생성한다."""
-    df4h = fetch_klines("BTCUSDT", interval="240", limit=600, allow_historical=True)
-    df1d = fetch_klines("BTCUSDT", interval="D", limit=140, allow_historical=True)
+    """BTCUSDT 과거 ~115일 1D + 4H 캔들로 시점별 BEAR/BULL 레짐 판별 함수를 생성한다."""
+    df4h = fetch_klines("BTCUSDT", interval="240", limit=700, allow_historical=True)
+    df1d = fetch_klines("BTCUSDT", interval="D", limit=160, allow_historical=True)
 
     bear_4h_map = []
     if df4h is not None and not df4h.empty and len(df4h) >= 50:
@@ -953,10 +953,10 @@ def _build_btc_historical_regime_series():
     return _lookup_regime
 
 
-def backfill_historical_regime_dna(now_ts=None, max_symbols=75, target_per_regime=24):
+def backfill_historical_regime_dna(now_ts=None, max_symbols=140, target_per_regime=24):
     """
-    [1회성 실데이터 41~45일 Bybit OHLCV 백필 — AI API 0%]
-    - Bybit 상위 유동성 암호화폐 1H 1,000봉(~41일)에서 24h +20% 이상 급등 + 사후 24h 생존 검증 통과 이벤트 탐색
+    [1회성 실데이터 41~112일 Bybit OHLCV 백필 — AI API 0%]
+    - Bybit 상위 유동성 암호화폐 1H 1,000봉(~41일, 부족 레짐은 83일/112일까지 자동 확장)에서 24h +20% 이상 급등 + 사후 24h 생존 검증 통과 이벤트 탐색
     - 검증된 BEAR/BULL 이벤트 시점의 실제 15m 200봉 + 1H 72봉을 조회해 Track H와 100% 동일 스케일로 정제 DNA 추출
     """
     cur_ts = int(now_ts if now_ts is not None else time.time())
@@ -971,7 +971,7 @@ def backfill_historical_regime_dna(now_ts=None, max_symbols=75, target_per_regim
         if (not valid_syms or c.get("symbol") in valid_syms)
         and not is_stock_or_tradfi_symbol(c.get("symbol", ""))
         and str(c.get("symbol", "")).upper() not in ("BTCUSDT", "ETHUSDT")
-        and to_float(c.get("turnover_m"), 0.0) >= 3.0
+        and to_float(c.get("turnover_m"), 0.0) >= 2.0
     ]
     pool.sort(key=lambda x: to_float(x.get("turnover_m"), 0.0), reverse=True)
     scan_syms = [c["symbol"] for c in pool[: int(max_symbols)]]
@@ -1028,13 +1028,24 @@ def backfill_historical_regime_dna(now_ts=None, max_symbols=75, target_per_regim
             for ev in (fut.result() or []):
                 events_by_reg[ev["btc_regime"]].append(ev)
 
-    # 최근 41일 중 한쪽 레짐(BEAR 또는 BULL) 표본이 부족하면 직전 30일 구간(41~72일 전) 자동 확장 탐색
+    # 최근 41일 중 한쪽 레짐(BEAR 또는 BULL) 표본이 부족하면 41~83일 / 82~112일 구간 자동 확장 탐색
+    seen_ev_keys = {(ev["symbol"], int(ev["surge_ts_ms"]) // 86400000) for rk in ("BEAR", "BULL") for ev in events_by_reg[rk]}
     if len(events_by_reg["BEAR"]) < int(target_per_regime) or len(events_by_reg["BULL"]) < int(target_per_regime):
         pass2_end_ms = (cur_ts - (41 * 86400)) * 1000
-        seen_ev_keys = {(ev["symbol"], int(ev["surge_ts_ms"]) // 86400000) for rk in ("BEAR", "BULL") for ev in events_by_reg[rk]}
-        with ThreadPoolExecutor(max_workers=6) as ex:
-            futs2 = [ex.submit(_scan_1h_surges, s, pass2_end_ms, 750) for s in scan_syms[:50]]
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs2 = [ex.submit(_scan_1h_surges, s, pass2_end_ms, 1000) for s in scan_syms[:110]]
             for fut in as_completed(futs2):
+                for ev in (fut.result() or []):
+                    ek = (ev["symbol"], int(ev["surge_ts_ms"]) // 86400000)
+                    if ek not in seen_ev_keys:
+                        seen_ev_keys.add(ek)
+                        events_by_reg[ev["btc_regime"]].append(ev)
+
+    if len(events_by_reg["BEAR"]) < 14 or len(events_by_reg["BULL"]) < 14:
+        pass3_end_ms = (cur_ts - (82 * 86400)) * 1000
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs3 = [ex.submit(_scan_1h_surges, s, pass3_end_ms, 720) for s in scan_syms[:90]]
+            for fut in as_completed(futs3):
                 for ev in (fut.result() or []):
                     ek = (ev["symbol"], int(ev["surge_ts_ms"]) // 86400000)
                     if ek not in seen_ev_keys:
@@ -1053,7 +1064,7 @@ def backfill_historical_regime_dna(now_ts=None, max_symbols=75, target_per_regim
                 continue
             sym_cnt[s] = sym_cnt.get(s, 0) + 1
             picked.append(ev)
-            if len(picked) >= int(target_per_regime) + 8:
+            if len(picked) >= int(target_per_regime) + 20:
                 break
         selected_events.extend(picked)
 
