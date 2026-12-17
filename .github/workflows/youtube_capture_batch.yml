@@ -1,9 +1,9 @@
 name: YouTube 6H Capture Pack Batch (Max 4 Coins FIFO)
+run-name: YouTube 6H Capture Pack Batch [${{ github.event_name == 'workflow_dispatch' && (inputs.trigger_source || 'manual') || github.event_name }}]
 
 on:
-  # 6시간 마감 +5분 (KST 00:05, 06:05, 12:05, 18:05 = UTC 15:05, 21:05, 03:05, 09:05)
-  schedule:
-    - cron: '5 3,9,15,21 * * *'
+  # 6시간 마감 +5분 (KST 00:05, 06:05, 12:05, 18:05)은 cron-job.org(workflow_dispatch, trigger_source=external_cron)에서 정시 전담
+  # (GitHub 기본 schedule 제거: 수 시간 지각 실행으로 인한 비정시 조기 업로드·합본 쪼개짐 원천 차단)
   workflow_dispatch:
     inputs:
       yt_upload_test:
@@ -17,7 +17,7 @@ on:
         default: '4'
         type: string
       trigger_source:
-        description: '트리거 출처 (manual / external_cron)'
+        description: '트리거 출처 (manual: 즉시 실행 / external_cron: 6시간 KST 슬롯 중복 차단 적용)'
         required: false
         default: 'manual'
         type: choice
@@ -25,18 +25,45 @@ on:
           - manual
           - external_cron
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: bcs-youtube-capture-batch
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      should_run: ${{ steps.decide.outputs.should_run }}
+    steps:
+      - name: Checkout gate script
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/scripts
+
+      - name: Skip duplicate automated run within the same 6H KST slot
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/actions_gate.py --mode capture6h --workflow youtube_capture_batch.yml
+
   upload-capture-pack:
-    if: ${{ inputs.yt_upload_test == true || vars.YT_AUTO_UPLOAD_ENABLED == 'true' }}
+    needs: gate
+    if: ${{ needs.gate.outputs.should_run == 'true' && (inputs.yt_upload_test == true || vars.YT_AUTO_UPLOAD_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

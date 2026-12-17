@@ -157,8 +157,22 @@ def _strip_angle_and_ctrl(text: str, keep_newlines: bool = False) -> str:
     return s.strip()
 
 
+_HANGUL_RE = re.compile(r"[\uAC00-\uD7A3\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]")
+
+
+def contains_hangul(text: str) -> bool:
+    """한글(완성형·자모·호환자모) 포함 여부 검사 (일본어·중국어 한자/가나 등 비한글 언어 오탐 0%)."""
+    return bool(_HANGUL_RE.search(str(text or "")))
+
+
+def assert_no_hangul_text(text: str, field_name: str = "metadata") -> None:
+    """YouTube 메타데이터/자막 본문 한글 문자 유입 시 즉시 예외로 강제 차단."""
+    if contains_hangul(text):
+        raise ValueError(f"Korean/Hangul text blocked in YouTube {field_name}")
+
+
 def sanitize_youtube_title(title: str, fallback: str = "B.C.S Live Chart Scan") -> str:
-    """<, > 및 제어문자/줄바꿈 제거, 100자 초과 시 단어/구분자 경계 절단(수치·티커·UTF-8 · 원형 보존)."""
+    """<, > 및 제어문자/줄바꿈 제거, 100자 초과 시 단어/구분자 경계 절단(수치·티커·UTF-8 · 원형 보존), 한글 강제 차단."""
     cleaned = _strip_angle_and_ctrl(title, keep_newlines=False)
     if not cleaned:
         cleaned = _strip_angle_and_ctrl(fallback, keep_newlines=False) or "B.C.S Live Chart Scan"
@@ -176,12 +190,13 @@ def sanitize_youtube_title(title: str, fallback: str = "B.C.S Live Chart Scan") 
             cleaned = f"{chunk}…{tail}"
         else:
             cleaned = f"{head_raw}{tail}"
+    assert_no_hangul_text(cleaned, "title")
     assert_zero_tip_text(cleaned)
     return cleaned[:100]
 
 
 def sanitize_youtube_description(description: str, max_len: int = 5000) -> str:
-    """<, > 제거, 5,000자 제한 준수(초과 시 하단 NFA 면책 문구 보존), 팁/후원 문구 0% 검증."""
+    """<, > 제거, 5,000자 제한 준수(초과 시 하단 NFA 면책 문구 보존), 한글·팁 문구 0% 검증."""
     cleaned = _strip_angle_and_ctrl(description, keep_newlines=True)
     if not cleaned:
         cleaned = NFA_DISCLAIMER_FALLBACK_EN
@@ -196,6 +211,7 @@ def sanitize_youtube_description(description: str, max_len: int = 5000) -> str:
         cleaned = f"{head}\n\n{tail_disclaimer}"
         if len(cleaned) > max_len:
             cleaned = cleaned[:max_len]
+    assert_no_hangul_text(cleaned, "description")
     assert_zero_tip_text(cleaned)
     return cleaned
 
@@ -209,7 +225,7 @@ def sanitize_youtube_tags(tags: list[str] | tuple[str, ...] | None, max_total_ch
         t = _strip_angle_and_ctrl(str(raw_t or ""), keep_newlines=False).replace(",", " ").strip()
         if not t:
             continue
-        if re.search(r"[\uAC00-\uD7A3\u1100-\u11FF\u3130-\u318F]", t):
+        if contains_hangul(t):
             continue
         if len(t) > 100:
             t = t[:100].rstrip()
@@ -846,6 +862,18 @@ def upload_from_meta_json(
         for idx_s, (lang_code, srt_path) in enumerate(sub_items):
             if not srt_path or not os.path.exists(srt_path) or os.path.getsize(srt_path) <= 0:
                 captions_fail.append(f"{lang_code}(missing)")
+                continue
+            try:
+                with open(srt_path, "r", encoding="utf-8", errors="replace") as _sf:
+                    _srt_body = _sf.read()
+                if contains_hangul(_srt_body):
+                    print(f"[YT 보안 가드 경고] 자막({lang_code}) 본문 내 한글 감지 — 업로드 강제 차단했습니다.")
+                    captions_fail.append(f"{lang_code}(hangul_blocked)")
+                    result["warnings"].append(f"caption_hangul_blocked:{lang_code}")
+                    continue
+            except Exception as _srd_exc:
+                captions_fail.append(f"{lang_code}(read_error)")
+                result["warnings"].append(f"caption_read_error:{lang_code} ({sanitize_log(_srd_exc, extra_secrets)})")
                 continue
             try:
                 def _do_caption(lc=lang_code, sp=srt_path):

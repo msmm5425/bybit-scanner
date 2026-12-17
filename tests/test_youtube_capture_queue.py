@@ -306,6 +306,55 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
             self.assertEqual(res_rep["daily_uploads"], 5)
             self.assertEqual(res_rep["daily_capture_uploads"], 4)  # 리포트는 capture 카운터 미증가
 
+    def test_6_same_6h_kst_slot_dedup_guard(self):
+        """6) 동일 6시간 KST 마감 슬롯(00/06/12/18 KST) 중복 실행 시 렌더링·업로드 없이 스킵 & 대기 큐 보존 검증."""
+        with tempfile.TemporaryDirectory() as td:
+            q_path = os.path.join(td, "yt_capture_queue.json")
+            quota_path = os.path.join(td, "yt_quota_state.json")
+            base_ts = 1797480000
+            ycb.enqueue_capture_item("RIVERUSDT", base_ts, {"entry_price": 2.5}, queue_path=q_path)
+
+            # 2026-12-17 12:05 KST 슬롯이 이미 업로드 완료된 상태
+            kst_12_30 = datetime(2026, 12, 17, 12, 30, tzinfo=ZoneInfo("Asia/Seoul"))
+            youtube_uploader.save_yt_quota_state(
+                {
+                    "pt_date": "2026-12-16",
+                    "uploads": 1,
+                    "capture_uploads": 1,
+                    "general_units": 1250,
+                    "uploaded_keys": ["CAPTURE_20261217_12KST_ARBUSDT_20261217T020124Z"],
+                },
+                state_path=quota_path,
+            )
+
+            self.assertEqual(
+                ycb.has_slot_already_uploaded(youtube_uploader.load_yt_quota_state(quota_path, now_dt=kst_12_30), "20261217_12KST"),
+                "CAPTURE_20261217_12KST_ARBUSDT_20261217T020124Z",
+            )
+            self.assertIsNone(
+                ycb.has_slot_already_uploaded(youtube_uploader.load_yt_quota_state(quota_path, now_dt=kst_12_30), "20261217_18KST")
+            )
+
+            with (
+                mock.patch.dict(os.environ, {"YT_AUTO_UPLOAD_ENABLED": "true"}, clear=False),
+                mock.patch("weekly_report.load_merged_state_readonly", return_value={"tracked": {}, "signal_episodes": {}}),
+                mock.patch("video_signal_v2.generate_signal_chart_video_bytes_v2") as m_render,
+            ):
+                res = ycb.run_capture_batch(
+                    queue_path=q_path,
+                    quota_state_path=quota_path,
+                    now_dt=kst_12_30,
+                    force_enable=False,
+                )
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["skipped"])
+            self.assertEqual(res["reason"], "slot_already_uploaded:20261217_12KST")
+            self.assertEqual(res["carried_over_count"], 1)
+            m_render.assert_not_called()
+            # 대기 큐 항목이 유실되지 않고 다음 18:05 KST 슬롯으로 보존됨
+            after_q = ycb.load_capture_queue(q_path)
+            self.assertEqual([x["symbol"] for x in after_q["items"]], ["RIVERUSDT"])
+
 
 if __name__ == "__main__":
     unittest.main()

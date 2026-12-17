@@ -36,6 +36,7 @@ _WORKER_JOB_NAMES = {
     "scan": ("scan",),
     "daily": ("analyze",),
     "weekly": ("report", "build-weekly-video"),
+    "capture6h": ("upload-capture-pack",),
 }
 
 
@@ -207,6 +208,17 @@ def evaluate_gate(
             if age_hours < float(weekly_cooldown_hours):
                 return False, f"skip: weekly automated run {rid} succeeded {age_hours:.1f}h ago (< {weekly_cooldown_hours:.0f}h)"
 
+        elif mode == "capture6h":
+            if not _is_scheduled_or_external_cron_run(r):
+                continue
+            ref_kst = ts_ref.astimezone(KST)
+            if ref_kst.date() == now_kst.date() and (ref_kst.hour // 6) == (now_kst.hour // 6):
+                slot_h = (now_kst.hour // 6) * 6
+                return (
+                    False,
+                    f"skip: capture6h automated run {rid} already succeeded in slot {now_kst.date()} {slot_h:02d}KST",
+                )
+
     return True, f"run: no recent active or completed duplicate ({mode})"
 
 
@@ -221,7 +233,7 @@ def _emit_output(should_run, reason):
 
 def main():
     parser = argparse.ArgumentParser(description="Shared GitHub Actions backup-cron gate")
-    parser.add_argument("--mode", required=True, choices=["scan", "daily", "weekly"])
+    parser.add_argument("--mode", required=True, choices=["scan", "daily", "weekly", "capture6h"])
     parser.add_argument("--workflow", required=True, help="Workflow filename e.g. scan.yml")
     parser.add_argument("--min-start-gap-min", type=float, default=215.0)
     parser.add_argument("--weekly-cooldown-hours", type=float, default=18.0)

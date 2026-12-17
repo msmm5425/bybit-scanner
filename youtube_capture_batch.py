@@ -576,6 +576,19 @@ def _kst_window_label(now_dt: datetime | None = None) -> tuple[str, str]:
     return slot_key, label
 
 
+def has_slot_already_uploaded(quota_state: dict[str, Any] | None, slot_key: str) -> str | None:
+    """동일 6시간 KST 마감 슬롯(CAPTURE_YYYYMMDD_HHKST_*)에서 이미 업로드 완료된 이력이 있는지 확인."""
+    sk = str(slot_key or "").strip()
+    if not sk or not isinstance(quota_state, dict):
+        return None
+    prefix = f"CAPTURE_{sk}_"
+    for raw_k in (quota_state.get("uploaded_keys") or []):
+        ks = str(raw_k or "").strip()
+        if ks.startswith(prefix):
+            return ks
+    return None
+
+
 def run_capture_batch(
     *,
     queue_path: str = YT_CAPTURE_QUEUE_FILE,
@@ -629,6 +642,27 @@ def run_capture_batch(
             "excluded_count": len(excluded_ids),
             "carried_over_count": len(remaining_items),
         }
+
+    # 동일 6시간 KST 마감 슬롯 중복 업로드 방지 가드 (수동 강제 테스트 force_enable 제외)
+    if not force_enable:
+        q_quota = youtube_uploader.load_yt_quota_state(state_path=quota_state_path, now_dt=now_dt)
+        prev_slot_key = has_slot_already_uploaded(q_quota, slot_key)
+        if prev_slot_key:
+            print(
+                f"[YT 6H 합본 배치 중복 차단] 동일 6시간 마감 슬롯({slot_key}) 이미 업로드 완료({prev_slot_key}) "
+                f"-> 대기 큐 {len(sel['valid_all'])}건 다음 슬롯 이월 (SL 제외 {len(excluded_ids)}건만 반영)"
+            )
+            if excluded_ids:
+                commit_queue_after_batch(q_state, excluded_ids=excluded_ids, completed_ids=[], queue_path=queue_path)
+            return {
+                "ok": True,
+                "skipped": True,
+                "reason": f"slot_already_uploaded:{slot_key}",
+                "existing_upload_key": prev_slot_key,
+                "selected_count": 0,
+                "excluded_count": len(excluded_ids),
+                "carried_over_count": len(sel["valid_all"]),
+            }
 
     with tempfile.TemporaryDirectory(prefix="yt_pack_") as tmpdir:
         seg_mp4_paths: list[str] = []

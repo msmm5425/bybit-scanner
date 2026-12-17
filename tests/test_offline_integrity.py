@@ -3070,12 +3070,13 @@ class TestOfflineIntegrity(unittest.TestCase):
         gate = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gate)
 
-        # 1) 4개 정기 워크플로우에 외부 크론(external_cron) 전담(중복 GitHub schedule 제거) + permissions: {} 최소권한 + gate 잡 + job concurrency 분리 적용 확인
+        # 1) 5개 정기 워크플로우에 외부 크론(external_cron) 전담(중복 GitHub schedule 제거) + permissions: {} 최소권한 + gate 잡 + job concurrency 분리 적용 확인
         for wf_name, must_tokens in (
             ("scan.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode scan --workflow scan.yml --min-start-gap-min 215", "needs: gate", "bybit-scanner-media-test", "bybit-scanner-main", "fetch-depth: 20")),
             ("binance_daily.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode daily", "needs: gate", "fetch-depth: 50")),
             ("weekly_report.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode weekly", "needs: gate")),
             ("weekly_video_report.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode weekly", "needs: gate")),
+            ("youtube_capture_batch.yml", ("permissions: {}", "actions: read", "external_cron", "actions_gate.py --mode capture6h --workflow youtube_capture_batch.yml", "needs: gate")),
         ):
             txt = (REPO_ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             self.assertNotIn("\n  schedule:\n", txt, f"{wf_name} should not keep duplicate GitHub schedule")
@@ -3608,6 +3609,50 @@ class TestOfflineIntegrity(unittest.TestCase):
             weekly_cooldown_hours=18.0,
         )
         self.assertFalse(ok_wk)
+
+        # capture6h mode deduplicates automated runs in the same 6H KST slot, allows next slot & ignores skipped/manual runs
+        cap_now_1044_kst = datetime(2026, 12, 17, 1, 44, 44, tzinfo=timezone.utc)  # 10:44 KST (06KST slot)
+        cap_now_1205_kst = datetime(2026, 12, 17, 3, 5, 10, tzinfo=timezone.utc)   # 12:05 KST (12KST slot)
+        cap_runs = [
+            {
+                "id": 7701,
+                "status": "completed",
+                "conclusion": "success",
+                "event": "workflow_dispatch",
+                "display_title": "YouTube 6H Capture Pack Batch [external_cron]",
+                "run_started_at": "2026-12-16T21:05:11Z",  # 2026-12-17 06:05:11 KST (06KST slot)
+            }
+        ]
+        ok_cap_dup, _ = gate_mod.evaluate_gate(
+            mode="capture6h",
+            event_name="workflow_dispatch",
+            run_id="7702",
+            runs=cap_runs,
+            now_utc=cap_now_1044_kst,
+            jobs_fetcher=lambda rid: {"jobs": [{"name": "upload-capture-pack", "status": "completed", "conclusion": "success"}]},
+            trigger_source="external_cron",
+        )
+        self.assertFalse(ok_cap_dup)
+        ok_cap_next, _ = gate_mod.evaluate_gate(
+            mode="capture6h",
+            event_name="workflow_dispatch",
+            run_id="7703",
+            runs=cap_runs,
+            now_utc=cap_now_1205_kst,
+            jobs_fetcher=lambda rid: {"jobs": [{"name": "upload-capture-pack", "status": "completed", "conclusion": "success"}]},
+            trigger_source="external_cron",
+        )
+        self.assertTrue(ok_cap_next)
+        ok_cap_manual, _ = gate_mod.evaluate_gate(
+            mode="capture6h",
+            event_name="workflow_dispatch",
+            run_id="7704",
+            runs=cap_runs,
+            now_utc=cap_now_1044_kst,
+            jobs_fetcher=lambda rid: {"jobs": [{"name": "upload-capture-pack", "status": "completed", "conclusion": "success"}]},
+            trigger_source="manual",
+        )
+        self.assertTrue(ok_cap_manual)
 
         # 2) config.py: BTC crash gates declared BEFORE apply_strategy_params_override & truncated bot token redacted
         cfg_src = (REPO_ROOT / "config.py").read_text(encoding="utf-8")

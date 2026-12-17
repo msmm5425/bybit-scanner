@@ -456,6 +456,72 @@ class TestYouTubeUploader(unittest.TestCase):
             self.assertNotIn(secret_val, combined)
         self.assertIn("***", combined)
 
+    def test_9_hangul_body_firewall_title_desc_localizations_and_srt(self):
+        """9) 비-ko 코드(en/es/ja/pt-BR)로 위장 유입된 한글 문자도 제목·설명·현지화·.srt 자막 본문에서 강제 차단 검증."""
+        # 비한글 다국어(일본어 한자/가나, 아랍어, 러시아어, 힌디어, 벵골어)는 오탐 0%
+        self.assertFalse(youtube_uploader.contains_hangul("仮想通貨 スキャナー検出 · Крипто · كريبتو · क्रिप्टो · ক্রিপ্টো"))
+        self.assertTrue(youtube_uploader.contains_hangul("Live Scan 포착 완료"))
+        self.assertTrue(youtube_uploader.contains_hangul("test ㄱㄴㄷ"))
+
+        # 제목·설명 한글 직접 주입 -> 예외 차단
+        with self.assertRaises(ValueError):
+            youtube_uploader.sanitize_youtube_title("$RUNE 실시간 포착 | B.C.S")
+        with self.assertRaises(ValueError):
+            youtube_uploader.sanitize_youtube_description("Scanner signal 한글 설명\nNFA")
+
+        # 현지화 중 1개 언어(de)에 한글 오염 -> de만 제외, 나머지 13개국 정상 유지
+        with tempfile.TemporaryDirectory() as td:
+            meta_p, payload = _make_sample_meta_bundle(td, locale_mode="growth", upload_key="KEY_HANGUL_GUARD")
+            payload["localizations"]["de"]["title"] = "$RUNE 한글 오염 제목 | B.C.S"
+            # pt-BR .srt 자막 본문에 한글 오염 주입
+            Path(payload["subtitles"]["pt-BR"]).write_text(
+                "1\n00:00:01,000 --> 00:00:04,000\nDetecção 한글 오염 자막\n",
+                encoding="utf-8",
+            )
+            copy_master.write_youtube_meta_i18n_json(payload, meta_p)
+
+            q_path = os.path.join(td, "yt_quota_state.json")
+            fake_yt = _FakeYouTubeService(video_id="YT_NO_KO_999")
+            fake_ntf = mock.Mock()
+            with (
+                mock.patch.dict(os.environ, {"YT_AUTO_UPLOAD_ENABLED": "true", "YT_PRIVACY_STATUS": "private"}, clear=False),
+                mock.patch.object(youtube_uploader, "_build_media_upload", side_effect=lambda p, **kw: {"path": p, **kw}),
+            ):
+                res = youtube_uploader.upload_from_meta_json(
+                    meta_p,
+                    youtube_service=fake_yt,
+                    quota_state_path=q_path,
+                    notif_mod=fake_ntf,
+                )
+
+            self.assertTrue(res["ok"])
+            self.assertNotIn("de", res["localized_locales"])
+            self.assertEqual(len(res["localized_locales"]), 13)
+            # 오염된 pt-BR 자막은 captions.insert 미호출, 정상 es/ja 2개국만 업로드
+            self.assertEqual(res["captions_uploaded"], ["es", "ja"])
+            self.assertIn("pt-BR(hangul_blocked)", res["captions_failed"])
+            self.assertEqual(len(fake_yt.caption_calls), 2)
+
+            # 기본 영문 제목(default_meta)에 한글 오염 시 업로드 자체를 전면 차단(API 호출 0회)
+            meta_bad_p, payload_bad = _make_sample_meta_bundle(td, locale_mode="growth", upload_key="KEY_HANGUL_EN_BLOCK")
+            payload_bad["default_meta"]["title"] = "$RUNE 한국어 제목 차단 | B.C.S"
+            copy_master.write_youtube_meta_i18n_json(payload_bad, meta_bad_p)
+            fake_yt_bad = _FakeYouTubeService()
+            with (
+                mock.patch.dict(os.environ, {"YT_AUTO_UPLOAD_ENABLED": "true"}, clear=False),
+                mock.patch.object(youtube_uploader, "_build_media_upload", side_effect=lambda p, **kw: {"path": p, **kw}),
+            ):
+                res_bad = youtube_uploader.upload_from_meta_json(
+                    meta_bad_p,
+                    youtube_service=fake_yt_bad,
+                    quota_state_path=q_path,
+                    notif_mod=fake_ntf,
+                )
+            self.assertFalse(res_bad["ok"])
+            self.assertTrue(res_bad["fallback"])
+            self.assertEqual(len(fake_yt_bad.insert_calls), 0)
+            self.assertIn("Hangul", res_bad["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
