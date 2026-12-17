@@ -48,9 +48,19 @@ FEE_SLIPPAGE_PCT = 0.0
 
 
 def _build_pm_win_payload(symbol, t_item, now_ts, max_fav):
+    fund_8h = (
+        to_float(t_item.get("funding_8h_pct"), 0.0)
+        if t_item.get("funding_8h_pct") is not None
+        else to_float(t_item.get("funding_pct", 0.0))
+    )
+    of_obj = t_item.get("orderflow") if isinstance(t_item.get("orderflow"), dict) else {}
     return {
         "symbol": symbol,
         "track_type": t_item.get("track_type", "TRACK_A"),
+        "sub_strategy": str(t_item.get("sub_strategy") or ""),
+        "macro_regime": str(t_item.get("macro_regime") or ""),
+        "orderflow_state": str(of_obj.get("state") or ""),
+        "close_type": str(t_item.get("close_type") or ""),
         "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)),
         "created_at": int(t_item.get("created_at", now_ts)),
         "win_at": now_ts,
@@ -59,6 +69,8 @@ def _build_pm_win_payload(symbol, t_item, now_ts, max_fav):
         "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
         "oi_ratio": to_float(t_item.get("oi_ratio", 0.0)),
         "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
+        "funding_interval_h": to_float(t_item.get("funding_interval_h", 8.0)),
+        "funding_8h_pct": fund_8h,
         "change_24h": to_float(t_item.get("change_24h", 0.0)),
         "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
     }
@@ -427,8 +439,17 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
         oi_r_val = to_float(t_item.get("oi_ratio"), 0.0)
         if oi_r_val <= 0 and to_float(t_item.get("turnover_m"), 0.0) > 0:
             oi_r_val = round(to_float(t_item.get("oi_m"), 0.0) / to_float(t_item.get("turnover_m"), 1.0) * 100.0, 1)
+        _of_obj = t_item.get("orderflow") if isinstance(t_item.get("orderflow"), dict) else {}
+        _fund_8h = (
+            to_float(t_item.get("funding_8h_pct"), 0.0)
+            if t_item.get("funding_8h_pct") is not None
+            else to_float(t_item.get("funding_pct", 0.0))
+        )
         sl_payload = {
             "symbol": symbol, "track_type": t_item.get("track_type", "TRACK_A"),
+            "sub_strategy": str(t_item.get("sub_strategy") or ""),
+            "macro_regime": str(t_item.get("macro_regime") or ""),
+            "orderflow_state": str(_of_obj.get("state") or ""),
             "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)), "entry_price": entry_ref,
             "stop_price": ref_stop, "initial_stop_price": init_stop_p, "sl_trigger_price": trig_price,
             "sl_pct": sl_pct_use, "actual_sl_pct": actual_sl_pct,
@@ -438,6 +459,8 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
             "vol_mult": to_float(t_item.get("vol_mult", 1.0)), "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
             "oi_m": to_float(t_item.get("oi_m", 0.0)), "oi_ratio": oi_r_val,
             "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
+            "funding_interval_h": to_float(t_item.get("funding_interval_h", 8.0)),
+            "funding_8h_pct": _fund_8h,
             "change_24h": to_float(t_item.get("change_24h", 0.0)),
             "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
             "reasons": t_item.get("reasons", []),
@@ -1035,8 +1058,17 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 oi_r_val = to_float(t_item.get("oi_ratio"), 0.0)
                 if oi_r_val <= 0 and to_float(t_item.get("turnover_m"), 0.0) > 0:
                     oi_r_val = round(to_float(t_item.get("oi_m"), 0.0) / to_float(t_item.get("turnover_m"), 1.0) * 100.0, 1)
+                _of_obj_100 = t_item.get("orderflow") if isinstance(t_item.get("orderflow"), dict) else {}
+                _fund_8h_100 = (
+                    to_float(t_item.get("funding_8h_pct"), 0.0)
+                    if t_item.get("funding_8h_pct") is not None
+                    else to_float(t_item.get("funding_pct", 0.0))
+                )
                 sl_payload_100 = {
                     "symbol": symbol, "track_type": t_item.get("track_type", "TRACK_A"),
+                    "sub_strategy": str(t_item.get("sub_strategy") or ""),
+                    "macro_regime": str(t_item.get("macro_regime") or ""),
+                    "orderflow_state": str(_of_obj_100.get("state") or ""),
                     "score": int(t_item.get("score", ELITE_SCORE_THRESHOLD)), "entry_price": entry_ref,
                     "stop_price": sim_stop, "initial_stop_price": init_stop_p, "sl_trigger_price": fill_p,
                     "sl_pct": sl_pct_use, "actual_sl_pct": exit_g,
@@ -1047,6 +1079,8 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     "vol_mult": to_float(t_item.get("vol_mult", 1.0)), "rsi6_15m": to_float(t_item.get("rsi6_15m", 50.0)),
                     "oi_m": to_float(t_item.get("oi_m", 0.0)), "oi_ratio": oi_r_val,
                     "funding_pct": to_float(t_item.get("funding_pct", 0.0)),
+                    "funding_interval_h": to_float(t_item.get("funding_interval_h", 8.0)),
+                    "funding_8h_pct": _fund_8h_100,
                     "change_24h": to_float(t_item.get("change_24h", 0.0)),
                     "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
                     "reasons": t_item.get("reasons", []),

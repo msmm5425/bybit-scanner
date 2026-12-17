@@ -14,6 +14,8 @@ from config import (
     LONGTERM_SL_PCT,
     ROUNDTRIP_FEE_SLIPPAGE_PCT,
     DNA_PROFILE_FILE,
+    ANALYZER_HISTORY_FILE,
+    POSTMORTEM_DB_FILE,
     to_float,
 )
 from api import (
@@ -224,9 +226,10 @@ def _load_dna_summary_line():
         reg_tag = str(af.get("btc_regime") or "BEAR").upper()
         n_samp = int(to_float(af.get("sample_count"), 0))
         n_total = max(n_samp, len([s for s in samples if isinstance(s, dict)]))
+        frz_tag = " · 🔒동결" if raw.get("frozen") else ""
         if af.get("enabled"):
             return (
-                f"• 🧬 Top 5 정제 차트 DNA (Track H · {ver} · {reg_tag}): "
+                f"• 🧬 Top 5 정제 차트 DNA (Track H · {ver} · {reg_tag}{frz_tag}): "
                 f"현재레짐 {n_samp}건 / 전체누적 {n_total}건(사각지대 {af.get('missed_count', 0)}건) | "
                 f"주력 [{af.get('dominant_tag', '-')}] · 응축<={af.get('bb_width_max', 0)}% · "
                 f"건조<={af.get('vol_dry_max', 0)} · 발사양봉>={af.get('launch_vol_min', 0)}x · "
@@ -236,16 +239,100 @@ def _load_dna_summary_line():
         if isinstance(leg_f, dict) and leg_f.get("enabled"):
             leg_n = int(to_float(leg_f.get("sample_count"), n_total))
             return (
-                f"• 🧬 Top 5 정제 차트 DNA (Track H · {ver} · {reg_tag}→LEGACY 폴백): "
+                f"• 🧬 Top 5 정제 차트 DNA (Track H · {ver} · {reg_tag}→LEGACY 폴백{frz_tag}): "
                 f"현재레짐 {n_samp}/5건 · 전체누적 {n_total}건(레거시 {leg_n}건 활성 | 주력 [{leg_f.get('dominant_tag', '-')}])"
             )
         return (
-            f"• 🧬 Top 5 정제 차트 DNA (Track H · {ver} · {reg_tag}): "
+            f"• 🧬 Top 5 정제 차트 DNA (Track H · {ver} · {reg_tag}{frz_tag}): "
             f"현재레짐 {n_samp}/5건 · 전체누적 {n_total}건 (과열 표본 배제)"
         )
     except Exception:
         pass
     return ""
+
+
+def _build_learning_readiness_line(now_ts=None):
+    """자동학습 건강도 & 2027-01-01 동결 준비도 1줄 대시보드 생성."""
+    cur_ts = int(now_ts if now_ts is not None else time.time())
+    bear_n, bull_n = 0, 0
+    bear_on, bull_on = False, False
+    dna_frozen = False
+    if os.path.exists(DNA_PROFILE_FILE):
+        try:
+            with open(DNA_PROFILE_FILE, "r", encoding="utf-8") as f:
+                raw_dna = json.load(f)
+            if isinstance(raw_dna, dict):
+                dna_frozen = bool(raw_dna.get("frozen"))
+                rf = raw_dna.get("regime_formulas") or {}
+                bf = rf.get("BEAR_DNA") or {}
+                uf = rf.get("BULL_DNA") or {}
+                bear_n = int(to_float(bf.get("sample_count"), 0))
+                bull_n = int(to_float(uf.get("sample_count"), 0))
+                bear_on = bool(bf.get("enabled"))
+                bull_on = bool(uf.get("enabled"))
+        except Exception:
+            pass
+
+    tp1_val = float(getattr(cfg, "TP1_LEARNED_MIN_PCT", 7.5))
+    tp_frozen = False
+    if os.path.exists(ANALYZER_HISTORY_FILE):
+        try:
+            with open(ANALYZER_HISTORY_FILE, "r", encoding="utf-8") as f:
+                raw_hist = json.load(f)
+            if isinstance(raw_hist, dict):
+                tp_frozen = bool(raw_hist.get("frozen"))
+                ltp = raw_hist.get("dynamic_tp_tuning") or raw_hist.get("learned_tp_params") or {}
+                if isinstance(ltp, dict) and ltp.get("tp1_min_pct") is not None:
+                    tp1_val = max(tp1_val, round(to_float(ltp.get("tp1_min_pct"), tp1_val), 1))
+        except Exception:
+            pass
+
+    pm_w, pm_l, pm_tox = 0, 0, 0
+    pm_frozen = False
+    if os.path.exists(POSTMORTEM_DB_FILE):
+        try:
+            with open(POSTMORTEM_DB_FILE, "r", encoding="utf-8") as f:
+                raw_pm = json.load(f)
+            if isinstance(raw_pm, dict):
+                pm_frozen = bool(raw_pm.get("frozen"))
+                eng_v = getattr(postmortem, "ENGINE_VER", "v4") if postmortem is not None else "v4"
+                if pm_frozen and isinstance(raw_pm.get("frozen_snapshot"), dict):
+                    snap = raw_pm["frozen_snapshot"]
+                    pm_w = int(to_float(snap.get("window_wins"), 0))
+                    pm_l = int(to_float(snap.get("window_losses"), 0))
+                    pm_tox = len(snap.get("toxic_patterns") or {})
+                else:
+                    win_sec = int(getattr(postmortem, "ACTIVE_LEARNING_WINDOW_SEC", 14 * 86400)) if postmortem is not None else (14 * 86400)
+                    r_v4 = [
+                        r for r in (raw_pm.get("records") or [])
+                        if isinstance(r, dict) and r.get("engine_ver") == eng_v and (cur_ts - int(to_float(r.get("sl_at"), 0))) <= win_sec
+                    ]
+                    w_v4 = [
+                        w for w in (raw_pm.get("wins") or [])
+                        if isinstance(w, dict) and w.get("engine_ver") == eng_v and (cur_ts - int(to_float(w.get("win_at"), 0))) <= win_sec
+                    ]
+                    pm_w, pm_l = len(w_v4), len(r_v4)
+                    if postmortem is not None and hasattr(postmortem, "_compute_toxic_patterns"):
+                        pm_tox = len(postmortem._compute_toxic_patterns(r_v4, w_v4, cur_ts, db_updated_at=-1) or {})
+        except Exception:
+            pass
+
+    is_frz_now = bool(cfg.is_auto_learning_frozen(cur_ts))
+    if is_frz_now:
+        all_sealed = dna_frozen and tp_frozen and pm_frozen
+        mode_lbl = "🔒 동결 완료 (규칙 고정 · 시총캐시 단독 갱신)" if all_sealed else "🔒 동결 활성 (스냅샷 봉인 진행)"
+    else:
+        rem_days = max(0, int((int(getattr(cfg, "AUTO_LEARNING_FREEZE_TS", 1798729200)) - cur_ts) // 86400))
+        ready_tag = "준비완료" if (bear_on and bull_on) else "표본보강중"
+        mode_lbl = f"🟢 학습 중 (1/1 자동동결 D-{rem_days} · {ready_tag})"
+
+    b_tag = "활성" if bear_on else "대기"
+    u_tag = "활성" if bull_on else "대기"
+    return (
+        f"• 🧠 [자동학습 건강도 & 1/1 동결 준비도]: "
+        f"BEAR_DNA {bear_n}건({b_tag}) / BULL_DNA {bull_n}건({u_tag}) | "
+        f"오답 v4 {pm_w}승 {pm_l}패(독성 {pm_tox}건) | 백업 TP1 +{tp1_val:.1f}% | {mode_lbl}"
+    )
 
 
 def _backfill_single_ep(ep_k, e):
@@ -701,7 +788,7 @@ def main():
         lines.append("\n🐋 [이번 주 마감된 과거 진입 장기 포지션]: 이번 주 마감 건 없음")
 
     lines.append(
-        f"\n📓 [5. 주간 손절(SL) 오답노트 v3 & 25h 사후 부검 (주간 진입분 SL {len(sl_eps)}건 · 아래 v3 DB는 최근 7일 전체 손절 기준)]"
+        f"\n📓 [5. 주간 손절(SL) 오답노트 v4 & 25h 사후 부검 (주간 진입분 SL {len(sl_eps)}건 · 아래 v4 DB는 최근 14일 학습 / 동결 스냅샷 기준)]"
     )
     pm_lines = []
     if postmortem is not None and hasattr(postmortem, "build_daily_postmortem_summary"):
@@ -732,6 +819,9 @@ def main():
     dna_line = _load_dna_summary_line()
     if dna_line:
         lines.append(dna_line)
+    readiness_line = _build_learning_readiness_line(now_ts)
+    if readiness_line:
+        lines.append(readiness_line)
     if is_simple_100_mode:
         if bool(getattr(cfg, "ENABLE_ADAPTIVE_TRAILING_CALLBACK", False)):
             lines.append(

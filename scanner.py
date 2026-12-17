@@ -1185,7 +1185,6 @@ def main(scan_long_term=True):
     now_ts = int(time.time())
     now_str = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
 
-    tp_params = get_dynamic_tp_params()
     valid_syms, _ = get_valid_bybit_linear_symbols()
     candidates, _, rwa_blocked = get_scanner_candidates()
     sent_count = 0
@@ -1194,6 +1193,7 @@ def main(scan_long_term=True):
     market_regime = check_btc_market_regime(candidates=candidates)
     macro_regime = str(market_regime.get("macro_regime") or "BTC_NEUTRAL_MACRO").upper()
     policy = market_regime.get("policy") or REGIME_POLICY.get(macro_regime, REGIME_POLICY["BTC_NEUTRAL_MACRO"])
+    tp_params = get_dynamic_tp_params(macro_regime)
 
     _apply_state_cleanup(state, now_ts, rwa_blocked=rwa_blocked)
 
@@ -1257,20 +1257,27 @@ def main(scan_long_term=True):
                 except Exception as e:
                     print(f"[1분봉 감시 예외] {s}: {cfg.sanitize_public_log(e)[:160]}")
 
-        # 메인 스레드에서 순차 기록하여 postmortem_db.json 동시 쓰기 경합 원천 차단
+        # 메인 스레드에서 순차 기록하여 postmortem_db.json 동시 쓰기 경합 원천 차단 (1/1 동결 시 스냅샷 1회 봉인 후 기록 스킵)
         if postmortem is not None:
-            for pw in pending_pm_wins:
-                if hasattr(postmortem, "record_win_postmortem"):
+            if cfg.is_auto_learning_frozen(now_ts):
+                if hasattr(postmortem, "freeze_postmortem_snapshot"):
                     try:
-                        postmortem.record_win_postmortem(pw)
+                        postmortem.freeze_postmortem_snapshot(now_ts=now_ts)
                     except Exception as pe:
-                        print(f"[postmortem 승리 기록 예외] {pe}")
-            for ps in pending_pm_sls:
-                if hasattr(postmortem, "record_sl_postmortem"):
-                    try:
-                        postmortem.record_sl_postmortem(ps)
-                    except Exception as pe:
-                        print(f"[postmortem 손절 기록 예외] {pe}")
+                        print(f"[postmortem 동결 봉인 예외] {pe}")
+            else:
+                for pw in pending_pm_wins:
+                    if hasattr(postmortem, "record_win_postmortem"):
+                        try:
+                            postmortem.record_win_postmortem(pw)
+                        except Exception as pe:
+                            print(f"[postmortem 승리 기록 예외] {pe}")
+                for ps in pending_pm_sls:
+                    if hasattr(postmortem, "record_sl_postmortem"):
+                        try:
+                            postmortem.record_sl_postmortem(ps)
+                        except Exception as pe:
+                            print(f"[postmortem 손절 기록 예외] {pe}")
 
         save_state(state)
         if pending_msgs:
@@ -1310,14 +1317,21 @@ def main(scan_long_term=True):
     if _maybe_auto_send_top3_video(state, now_ts):
         sent_count += 1
 
-    # [오답노트 v3] 손절 후 2시간+ 경과 종목 자동 사후 부검 (72시간 백로그 소급 포함)
-    if postmortem is not None and hasattr(postmortem, "run_post_sl_autopsy"):
-        try:
-            autopsied = postmortem.run_post_sl_autopsy(fetch_klines, max_checks=4)
-            if autopsied:
-                print(f"[사후 부검 완료] {autopsied}건 분석 반영")
-        except Exception:
-            pass
+    # [오답노트 v4] 손절 후 2시간+ 경과 종목 자동 사후 부검 (동결 모드 시 스냅샷 1회 봉인 후 생략)
+    if postmortem is not None:
+        if cfg.is_auto_learning_frozen(now_ts):
+            if hasattr(postmortem, "freeze_postmortem_snapshot"):
+                try:
+                    postmortem.freeze_postmortem_snapshot(now_ts=now_ts)
+                except Exception:
+                    pass
+        elif hasattr(postmortem, "run_post_sl_autopsy"):
+            try:
+                autopsied = postmortem.run_post_sl_autopsy(fetch_klines, max_checks=4)
+                if autopsied:
+                    print(f"[사후 부검 완료] {autopsied}건 분석 반영")
+            except Exception:
+                pass
 
     if not candidates:
         save_state(state)

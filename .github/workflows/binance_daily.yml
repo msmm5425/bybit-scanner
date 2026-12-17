@@ -12,6 +12,11 @@ on:
         options:
           - manual
           - external_cron
+      backfill_dna:
+        description: '45~72일 실데이터 Bybit OHLCV BEAR/BULL 정제 DNA 1회 백필 실행 여부'
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -45,7 +50,7 @@ jobs:
     needs: gate
     if: ${{ needs.gate.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
     concurrency:
@@ -69,13 +74,19 @@ jobs:
         env:
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
           STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
-        run: python binance_analyzer.py
+          AUTO_LEARNING_FROZEN: ${{ vars.AUTO_LEARNING_FROZEN || 'auto' }}
+        run: |
+          if [ "${{ inputs.backfill_dna == true || github.event.inputs.backfill_dna == 'true' }}" = "true" ]; then
+            python binance_analyzer.py --backfill-dna
+          else
+            python binance_analyzer.py
+          fi
 
       - name: Commit & Push Learned DNA Profile, Market Cap Cache & History
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add analyzer_history.json top5_dna_profile.json market_cap_cache.json || true
+          git add analyzer_history.json top5_dna_profile.json market_cap_cache.json postmortem_db.json || true
           if ! git diff --staged --quiet; then
             git commit -m "chore: update top5 dna profile, market cap cache & history [skip ci]"
             PUSHED=0

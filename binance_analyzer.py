@@ -1,4 +1,4 @@
-import os, json, time, requests
+import os, sys, json, time, requests
 import numpy as np
 import pandas as pd
 from datetime import datetime, timedelta, timezone
@@ -29,6 +29,11 @@ from api import (
 from state_manager import _merge_position_record
 from track_longterm import _calc_ppo
 
+try:
+    import postmortem
+except Exception:
+    postmortem = None
+
 AMBIGUOUS_MC_TICKERS = set(
     getattr(
         cfg,
@@ -39,7 +44,7 @@ AMBIGUOUS_MC_TICKERS = set(
 
 SCHEME = "ht" + "tps://"
 HISTORY_FILE = ANALYZER_HISTORY_FILE
-DNA_RETENTION_SEC = 14 * 86400
+DNA_RETENTION_SEC = 100 * 86400  # 100일 정제 표본 유지 (실데이터 백필 + 12월 누적 -> 1/1 동결까지 만료 방지)
 DNA_VERSION = "v4_clean_launchpad"
 STATE_CANDIDATE_FILES = list(dict.fromkeys([
     SHORT_STATE_FILE, LONGTERM_STATE_FILE, STATE_FILE, LEGACY_DUPLICATE_STATE_FILE,
@@ -304,7 +309,7 @@ def calc_rsi(series, period=6):
 
 
 def _is_clean_dna_sample(dna):
-    """과열·극단치 오염 표본 및 단발성 윗꼬리(저조 지속) 표본 차단 정제 게이트"""
+    """과열·극단치 오염 표본 및 단발성 윗꼬리(저조 지속) 표본 차단 정제 게이트 (대시세 15x+ 거래량 폭발 표본 보존)."""
     if not isinstance(dna, dict):
         return False
     pre_rsi6 = to_float(dna.get("pre_rsi6"), 99.0)
@@ -318,14 +323,15 @@ def _is_clean_dna_sample(dna):
         (chg_24h >= 20.0)
         and (sustain_pct >= 12.0)
         and (pre_rsi6 < 65.0)
-        and (0.05 <= pre_vol_dry <= 1.0)
-        and (1.6 <= launch_vol <= 15.0)
+        and (0.05 <= pre_vol_dry <= 1.60)
+        and (1.6 <= launch_vol <= 50.0)
         and (0.5 <= pre_bb <= 12.0)
         and (-8.0 <= dist_1h <= 8.0)
     )
 
 
 def _find_launchpad_index(df_15m):
+    """급등 직전 진짜 발사 양봉 역산 (1차 정석 발사 -> 2차 완화 양봉 -> 3차 구간 최대 양봉 거래량 폴백)."""
     n = len(df_15m)
     if n < 35:
         return max(20, n - 4)
@@ -347,8 +353,11 @@ def _find_launchpad_index(df_15m):
         peak_idx = n - 1
 
     trough_idx = pre_peak_start + int(np.argmin(lows[pre_peak_start : peak_idx + 1]))
+    scan_lo = max(22, trough_idx)
+    scan_hi = min(peak_idx + 1, n - 1)
 
-    for i in range(max(22, trough_idx), min(peak_idx + 1, n - 1)):
+    # 1차: 정석 발사 양봉
+    for i in range(scan_lo, scan_hi):
         v_ma = vol_ma20[i] if not np.isnan(vol_ma20[i]) else np.nanmean(vols[max(0, i - 20) : i])
         v_ratio = vols[i] / max(v_ma, 1e-8) if v_ma and v_ma > 0 else 1.0
         bar_gain = ((closes[i] - opens[i]) / max(opens[i], 1e-8)) * 100.0
@@ -360,6 +369,24 @@ def _find_launchpad_index(df_15m):
         if pre_rsi_val < 65.0 and v_ratio >= 1.8 and bar_gain >= 1.0 and gain_2bar_causal >= 2.0 and uwick <= 0.45:
             return i
 
+    # 2차: 점진 돌파 양봉 (저거래량 0.5x 폴백 오측정 방지)
+    best_bull_idx = -1
+    best_bull_vr = 0.0
+    for i in range(scan_lo, scan_hi):
+        v_ma = vol_ma20[i] if not np.isnan(vol_ma20[i]) else np.nanmean(vols[max(0, i - 20) : i])
+        v_ratio = vols[i] / max(v_ma, 1e-8) if v_ma and v_ma > 0 else 1.0
+        bar_gain = ((closes[i] - opens[i]) / max(opens[i], 1e-8)) * 100.0
+        rng = max(highs[i] - lows[i], 1e-12)
+        uwick = (highs[i] - max(opens[i], closes[i])) / rng
+        pre_rsi_val = float(rsi6_arr[i - 1]) if i > 0 else 50.0
+        if closes[i] > opens[i] and pre_rsi_val < 68.0 and v_ratio >= 1.5 and bar_gain >= 0.6 and uwick <= 0.55:
+            return i
+        if closes[i] > opens[i] and uwick <= 0.55 and v_ratio > best_bull_vr:
+            best_bull_vr = v_ratio
+            best_bull_idx = i
+
+    if best_bull_idx >= 22 and best_bull_vr >= 1.3:
+        return best_bull_idx
     return min(max(22, trough_idx + 1), n - 2)
 
 
@@ -533,8 +560,9 @@ def _build_regime_dna_formula(pool_samples, reg_tag, now_ts):
     }
     if raw_cnt >= 5 and weighted_pool:
         bb_vals = [to_float(x.get("pre_bb_width"), 6.0) for x in weighted_pool]
-        dry_vals = [to_float(x.get("pre_vol_dry_ratio"), 0.75) for x in weighted_pool]
-        lvol_vals = [to_float(x.get("launch_vol_mult"), 2.0) for x in weighted_pool]
+        # 스텔스 매집(1.0~1.6) 및 폭발 거래량(15x+)은 폐기하지 않고 윈저라이징해 분포 안정화
+        dry_vals = [min(1.0, to_float(x.get("pre_vol_dry_ratio"), 0.75)) for x in weighted_pool]
+        lvol_vals = [min(15.0, to_float(x.get("launch_vol_mult"), 2.0)) for x in weighted_pool]
         rsi_vals = [to_float(x.get("pre_rsi6"), 48.0) for x in weighted_pool]
         dist_vals = [to_float(x.get("pre_1h_ma20_dist"), 0.0) for x in weighted_pool]
         tags = [str(x.get("pattern_tag") or "초응축 돌파 폭발") for x in weighted_pool]
@@ -572,10 +600,14 @@ def _is_valid_legacy_migrated_dna(dna):
     )
 
 
-def update_top5_dna_profile(promoted_or_analyzed, now_ts, active_btc_regime="BULL"):
+def update_top5_dna_profile(promoted_or_analyzed, now_ts, active_btc_regime="BULL", respect_file_freeze=True):
     """24h 사후 생존 검증을 통과한 v4_clean_launchpad 표본만 레짐(BEAR/BULL/LEGACY_CLEAN)별로 분리 학습한다."""
     active_reg = "BEAR" if "BEAR" in str(active_btc_regime or "BULL").upper() else "BULL"
     profile = load_json_safe(DNA_PROFILE_FILE, {"samples": [], "active_dna_formula": {}, "regime_formulas": {}, "updated_at": 0})
+    if respect_file_freeze and bool(profile.get("frozen")):
+        af = dict(profile.get("active_dna_formula") or {})
+        af["frozen"] = True
+        return af
     samples = []
     for s in (profile.get("samples") or []):
         if (
@@ -612,14 +644,17 @@ def update_top5_dna_profile(promoted_or_analyzed, now_ts, active_btc_regime="BUL
         dna_copy = dict(dna)
         dna_copy["btc_regime"] = "BEAR" if "BEAR" in str(dna_copy.get("btc_regime") or active_reg).upper() else "BULL"
         sym = str(dna_copy.get("symbol", "")).upper()
+        new_ts = int(to_float(dna_copy.get("timestamp"), now_ts))
         dup_recent = any(
-            str(s.get("symbol", "")).upper() == sym and (now_ts - int(to_float(s.get("timestamp"), 0))) < 21600
+            str(s.get("symbol", "")).upper() == sym
+            and abs(new_ts - int(to_float(s.get("timestamp"), 0))) < 21600
             for s in samples
         )
         if not dup_recent:
             samples.insert(0, dna_copy)
 
-    samples = samples[:120]
+    samples.sort(key=lambda x: int(to_float(x.get("timestamp"), 0)), reverse=True)
+    samples = samples[:160]
     bear_samples = [s for s in samples if s.get("btc_regime") == "BEAR"]
     bull_samples = [s for s in samples if s.get("btc_regime") == "BULL"]
     leg_samples = [s for s in samples if s.get("btc_regime") == "LEGACY_CLEAN"]
@@ -641,21 +676,23 @@ def update_top5_dna_profile(promoted_or_analyzed, now_ts, active_btc_regime="BUL
     return active_formula
 
 
-def compute_realistic_tp_from_own_episodes(state, now_ts):
+def compute_realistic_tp_from_own_episodes(state, now_ts, return_by_regime=False):
     """
-    [MFE 생존자 편향 제거]
-    - 최근 14일 내 이미 마감된 모든 단기 에피소드 + 6시간 이상 경과 단기 에피소드 전체(fav >= 0 포함)로
-      65 / 82 / 92 분위수 백업 TP 산출
+    [MFE 생존자 편향 제거 + 3단 콜백 정합 TP1 하한(7.5%) + 레짐별 분리 학습]
+    - 최근 21일 내 이미 마감된 모든 단기 에피소드 + 6시간 이상 경과 단기 에피소드 전체(fav >= 0 포함)로
+      65 / 82 / 92 분위수 백업 TP 산출 (TP1 최소 하한 7.5% 보장)
     """
+    tp1_floor = float(getattr(cfg, "TP1_LEARNED_MIN_PCT", 7.5))
     eps = (state.get("signal_episodes") or {}).values()
     short_mfes = []
+    regime_mfes = {"BEAR": [], "BULL": []}
     for ep in eps:
         if not isinstance(ep, dict):
             continue
         if ep.get("is_long_term") or ep.get("track_type") == "TRACK_D":
             continue
         c_at = int(to_float(ep.get("created_at"), 0))
-        if c_at <= 0 or (now_ts - c_at) > (14 * 86400):
+        if c_at <= 0 or (now_ts - c_at) > (21 * 86400):
             continue
         is_closed = bool(
             ep.get("sl_alerted")
@@ -669,14 +706,37 @@ def compute_realistic_tp_from_own_episodes(state, now_ts):
             continue
         fav = max(0.0, to_float(ep.get("max_favorable_pct"), 0.0))
         short_mfes.append(fav)
+        reg_u = str(ep.get("macro_regime") or "").upper()
+        if "BEAR" in reg_u:
+            regime_mfes["BEAR"].append(fav)
+        elif reg_u:
+            regime_mfes["BULL"].append(fav)
+
+    def _calc_triplet(vals):
+        p1 = float(np.clip(np.percentile(vals, 65), tp1_floor, 9.5))
+        p2 = float(np.clip(np.percentile(vals, 82), max(p1 + 4.5, 12.5), 16.5))
+        p3 = float(np.clip(np.percentile(vals, 92), max(p2 + 6.0, 19.5), 26.0))
+        return round(p1, 1), round(p2, 1), round(p3, 1)
 
     if len(short_mfes) >= 20:
-        p1 = float(np.clip(np.percentile(short_mfes, 65), 6.8, 9.2))
-        p2 = float(np.clip(np.percentile(short_mfes, 82), max(p1 + 4.5, 12.0), 16.0))
-        p3 = float(np.clip(np.percentile(short_mfes, 92), max(p2 + 6.0, 19.0), 26.0))
-        return round(p1, 1), round(p2, 1), round(p3, 1), len(short_mfes)
+        p1, p2, p3 = _calc_triplet(short_mfes)
+    else:
+        p1, p2, p3 = max(tp1_floor, 7.8), 14.0, 21.5
 
-    return 7.8, 14.0, 21.5, len(short_mfes)
+    if not return_by_regime:
+        return p1, p2, p3, len(short_mfes)
+
+    by_reg = {}
+    for rk, rvals in regime_mfes.items():
+        if len(rvals) >= 15:
+            rp1, rp2, rp3 = _calc_triplet(rvals)
+            by_reg[rk] = {
+                "sample_count": len(rvals),
+                "tp1_min_pct": rp1,
+                "tp2_min_pct": rp2,
+                "tp3_min_pct": rp3,
+            }
+    return p1, p2, p3, len(short_mfes), by_reg
 
 
 def verify_48h_history(history_data, current_map, now_ts):
@@ -743,7 +803,14 @@ def verify_48h_history(history_data, current_map, now_ts):
             snap = rec.get("dna_snapshot")
             if isinstance(snap, dict):
                 promoted_snap = dict(snap)
-                promoted_snap["post_sustain_pct"] = max(to_float(promoted_snap.get("post_sustain_pct"), 0.0), max(curr_gain, 10.0 if sustain_ok else curr_gain))
+                # 하락장 초입 +12~19% -> 24~48h 추가 +20~58% 폭발한 종목의 실제 누적 상승률 반영 + sustain 하한(12.0) 정합
+                orig_chg = to_float(promoted_snap.get("change_24h"), to_float(rec.get("change_24h"), 0.0))
+                eff_rally = round(max(orig_chg, orig_chg + max(0.0, max_gain)), 2)
+                promoted_snap["change_24h"] = eff_rally
+                promoted_snap["post_sustain_pct"] = max(
+                    to_float(promoted_snap.get("post_sustain_pct"), 0.0),
+                    max(curr_gain, 12.0),
+                )
                 promoted_snap["timestamp"] = now_ts
                 if _is_clean_dna_sample(promoted_snap):
                     history_data.setdefault("promoted_dna_samples", []).append(promoted_snap)
@@ -762,11 +829,323 @@ def verify_48h_history(history_data, current_map, now_ts):
     return verified_lines
 
 
+def _extract_dna_from_window(sym, df_15m, df_1h, btc_regime, chg_24h, sustain_pct, sample_ts, caught_info=None):
+    """특정 시점의 15m/1H 캔들 창에서 실전 Track H와 동일한 발사대 DNA 피처를 추출한다."""
+    if df_15m is None or df_15m.empty or len(df_15m) < 35:
+        return None
+    closes = df_15m["close"].astype(float)
+    opens = df_15m["open"].astype(float)
+    vols = df_15m["volume"].astype(float).fillna(0.0)
+    price = to_float(closes.iloc[-1], 0.0)
+    if price <= 0:
+        return None
+
+    rsi6_s = calc_rsi(closes, 6)
+    ma20_s = closes.rolling(20, min_periods=5).mean()
+    std20_s = closes.rolling(20, min_periods=5).std().fillna(0.0)
+    bb_width_s = ((std20_s * 4.0) / ma20_s.replace(0, np.nan) * 100.0).fillna(6.0)
+
+    l_idx = _find_launchpad_index(df_15m)
+    pre_idx = max(20, l_idx - 1)
+    l_ts = to_float(df_15m["timestamp"].iloc[l_idx], 0.0)
+    l_price = to_float(opens.iloc[l_idx], price)
+    if l_price <= 0:
+        return None
+
+    pre_bb_width = round(to_float(bb_width_s.iloc[max(0, pre_idx - 8) : pre_idx + 1].min(), 6.0), 2)
+    pre_rsi6 = round(to_float(rsi6_s.iloc[pre_idx], 50.0), 1)
+    v_pre_recent = to_float(vols.iloc[max(0, pre_idx - 5) : pre_idx + 1].mean(), 1.0)
+    v_pre_base = to_float(vols.iloc[max(0, pre_idx - 23) : max(1, pre_idx - 5)].mean(), v_pre_recent)
+    pre_vol_dry_ratio = round(float(np.clip(v_pre_recent / max(v_pre_base, 1e-8), 0.05, 3.0)), 2)
+
+    v_base_20 = to_float(vols.iloc[max(0, l_idx - 20) : l_idx].mean(), 1.0)
+    l_win = df_15m.iloc[l_idx : min(len(df_15m), l_idx + 2)]
+    l_bull_vols = []
+    for _, rw in l_win.iterrows():
+        ro, rh, rl, rc, rv = (
+            to_float(rw["open"]), to_float(rw["high"]),
+            to_float(rw["low"]), to_float(rw["close"]), to_float(rw["volume"]),
+        )
+        uwick = (rh - max(ro, rc)) / max(rh - rl, 1e-12)
+        if rc > ro and uwick <= 0.45:
+            l_bull_vols.append(rv)
+    v_launch_max = max(l_bull_vols) if l_bull_vols else to_float(vols.iloc[l_idx], v_base_20)
+    launch_vol_mult = round(float(np.clip(v_launch_max / max(v_base_20, 1e-8), 0.5, 50.0)), 2)
+
+    pre_1h_ma20_dist = 0.0
+    if df_1h is not None and not df_1h.empty and len(df_1h) >= 20 and "timestamp" in df_1h.columns and l_ts > 0:
+        before_1h = df_1h[df_1h["timestamp"] <= l_ts]
+        if len(before_1h) >= 20:
+            ma20_at_launch = to_float(before_1h["close"].astype(float).rolling(20, min_periods=5).mean().iloc[-1], l_price)
+            if ma20_at_launch > 0:
+                pre_1h_ma20_dist = round(((l_price - ma20_at_launch) / ma20_at_launch) * 100.0, 2)
+
+    if pre_bb_width <= 5.5 and launch_vol_mult >= 2.2:
+        pattern_tag = "초응축 돌파 폭발"
+    elif pre_rsi6 <= 38.0 or pre_1h_ma20_dist <= -2.0:
+        pattern_tag = "과매도 바닥 급반전"
+    elif pre_vol_dry_ratio <= 0.65:
+        pattern_tag = "거래량 건조 후 발사"
+    else:
+        pattern_tag = "1H 지지 추세가속"
+
+    reg_tag = "BEAR" if "BEAR" in str(btc_regime or "BULL").upper() else "BULL"
+    cand = {
+        "dna_version": DNA_VERSION,
+        "btc_regime": reg_tag,
+        "symbol": str(sym).upper(),
+        "timestamp": int(sample_ts),
+        "change_24h": round(to_float(chg_24h, 0.0), 2),
+        "post_sustain_pct": round(to_float(sustain_pct, 0.0), 2),
+        "caught_by_scanner": bool(caught_info is not None),
+        "caught_track": caught_info["track_type"] if isinstance(caught_info, dict) else "MISSED",
+        "pre_bb_width": pre_bb_width,
+        "pre_vol_dry_ratio": pre_vol_dry_ratio,
+        "launch_vol_mult": launch_vol_mult,
+        "pre_rsi6": pre_rsi6,
+        "pre_1h_ma20_dist": pre_1h_ma20_dist,
+        "pattern_tag": pattern_tag,
+        "backfilled_45d": True,
+    }
+    return cand if _is_clean_dna_sample(cand) else None
+
+
+def _build_btc_historical_regime_series():
+    """BTCUSDT 과거 ~100일 1D + 4H 캔들로 시점별 BEAR/BULL 레짐 판별 함수를 생성한다."""
+    df4h = fetch_klines("BTCUSDT", interval="240", limit=600, allow_historical=True)
+    df1d = fetch_klines("BTCUSDT", interval="D", limit=140, allow_historical=True)
+
+    bear_4h_map = []
+    if df4h is not None and not df4h.empty and len(df4h) >= 50:
+        c4 = df4h["close"].astype(float)
+        ema20 = c4.ewm(span=20, adjust=False, min_periods=10).mean()
+        ema50 = c4.ewm(span=50, adjust=False, min_periods=20).mean()
+        ts4 = df4h["timestamp"].astype("int64").values
+        for i in range(len(df4h)):
+            c_v, e20, e50 = float(c4.iloc[i]), float(ema20.iloc[i]), float(ema50.iloc[i])
+            bear_4h_map.append((int(ts4[i]), bool(c_v > 0 and e20 > 0 and e50 > 0 and c_v < e20 < e50)))
+
+    bear_1d_map = []
+    if df1d is not None and not df1d.empty and len(df1d) >= 26:
+        c1 = df1d["close"].astype(float)
+        ma20 = c1.rolling(20, min_periods=10).mean()
+        _, _, ppo_h = _calc_ppo(c1, 12, 26, 9)
+        ts1 = df1d["timestamp"].astype("int64").values
+        for i in range(len(df1d)):
+            c_v, m20, ph = float(c1.iloc[i]), to_float(ma20.iloc[i], 0.0), to_float(ppo_h.iloc[i], 0.0)
+            bear_1d_map.append((int(ts1[i]), bool(c_v > 0 and m20 > 0 and c_v < m20 and ph < 0.0)))
+
+    def _lookup_regime(ts_ms):
+        b4 = False
+        for t, flg in bear_4h_map:
+            if t <= ts_ms:
+                b4 = flg
+            else:
+                break
+        b1 = False
+        for t, flg in bear_1d_map:
+            if t <= ts_ms:
+                b1 = flg
+            else:
+                break
+        return "BEAR" if (b4 or b1) else "BULL"
+
+    return _lookup_regime
+
+
+def backfill_historical_regime_dna(now_ts=None, max_symbols=75, target_per_regime=24):
+    """
+    [1회성 실데이터 41~45일 Bybit OHLCV 백필 — AI API 0%]
+    - Bybit 상위 유동성 암호화폐 1H 1,000봉(~41일)에서 24h +20% 이상 급등 + 사후 24h 생존 검증 통과 이벤트 탐색
+    - 검증된 BEAR/BULL 이벤트 시점의 실제 15m 200봉 + 1H 72봉을 조회해 Track H와 100% 동일 스케일로 정제 DNA 추출
+    """
+    cur_ts = int(now_ts if now_ts is not None else time.time())
+    if cfg.is_auto_learning_frozen(cur_ts):
+        print("[DNA 백필 스킵] AUTO_LEARNING_FROZEN 상태입니다.")
+        return {"bear_added": 0, "bull_added": 0, "total_added": 0}
+
+    candidates, _, _ = get_scanner_candidates()
+    valid_syms, _ = get_valid_bybit_linear_symbols()
+    pool = [
+        c for c in candidates
+        if (not valid_syms or c.get("symbol") in valid_syms)
+        and not is_stock_or_tradfi_symbol(c.get("symbol", ""))
+        and str(c.get("symbol", "")).upper() not in ("BTCUSDT", "ETHUSDT")
+        and to_float(c.get("turnover_m"), 0.0) >= 3.0
+    ]
+    pool.sort(key=lambda x: to_float(x.get("turnover_m"), 0.0), reverse=True)
+    scan_syms = [c["symbol"] for c in pool[: int(max_symbols)]]
+    if not scan_syms:
+        return {"bear_added": 0, "bull_added": 0, "total_added": 0}
+
+    lookup_regime = _build_btc_historical_regime_series()
+    events_by_reg = {"BEAR": [], "BULL": []}
+
+    def _scan_1h_surges(sym, end_ms_scan=None, limit_bars=1000):
+        found = []
+        try:
+            df1h = fetch_klines(sym, interval="60", limit=limit_bars, end_ms=end_ms_scan, allow_historical=True)
+            if df1h is None or df1h.empty or len(df1h) < 96:
+                return found
+            closes = df1h["close"].astype(float).values
+            highs = df1h["high"].astype(float).values
+            ts_arr = df1h["timestamp"].astype("int64").values
+            i = 48
+            end_lim = len(df1h) - 25
+            while i < end_lim:
+                base_p = closes[i - 24]
+                if base_p <= 0:
+                    i += 1
+                    continue
+                chg_24 = ((closes[i] - base_p) / base_p) * 100.0
+                if chg_24 >= 20.0:
+                    # 사후 24h 생존 검증 (Zero-Lookahead: 실제 이후 24시간 캔들 기준)
+                    post_c = closes[i + 24]
+                    post_h = float(np.max(highs[i + 1 : i + 25]))
+                    curr_g = ((post_c - closes[i]) / max(closes[i], 1e-8)) * 100.0
+                    max_g = ((post_h - closes[i]) / max(closes[i], 1e-8)) * 100.0
+                    sustain_ok = (curr_g >= -2.0 and max_g >= 3.0) or (max_g >= 8.0 and curr_g >= -4.0) or (curr_g >= 10.0)
+                    if sustain_ok:
+                        sustain_from_base = ((min(post_c, closes[i]) - base_p) / base_p) * 100.0
+                        reg = lookup_regime(int(ts_arr[i]))
+                        found.append({
+                            "symbol": sym,
+                            "surge_ts_ms": int(ts_arr[i]),
+                            "btc_regime": reg,
+                            "change_24h": round(max(chg_24, chg_24 + max(0.0, max_g)), 2),
+                            "sustain_pct": round(max(sustain_from_base, 12.0), 2),
+                        })
+                        i += 48  # 동일 급등 파동 중복 집계 차단
+                        continue
+                i += 2
+        except Exception:
+            pass
+        return found
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futs = [ex.submit(_scan_1h_surges, s) for s in scan_syms]
+        for fut in as_completed(futs):
+            for ev in (fut.result() or []):
+                events_by_reg[ev["btc_regime"]].append(ev)
+
+    # 최근 41일 중 한쪽 레짐(BEAR 또는 BULL) 표본이 부족하면 직전 30일 구간(41~72일 전) 자동 확장 탐색
+    if len(events_by_reg["BEAR"]) < int(target_per_regime) or len(events_by_reg["BULL"]) < int(target_per_regime):
+        pass2_end_ms = (cur_ts - (41 * 86400)) * 1000
+        seen_ev_keys = {(ev["symbol"], int(ev["surge_ts_ms"]) // 86400000) for rk in ("BEAR", "BULL") for ev in events_by_reg[rk]}
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            futs2 = [ex.submit(_scan_1h_surges, s, pass2_end_ms, 750) for s in scan_syms[:50]]
+            for fut in as_completed(futs2):
+                for ev in (fut.result() or []):
+                    ek = (ev["symbol"], int(ev["surge_ts_ms"]) // 86400000)
+                    if ek not in seen_ev_keys:
+                        seen_ev_keys.add(ek)
+                        events_by_reg[ev["btc_regime"]].append(ev)
+
+    selected_events = []
+    for rk in ("BEAR", "BULL"):
+        evs = sorted(events_by_reg[rk], key=lambda x: x["change_24h"], reverse=True)
+        # 심볼 편중 방지: 레짐당 동일 심볼 최대 2회
+        sym_cnt = {}
+        picked = []
+        for ev in evs:
+            s = ev["symbol"]
+            if sym_cnt.get(s, 0) >= 2:
+                continue
+            sym_cnt[s] = sym_cnt.get(s, 0) + 1
+            picked.append(ev)
+            if len(picked) >= int(target_per_regime) + 8:
+                break
+        selected_events.extend(picked)
+
+    extracted = []
+    def _extract_ev(ev):
+        try:
+            end_ms = int(ev["surge_ts_ms"])
+            df_15m = fetch_klines(ev["symbol"], interval="15", limit=200, end_ms=end_ms, allow_historical=True)
+            df_1h = fetch_klines(ev["symbol"], interval="60", limit=72, end_ms=end_ms, allow_historical=True)
+            return _extract_dna_from_window(
+                ev["symbol"],
+                df_15m,
+                df_1h,
+                ev["btc_regime"],
+                ev["change_24h"],
+                ev["sustain_pct"],
+                sample_ts=int(end_ms // 1000),
+            )
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futs = [ex.submit(_extract_ev, ev) for ev in selected_events]
+        for fut in as_completed(futs):
+            res_dna = fut.result()
+            if res_dna:
+                extracted.append(res_dna)
+
+    bear_dnas = [d for d in extracted if d["btc_regime"] == "BEAR"][: int(target_per_regime)]
+    bull_dnas = [d for d in extracted if d["btc_regime"] == "BULL"][: int(target_per_regime)]
+    all_dnas = bear_dnas + bull_dnas
+    btc_reg_now = _detect_btc_dna_regime()
+    if all_dnas:
+        update_top5_dna_profile(all_dnas, cur_ts, active_btc_regime=btc_reg_now, respect_file_freeze=False)
+
+    print(
+        f"[45일 실데이터 DNA 백필 완료] 후보 {len(scan_syms)}종목 스캔 -> "
+        f"BEAR {len(bear_dnas)}건 / BULL {len(bull_dnas)}건 정제 채택 (총 {len(all_dnas)}건)"
+    )
+    return {"bear_added": len(bear_dnas), "bull_added": len(bull_dnas), "total_added": len(all_dnas)}
+
+
+def freeze_all_learning_artifacts(now_ts=None):
+    """
+    [2027-01-01 원클릭 동결 스냅샷 잠금]
+    - top5_dna_profile.json / analyzer_history.json(TP) / postmortem_db.json에 frozen=True 영구 봉인
+    - 이후 시간 경과로 인한 7일/14일/45일 만료·변동 0%, 시총 캐시만 단독 일일 갱신 유지
+    """
+    cur_ts = int(now_ts if now_ts is not None else time.time())
+    sealed = []
+
+    dna_prof = load_json_safe(DNA_PROFILE_FILE, {})
+    if isinstance(dna_prof, dict) and dna_prof and not dna_prof.get("frozen"):
+        dna_prof["frozen"] = True
+        dna_prof["frozen_at"] = cur_ts
+        save_json_safe(DNA_PROFILE_FILE, dna_prof)
+        sealed.append("top5_dna_profile.json")
+
+    hist = load_history_safe()
+    if isinstance(hist, dict) and not hist.get("frozen"):
+        hist["frozen"] = True
+        hist["frozen_at"] = cur_ts
+        save_json_safe(HISTORY_FILE, hist)
+        sealed.append("analyzer_history.json")
+
+    if postmortem is not None and hasattr(postmortem, "freeze_postmortem_snapshot"):
+        try:
+            if postmortem.freeze_postmortem_snapshot(now_ts=cur_ts):
+                sealed.append("postmortem_db.json")
+        except Exception as exc:
+            print(f"[postmortem 동결 예외] {exc}")
+    return sealed
+
+
 def main():
     now_ts = int(time.time())
     now_str = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
 
+    # 시가총액 캐시는 자동학습 동결 후에도 3단 고정 콜백(시총>=500M) 판별을 위해 매일 정상 갱신 유지
     mc_total, mc_fresh = update_market_cap_cache(now_ts)
+
+    if cfg.is_auto_learning_frozen(now_ts):
+        sealed = freeze_all_learning_artifacts(now_ts=now_ts)
+        print(
+            f"🔒 [Bybit 자동학습 동결 모드(FREEZE)] ({now_str}) | "
+            f"시총 캐시 단독 갱신: 총 {mc_total}종목 (금회 {mc_fresh}종목) | "
+            f"동결 봉인: {sealed if sealed else '이미 동결 완료 (DNA·TP·오답 스냅샷 영구 유지)'}"
+        )
+        return
+
+    if "--backfill-dna" in sys.argv:
+        backfill_historical_regime_dna(now_ts=now_ts)
 
     state = load_merged_state()
     caught_map = get_recent_scanner_caught_map(state, now_ts)
@@ -813,13 +1192,14 @@ def main():
                 "btc_regime": btc_reg_now, "dna_snapshot": info.get("dna_candidate"), "dna_promoted": False,
             })
 
-    p1_l, p2_l, p3_l, ep_n = compute_realistic_tp_from_own_episodes(state, now_ts)
+    p1_l, p2_l, p3_l, ep_n, tp_by_reg = compute_realistic_tp_from_own_episodes(state, now_ts, return_by_regime=True)
     tp_obj = {
         "source": "own_episodes_mfe_unbiased",
         "sample_count": ep_n,
         "tp1_min_pct": p1_l,
         "tp2_min_pct": p2_l,
         "tp3_min_pct": p3_l,
+        "by_regime": tp_by_reg,
         "updated_at": now_ts,
     }
     history_data["learned_tp_params"] = tp_obj

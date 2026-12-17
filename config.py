@@ -156,6 +156,33 @@ ENABLE_STEALTH_ACCUM_BONUS = True
 AUTO_SEND_SINGLE_PROFIT_VIDEO = False
 TOP3_WIN_MIN_REALIZED_PCT = 3.0  # 3종 익절 합본 영상 포함 최소 최종 확정 수익률 (%) · 마감 완료 종목만 포함
 
+# --- 2027-01-01 자동학습 완전 동결(Freeze) 스위치 & 정밀 학습 안전 상수 ---
+# AUTO_LEARNING_FROZEN_MODE:
+#   "auto"  (기본값): 2027-01-01 00:00:00 KST(1798729200) 정각 도달 시 자동 동결 전환
+#   "true"          : 수동 즉시 동결 (DNA·TP·오답노트 스냅샷 영구 고정 + 시총 캐시만 단독 일일 갱신)
+#   "false"         : 동결 해제 (자동학습 강제 유지)
+AUTO_LEARNING_FROZEN_MODE = (os.getenv("AUTO_LEARNING_FROZEN", "auto") or "auto").strip().lower()
+AUTO_LEARNING_FREEZE_TS = 1798729200  # 2027-01-01 00:00:00 KST (UTC 2026-12-31 15:00:00)
+
+# TP1 안전 하한 (3단 고정 콜백 8.5%/11.5%와 정합: 하락장 보수 스케일 후에도 초기 SL -6% 대비 손실 축소 보장)
+TP1_LEARNED_MIN_PCT = 7.5
+TP1_BEAR_SCALED_FLOOR_PCT = 6.5
+
+# Track A / B 극단 고점 추격 복합 가드 (실전 오답 DB 출혈 구간: RSI6 >= 73.0 AND 20MA 이격 >= 4.5%)
+TRACK_AB_MAX_OVERHEAT_RSI6 = 73.0
+TRACK_AB_MAX_OVERHEAT_DISP_PCT = 4.5
+
+
+def is_auto_learning_frozen(now_ts=None):
+    """자동학습 동결(Freeze) 여부 판정 ('true'/'false'/'auto' + 2027-01-01 00:00 KST 자동 컷오버)."""
+    mode = str(AUTO_LEARNING_FROZEN_MODE or "auto").strip().lower()
+    if mode in ("1", "true", "yes", "on"):
+        return True
+    if mode in ("0", "false", "no", "off"):
+        return False
+    cur_ts = int(now_ts if now_ts is not None else time.time())
+    return cur_ts >= int(AUTO_LEARNING_FREEZE_TS)
+
 # V2 통합 포착영상(16:9 공용 영문차트 · 하트 황소 썸네일 · X버튼/럼블·유튜브 1탭 복사) 실전 스캐너 연결 스위치
 # 기본 활성화(True), 필요 시 환경변수 USE_SIGNAL_VIDEO_V2=false 로 즉시 V1 복귀 가능
 USE_SIGNAL_VIDEO_V2 = (os.getenv("USE_SIGNAL_VIDEO_V2", "true") or "true").strip().lower() not in ("0", "false", "no", "off")

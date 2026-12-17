@@ -30,4 +30,4 @@ jobs:
         run: python -m py_compile *.py tests/*.py tools/*.py .github/scripts/actions_gate.py
 
       - name: Run offline integrity & regression tests
-        run: python -m pytest -v tests/test_offline_integrity.py tests/test_youtube_uploader.py tests/test_youtube_capture_queue.py tests/test_jan1_freeze_spec.py tests/test_adaptive_callback.py
+        run: python -m pytest -v tests/test_offline_integrity.py tests/test_youtube_uploader.py tests/test_youtube_capture_queue.py tests/test_jan1_freeze_spec.py tests/test_adaptive_callback.py tests/test_jan1_learning_freeze.py

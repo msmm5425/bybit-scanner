@@ -294,14 +294,28 @@ def _load_active_top5_dna_formula(macro_regime="BTC_NEUTRAL_MACRO"):
     return formula
 
 
-def get_dynamic_tp_params():
-    """스레드 안전 자체 포착 MFE 기반 백업 TP 파라미터 로드 (비현실적 고점 팽창 방지 캡 적용)"""
-    now = time.time()
-    with _ANALYZER_CACHE_LOCK:
-        if _DYNAMIC_TP_CACHE["params"] is not None and (now - _DYNAMIC_TP_CACHE["ts"]) < 600:
-            return dict(_DYNAMIC_TP_CACHE["params"])
+def get_dynamic_tp_params(macro_regime=None):
+    """스레드 안전 자체 포착 MFE 기반 백업 TP 파라미터 로드 (TP1 >= 7.5% 손익비 하한 · 레짐 분리 우선 지원)"""
+    reg_key = "ALL"
+    if macro_regime:
+        reg_u = str(macro_regime).upper()
+        reg_key = "BEAR" if "BEAR" in reg_u else "BULL"
 
-    default_params = {"tp1_min_pct": 7.8, "tp2_min_pct": 14.0, "tp3_min_pct": 21.5}
+    now = time.time()
+    file_mtime = os.path.getmtime(HISTORY_FILE) if os.path.exists(HISTORY_FILE) else -1.0
+    cache_key = f"{reg_key}:{HISTORY_FILE}"
+    with _ANALYZER_CACHE_LOCK:
+        cached = _DYNAMIC_TP_CACHE.get(cache_key)
+        if (
+            isinstance(cached, dict)
+            and cached.get("params") is not None
+            and cached.get("mtime") == file_mtime
+            and (now - to_float(cached.get("ts"), 0.0)) < 600
+        ):
+            return dict(cached["params"])
+
+    tp1_floor = float(getattr(cfg, "TP1_LEARNED_MIN_PCT", 7.5))
+    default_params = {"tp1_min_pct": max(7.8, tp1_floor), "tp2_min_pct": 14.0, "tp3_min_pct": 21.5}
     res_params = default_params
     if os.path.exists(HISTORY_FILE):
         try:
@@ -310,15 +324,21 @@ def get_dynamic_tp_params():
             if isinstance(raw, dict):
                 learned = raw.get("dynamic_tp_tuning") or raw.get("learned_tp_params") or {}
                 if isinstance(learned, dict):
-                    p1 = float(np.clip(to_float(learned.get("tp1_min_pct"), 7.8), 6.5, 9.8))
-                    p2 = float(np.clip(to_float(learned.get("tp2_min_pct"), 14.0), 12.0, 17.0))
-                    p3 = float(np.clip(to_float(learned.get("tp3_min_pct"), 21.5), 19.0, 28.0))
+                    src_tp = learned
+                    by_reg = learned.get("by_regime")
+                    if reg_key in ("BEAR", "BULL") and isinstance(by_reg, dict):
+                        reg_obj = by_reg.get(reg_key)
+                        if isinstance(reg_obj, dict) and int(to_float(reg_obj.get("sample_count"), 0)) >= 15:
+                            src_tp = reg_obj
+                    p1 = float(np.clip(to_float(src_tp.get("tp1_min_pct"), 7.8), tp1_floor, 9.8))
+                    p2 = float(np.clip(to_float(src_tp.get("tp2_min_pct"), 14.0), max(p1 + 4.5, 12.0), 17.0))
+                    p3 = float(np.clip(to_float(src_tp.get("tp3_min_pct"), 21.5), max(p2 + 5.5, 19.0), 28.0))
                     res_params = {"tp1_min_pct": round(p1, 1), "tp2_min_pct": round(p2, 1), "tp3_min_pct": round(p3, 1)}
         except Exception:
             pass
 
     with _ANALYZER_CACHE_LOCK:
-        _DYNAMIC_TP_CACHE.update({"ts": now, "params": dict(res_params)})
+        _DYNAMIC_TP_CACHE[cache_key] = {"ts": now, "mtime": file_mtime, "params": dict(res_params)}
     return res_params
 
 
@@ -786,10 +806,13 @@ def _calculate_resistance_based_tps(price, df_15m, df_1h, conservative_scale=1.0
         ((((max(swing_h_1h, price) + wave_span * 1.272) - price) / price * 100.0), "Fib 2.272 상단채널"),
     ])
 
-    tp1_pool = sorted([(pct, lbl) for pct, lbl in res_candidates if 6.5 <= pct <= 10.5], key=lambda x: x[0])
-    p1_pct, lbl1 = tp1_pool[len(tp1_pool) // 2] if tp1_pool else (float(np.clip(7.0 * vol_scale + (wave_span / price * 14.0), 6.8, 10.2)), "단기 매물대 저항")
+    tp1_min_floor = float(getattr(cfg, "TP1_LEARNED_MIN_PCT", 7.5))
+    tp1_bear_floor = float(getattr(cfg, "TP1_BEAR_SCALED_FLOOR_PCT", 6.5))
 
-    tp2_min = max(p1_pct + 4.8, 12.2)
+    tp1_pool = sorted([(pct, lbl) for pct, lbl in res_candidates if tp1_min_floor <= pct <= 10.5], key=lambda x: x[0])
+    p1_pct, lbl1 = tp1_pool[len(tp1_pool) // 2] if tp1_pool else (float(np.clip(7.0 * vol_scale + (wave_span / price * 14.0), tp1_min_floor, 10.2)), "단기 매물대 저항")
+
+    tp2_min = max(p1_pct + 4.8, 12.5)
     tp2_pool = sorted([(pct, lbl) for pct, lbl in res_candidates if tp2_min <= pct <= 18.5], key=lambda x: x[0])
     p2_pct, lbl2 = tp2_pool[len(tp2_pool) // 2] if tp2_pool else (float(np.clip(p1_pct * 1.72 + 1.0, tp2_min, 18.0)), "1H 주요 저항구간")
 
@@ -799,7 +822,7 @@ def _calculate_resistance_based_tps(price, df_15m, df_1h, conservative_scale=1.0
 
     if conservative_scale < 0.99:
         is_bear_cons = conservative_scale <= 0.82
-        p1_floor = 4.8 if is_bear_cons else 6.5
+        p1_floor = tp1_bear_floor if is_bear_cons else tp1_min_floor
         p1_pct = max(p1_floor, p1_pct * conservative_scale)
         p2_pct = max(p1_pct + (4.0 if is_bear_cons else 4.5), p2_pct * conservative_scale)
         tag_c = "약반등보수" if is_bear_cons else "보수적"
@@ -1040,9 +1063,11 @@ def analyze_symbol(
 
     extra_meta = {
         "funding_pct": funding_pct,
+        "funding_8h_pct": funding_8h_pct,
         "change_24h": round(change_24h, 2),
         "oi_ratio": oi_ratio,
         "btc_1h_pct": btc_1h_pct,
+        "macro_regime": macro_regime,
         "kst_block": kst_blk,
     }
 
@@ -1531,8 +1556,13 @@ def analyze_symbol(
             if r4_l > 0 and p4_l > 0:
                 vcp_contracting_b = ((r4_h - r4_l) / r4_l) <= ((p4_h - p4_l) / p4_l) * 1.05
 
+        ab_max_rsi6 = to_float(getattr(cfg, "TRACK_AB_MAX_OVERHEAT_RSI6", 73.0), 73.0)
+        ab_max_disp = to_float(getattr(cfg, "TRACK_AB_MAX_OVERHEAT_DISP_PCT", 4.5), 4.5)
+        ab_overheat_blocked = (rsi6_15m >= ab_max_rsi6) and (ma20_disp_pct >= ab_max_disp)
+
         is_breakout_b = (
             (close_confirmed_b or sr_flip_retest_b)
+            and (not ab_overheat_blocked)
             and vcp_tight_b
             and vcp_contracting_b
             and (funding_8h_pct <= 0.015)
@@ -1774,6 +1804,7 @@ def analyze_symbol(
         rs_1h_ok_a = True
         if (
             (-5.0 <= change_24h < 12.0)
+            and (not ab_overheat_blocked)
             and htf_ok_a
             and rs_1h_ok_a
             and (ppo15_turn_up or ppo15_bull)

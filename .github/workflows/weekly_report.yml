@@ -72,4 +72,5 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           BYBIT_PROXY_URL: ${{ secrets.BYBIT_PROXY_URL }}
           STRATEGY_PARAMS_JSON: ${{ secrets.STRATEGY_PARAMS_JSON }}
+          AUTO_LEARNING_FROZEN: ${{ vars.AUTO_LEARNING_FROZEN || 'auto' }}
         run: python weekly_report.py
