@@ -175,7 +175,8 @@ TRACK_AB_MAX_OVERHEAT_DISP_PCT = 4.5
 
 def is_auto_learning_frozen(now_ts=None):
     """자동학습 동결(Freeze) 여부 판정 ('true'/'false'/'auto' + 2027-01-01 00:00 KST 자동 컷오버)."""
-    mode = str(AUTO_LEARNING_FROZEN_MODE or "auto").strip().lower()
+    raw_env = os.getenv("AUTO_LEARNING_FROZEN")
+    mode = str(raw_env if raw_env is not None else AUTO_LEARNING_FROZEN_MODE or "auto").strip().lower()
     if mode in ("1", "true", "yes", "on"):
         return True
     if mode in ("0", "false", "no", "off"):

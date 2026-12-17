@@ -26,24 +26,24 @@ def _make_launchpad_15m_df(end_ts_ms, n_bars=180, launch_vol_mult=18.0):
     p = 1.0
     for i in range(n_bars):
         if i < launch_i - 8:
-            # 보통 변동 횡보
+            # 보통 변동 횡보 (BBW ~2.5% 현실 범위)
             o = p
-            c = p * (1.001 if i % 2 == 0 else 0.999)
+            c = 1.012 if i % 2 == 0 else 0.996
             h = max(o, c) * 1.006
             l = min(o, c) * 0.994
             v = 1000.0
         elif i < launch_i:
-            # 직전 8봉 초응축 & 거래량 건조 (RSI 중립, BBW < 3%)
+            # 직전 8봉 응축 & 거래량 건조 (BBW ~1.8%, RSI 중립, 직전봉 저점)
             o = p
-            c = p * (1.0005 if i % 2 == 0 else 0.9995)
-            h = max(o, c) * 1.002
-            l = min(o, c) * 0.998
+            c = 1.005 if i % 2 == 0 else 0.995
+            h = max(o, c) * 1.003
+            l = 0.985 if i == launch_i - 1 else min(o, c) * 0.996
             v = 450.0
         elif i == launch_i:
             # 정석 발사 양봉 (대시세 18x 거래량 폭발!)
             o = p
-            c = p * 1.045
-            h = c * 1.005
+            c = p * 1.048
+            h = c * 1.004
             l = o * 0.999
             v = 1000.0 * launch_vol_mult
         else:
