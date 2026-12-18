@@ -2571,15 +2571,37 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertAlmostEqual(norm_ckb["peak_price"], 0.00212, places=6)
             self.assertEqual(norm_ckb["sl_pct"], -20.0)
 
+            # 미마감 활성 포지션(+99% 진행 중)은 익절4/월요 TOP 2에서 철저 배제되고 마감 완료 종목만 선별
+            synth_state["tracked"] = {
+                "OPEN99USDT": {
+                    "symbol": "OPEN99USDT",
+                    "entry_price": 1.0,
+                    "tp1_hit": True,
+                    "tp2_hit": True,
+                    "tp3_hit": True,
+                    "max_favorable_pct": 99.5,
+                    "track_type": "TRACK_A",
+                    "score": 96,
+                    "created_at": now_ts - 86400,
+                }
+            }
             top4_picks = weekly_report_builder.select_top3_peak_picks(synth_state, now_ts=now_ts)
             self.assertEqual([x["symbol"] for x in top4_picks], ["SOONUSDT", "BEAMUSDT", "LINKUSDT", "EXTRAUSDT"])
+            self.assertNotIn("OPEN99USDT", [x["symbol"] for x in top4_picks])
             self.assertFalse(any(x.get("sl_alerted") for x in top4_picks))
 
             mon_sel = weekly_report_builder.select_monday_picks(synth_state, synth_pm_db, now_ts=now_ts)
             self.assertEqual([x["symbol"] for x in mon_sel["top2"]], ["SOONUSDT", "BEAMUSDT"])
+            self.assertNotIn("OPEN99USDT", [x["symbol"] for x in mon_sel["top2"]])
             self.assertEqual(mon_sel["missed2"][0]["symbol"], "AEROUSDT")
             self.assertEqual(mon_sel["missed2"][0]["autopsy_type"], "EARLY_ENTRY")
             self.assertEqual(mon_sel["missed2"][0]["autopsy_post_high_pct"], 26.5)
+            # 월요 아쉬운 손절 교훈에 개인 비공개 트레일링 문구가 노출되지 않음을 검증
+            for m_item in mon_sel["missed2"]:
+                for lk_msg in ("lesson_en", "lesson_ko", "lesson_ja", "lesson_de", "lesson_zh_tw"):
+                    txt_l = str(m_item.get(lk_msg) or "").lower()
+                    for banned_tr in ("trailing", "트레일링", "トレーリング", "移動止盈"):
+                        self.assertNotIn(banned_tr, txt_l)
 
             # 2-B) 260봉 캔들 Loader V2 호환 검증 (winners & missed2 동일 규격)
             syn_c, syn_ent = weekly_report_builder._make_synthetic_candles(1.0, is_missed=True)

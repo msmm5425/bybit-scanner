@@ -614,10 +614,9 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(eff_stop)})을 {breach_tf_lbl} 기준({fmt_price(breach_c)})으로 이탈하여 마감합니다.\n"
                 f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% 달성"
             )
-            e_title = en_title or f"🎯 {horizon_en}[Take-Profit Closed]"
+            e_title = en_title or f"🎯 {horizon_en}[100% Profit Closed]"
             e_body = en_body_line or (
-                f"• Entry {fmt_price(entry_ref)} -> Peak +{max_fav:.1f}% -> Close {fmt_price(breach_c)}\n"
-                f"• 💰 Final Result: {exit_g:+.2f}%"
+                f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
             )
             _push_alert(
                 f"{win_title} ${base} ({symbol})\n{body}",
@@ -653,12 +652,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     f"• 포착 후 최고 +{max_fav:.1f}% 도달 후 방어선({fmt_price(eff_stop)})을 {breach_tf_lbl} 기준({fmt_price(breach_c)})으로 이탈하여 본절권 보호 마감합니다.\n"
                     f"• 💰 [최종 수익률(결과값)]: {exit_g:+.2f}% (본절 보호 · 손절 미집계)"
                 ),
-                (
-                    f"⚖️ {horizon_en}[Breakeven Closed] ${base} ({symbol})\n"
-                    f"• Peak +{max_fav:.1f}% -> Close {fmt_price(breach_c)}\n"
-                    f"• 💰 Net: {exit_g:+.2f}%"
-                ),
-                kind="reach_profit",
+                kind="sl",
             )
             return {
                 "messages": msgs,
@@ -916,7 +910,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     ),
                     (
                         f"✅ {horizon_en}[TP1 Reached!] ${base} ({symbol})\n"
-                        f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                        f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                     ),
                     kind="reach_profit",
                 )
@@ -1063,9 +1057,8 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                             f"• 💰 [최종 확정 수익률]: {exit_g:+.2f}% (100% 전량 · 보유 {hold_min}분)"
                         ),
                         (
-                            f"🎯 {horizon_en}[Take-Profit Closed] ${base} ({symbol})\n"
-                            f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(t_item['max_high_price'])} (+{t_item['max_favorable_pct']:.1f}%) -> Close {fmt_price(fill_p)}\n"
-                            f"• 💰 Result: {exit_g:+.2f}% ({hold_min}m held)"
+                            f"🎯 {horizon_en}[100% Profit Closed] ${base} ({symbol})\n"
+                            f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(t_item['max_high_price'])} (+{t_item['max_favorable_pct']:.1f}%)"
                         ),
                         kind="reach_profit",
                     )
@@ -1096,11 +1089,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                             f"⚖️ {horizon_tag}[100% 트레일링 본절 부근 마감] ${base} ({symbol})\n"
                             f"• 최고 +{t_item['max_favorable_pct']:.1f}% -> 체결 {fmt_price(fill_p)} (실정산 {exit_g:+.2f}% · 본절권 콜백 체결)"
                         ),
-                        (
-                            f"⚖️ {horizon_en}[Breakeven Closed] ${base} ({symbol})\n"
-                            f"• Peak +{t_item['max_favorable_pct']:.1f}% -> Close {fmt_price(fill_p)} (Net {exit_g:+.2f}%)"
-                        ),
-                        kind="reach_profit",
+                        kind="sl",
                     )
                     return {
                         "messages": msgs,
@@ -1183,7 +1172,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                         ),
                         (
                             f"🔥 {horizon_en}[TP2 Reached!] ${base} ({symbol})\n"
-                            f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                            f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                         ),
                         kind="reach_profit",
                     )
@@ -1197,7 +1186,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                         ),
                         (
                             f"🚀 {horizon_en}[TP3 Reached!] ${base} ({symbol})\n"
-                            f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                            f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                         ),
                         kind="reach_profit",
                     )
@@ -1541,7 +1530,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                 ),
                 (
                     f"🚀 {horizon_en}[TP3 Reached!] ${base} ({symbol})\n"
-                    f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                    f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                 ),
                 kind="reach_profit",
             )
@@ -1566,9 +1555,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산)"
                 )
                 tp3_body_en = (
-                    f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%) -> Close {fmt_price(breach_c)} ({tp3_tf_lbl})\n"
-                    f"• TP3({tp3_w_pct}%) +{g3:.1f}% + Rem({rem_w_pct}%) {exit_raw:+.1f}%\n"
-                    f"• 💰 Result: {total_cum:+.2f}%"
+                    f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                 )
                 return _close_by_defense(
                     breach_c,
@@ -1580,7 +1567,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     breach_tf_lbl=tp3_tf_lbl,
                     realized_override=total_cum,
                     pm_win_extra=pm_win_payload,
-                    en_title=f"🎯 {horizon_en}[TP3 Final Take-Profit]",
+                    en_title=f"🎯 {horizon_en}[100% Profit Closed]",
                     en_body_line=tp3_body_en,
                 )
         if not t_item.get("closed_alerted"):
@@ -1597,9 +1584,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     f"• 💰 [최종 수익률(결과값)]: {total_cum:+.2f}% 달성 (비중 100% 합산)"
                 )
                 tp3_body_en = (
-                    f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%) -> Exit {fmt_price(breach_c)} (1m Gap)\n"
-                    f"• TP3({tp3_w_pct}%) +{g3:.1f}% + Rem({rem_w_pct}%) {exit_raw:+.1f}%\n"
-                    f"• 💰 Result: {total_cum:+.2f}%"
+                    f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                 )
                 return _close_by_defense(
                     breach_c,
@@ -1612,7 +1597,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     basis_override=em_tp3_lbl,
                     realized_override=total_cum,
                     pm_win_extra=pm_win_payload,
-                    en_title=f"⚡ {horizon_en}[TP3 Take-Profit Closed]",
+                    en_title=f"🎯 {horizon_en}[100% Profit Closed]",
                     en_body_line=tp3_body_en,
                 )
         return {
@@ -1659,7 +1644,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     ),
                     (
                         f"✅ {horizon_en}[TP2 Reached!] ${base} ({symbol})\n"
-                        f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                        f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                     ),
                     kind="reach_profit",
                 )
@@ -1688,7 +1673,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                         ),
                         (
                             f"🔥 {horizon_en}[+100% Milestone Reached!] ${base} ({symbol})\n"
-                            f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                            f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                         ),
                         kind="reach_profit",
                     )
@@ -1711,7 +1696,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                         ),
                         (
                             f"🛡️ {horizon_en}[+60% Milestone Reached!] ${base} ({symbol})\n"
-                            f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                            f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                         ),
                         kind="reach_profit",
                     )
@@ -1810,7 +1795,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                             ),
                             (
                                 f"✅ {horizon_en}[TP1 Reached!] ${base} ({symbol})\n"
-                                f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                                f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                             ),
                             kind="reach_profit",
                         )
@@ -1917,7 +1902,7 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     ),
                     (
                         f"✅ {horizon_en}[TP1 Reached!] ${base} ({symbol})\n"
-                        f"• Entry {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
+                        f"• Detected {fmt_price(entry_ref)} -> Peak {fmt_price(max_high)} (+{max_fav:.1f}%)"
                     ),
                     kind="reach_profit",
                 )

@@ -468,11 +468,33 @@ def _normalize_peak_pick(rec):
     return out
 
 
-def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14, max_picks=4):
+def _is_closed_non_sl_record(rec):
+    """마감 완료된 비손절·비본절·비만료 레코드 여부 판정 (진행 중 미마감 tracked 종목 철저 배제)."""
+    if not _is_profitable_non_sl_record(rec):
+        return False
+    close_type_u = str(rec.get("close_type") or "").upper()
+    if (
+        rec.get("be_closed")
+        or rec.get("be_protected")
+        or rec.get("expired_closed")
+        or close_type_u in ("TRAILING_100_BE", "BE_PROTECTED", "EXPIRED")
+    ):
+        return False
+    return bool(
+        rec.get("trailing_closed")
+        or rec.get("tp3_completed")
+        or rec.get("closed_alerted")
+        or _to_ts_sec(rec.get("closed_at"), 0.0) > 0.0
+        or close_type_u in ("TRAILING_100_PROFIT", "PROFIT_LOCK", "TP3_TRAILING", "TP2_TRAILING", "TP1_DEFENSE")
+    )
+
+
+def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14, max_picks=4, closed_only=True):
     """
-    --mode top3 (TOP 4 익절 합본) 종목 선정:
+    --mode top3 (TOP 4 익절 합본) 및 월요 TOP 2 종목 선정:
     - sl_alerted / defense_gap_sl 등 손절 종목은 절대 포함하지 않음.
-    - max_favorable_pct(PEAK +XX%) 내림차순 정렬 (기본 4종목).
+    - closed_only=True(기본값): 트레일링/최종 마감 완료된 종목만 선별 (미마감 진행 중 종목 배제).
+    - 선정 후 영상 정렬·표시는 최고가(max_favorable_pct · PEAK +XX%) 내림차순 기준.
     - manual_picks 지정 시 해당 순서 우선(단, SL 오염 종목은 제외).
     """
     cap = max(1, int(max_picks or 4))
@@ -515,22 +537,40 @@ def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14
         return out[:cap]
 
     strict_recent = []
+    closed_recent = []
+    closed_all = []
     for rec in all_recs:
         ok_win, _ = _is_final_closed_profit_win(rec)
-        if not ok_win:
+        ok_closed = ok_win or _is_closed_non_sl_record(rec)
+        if not ok_closed:
             continue
         norm = _normalize_peak_pick(rec)
-        if max(norm["closed_at"], norm["created_at"]) >= cutoff_sec:
-            strict_recent.append(norm)
-    strict_by_sym = {}
-    for item in strict_recent:
-        sym = item["symbol"]
-        prev = strict_by_sym.get(sym)
-        if prev is None or item["peak_pct"] > prev["peak_pct"]:
-            strict_by_sym[sym] = item
+        is_recent = max(norm["closed_at"], norm["created_at"]) >= cutoff_sec
+        closed_all.append(norm)
+        if is_recent:
+            closed_recent.append(norm)
+            if ok_win:
+                strict_recent.append(norm)
+
+    def _dedup_best(items):
+        out_map = {}
+        for item in items:
+            sym = item["symbol"]
+            prev = out_map.get(sym)
+            if prev is None or item["peak_pct"] > prev["peak_pct"]:
+                out_map[sym] = item
+        return out_map
+
+    strict_by_sym = _dedup_best(strict_recent)
+    closed_recent_by_sym = _dedup_best(closed_recent)
+    closed_all_by_sym = _dedup_best(closed_all)
 
     if len(strict_by_sym) >= cap:
         pool = list(strict_by_sym.values())
+    elif len(closed_recent_by_sym) >= cap:
+        pool = list(closed_recent_by_sym.values())
+    elif closed_only:
+        pool = list(closed_all_by_sym.values())
     else:
         recent = [v for v in best_by_sym.values() if max(v["closed_at"], v["created_at"]) >= cutoff_sec]
         pool = recent if len(recent) >= cap else list(best_by_sym.values())
@@ -640,18 +680,11 @@ def _compute_regret_score(rec, pm_rec=None):
         l_de = f"Stop-Hunt vor +{post_hi:.1f}% Rebound: Nach dem Sweep die 15m-Bestätigung abwarten."
         l_zh = f"過早進場遭遇掃損後反彈 +{post_hi:.1f}%，可等待結構回踩確認。"
     elif mfe >= 5.0:
-        if bool(getattr(cfg, "USE_SIMPLE_TRAILING_100", True)):
-            l_en = f"Reached +{mfe:.1f}% pre-SL MFE before reversing: follow TP1 100% trailing stop discipline."
-            l_ko = f"손절 전 +{mfe:.1f}% 수익권 도달 후 반납: TP1 발동 100% 트레일링 스탑 기준 준수 필수."
-            l_ja = f"損切り前に+{mfe:.1f}%まで伸びた後の失速：TP1発動100%トレーリングストップ基準を厳守。"
-            l_de = f"Nach +{mfe:.1f}% MFE gedreht: TP1-100%-Trailing-Stop-Disziplin konsequent einhalten."
-            l_zh = f"已累積 +{mfe:.1f}% 浮盈後回吐轉虧，應嚴格執行 TP1 100% 移動止盈規則。"
-        else:
-            l_en = f"Reached +{mfe:.1f}% pre-SL MFE before reversing: enforce TP1 buffer and trailing protection."
-            l_ko = f"손절 전 +{mfe:.1f}% 수익권 도달 후 반납: TP1 이후 완충·본절 방어선 준수 필수."
-            l_ja = f"損切り前に+{mfe:.1f}%まで伸びた後の失速：TP1後の建値保護ルールを厳守。"
-            l_de = f"Nach +{mfe:.1f}% MFE gedreht: TP1-Puffer und Break-even-Schutz konsequent einhalten."
-            l_zh = f"已累積 +{mfe:.1f}% 浮盈後回吐轉虧，應嚴格執行 TP1 保護移損。"
+        l_en = f"Reached +{mfe:.1f}% peak before reversing: momentum faded after testing the initial TP1 resistance zone."
+        l_ko = f"손절 전 최고 +{mfe:.1f}% 도달 후 반전: 1차 저항 구간(TP1) 테스트 이후 상승 탄력 둔화."
+        l_ja = f"損切り前に最高+{mfe:.1f}%到達後に反落：TP1付近の抵抗帯テスト後に勢いが鈍化。"
+        l_de = f"Vor der Umkehr +{mfe:.1f}% Spitze erreicht: Nach dem Test der TP1-Zone ließ das Momentum nach."
+        l_zh = f"止損前最高觸及 +{mfe:.1f}% 後反轉：測試第一壓力區(TP1)後動能轉弱。"
     else:
         l_en = f"High-conviction ({sig_score}pts) setup pressured by BTC ({btc_1h:+.1f}%): size down in weak BTC tapes."
         l_ko = f"고점수({sig_score}점) 신호였으나 BTC({btc_1h:+.1f}%) 하락 압력에 무효화: 약세 레짐 비중 축소."
@@ -726,6 +759,7 @@ def select_monday_picks(
         now_ts=now_sec,
         window_days=window_days,
         max_picks=2,
+        closed_only=True,
     )[:2]
     top2_syms = {p["symbol"] for p in top2}
 

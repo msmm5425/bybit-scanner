@@ -460,9 +460,10 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
         for banned in ("trailing", "trail", "callback", "stop"):
             self.assertNotIn(banned, q_tp1.lower())
         self.assertIn("TP1 Reached", q_tp1)
+        self.assertIn("Detected", q_tp1)
         self.assertEqual(rows_tp1[1][0]["url"], u_norm)
 
-        # (B) 최종 수익 마감 -> 본문 유지, 복사 원문 트레일링 제외 + X 검색 버튼
+        # (B) 최종 수익 마감 -> 한글 본문(트레일링·실정산)은 유지, 영문 인용 복사는 포착가->최고가 2줄만 (체결가·실정산·트레일링 비노출)
         df1m_exit = pd.DataFrame({
             "timestamp": [t0_ms + 120_000, t0_ms + 180_000],
             "open": [1.09, 1.26], "high": [1.30, 1.27], "low": [1.08, 1.14], "close": [1.26, 1.145], "volume": [100.0, 100.0],
@@ -475,13 +476,44 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
             out_win = position_tracker.evaluate_single_tracked_1m("RIVERUSDT", it_tp1, t0 + 300, tp_params)
         self.assertTrue(it_tp1.get("closed_alerted"))
         self.assertIn("트레일링", out_win["messages"][-1])
+        self.assertIn("최종 확정 수익률", out_win["messages"][-1])
         rows_win = out_win["message_markups"][-1]["inline_keyboard"]
         self.assertEqual(len(rows_win), 2)
         q_win = rows_win[0][0]["copy_text"]["text"]
-        for banned in ("trailing", "trail", "callback", "stop"):
+        for banned in ("trailing", "trail", "callback", "stop", "-> close", "close ", "result", "held", "take-profit"):
             self.assertNotIn(banned, q_win.lower())
-        self.assertIn("Take-Profit Closed", q_win)
+        self.assertIn("[100% Profit Closed] $RIVER (RIVERUSDT)", q_win)
+        self.assertIn("Detected ", q_win)
+        self.assertIn("-> Peak ", q_win)
+        self.assertEqual(len(q_win.splitlines()), 2)
         self.assertEqual(rows_win[1][0]["url"], u_norm)
+
+        # (B-2) 본절 부근 트레일링 마감 -> 개인 본절 체결 비공개(인용 복사 버튼 없이 X 검색 버튼 단독 1개)
+        it_be = {
+            "symbol": "STRKUSDT", "track_type": "TRACK_A", "is_long_term": False,
+            "created_at": t0, "entry_price": 1.0,
+            "initial_stop_price": 0.94, "stop_price": 0.94, "sl_pct": 6,
+            "tps": [1.08, 1.15, 1.25], "tp_pcts": [8.0, 15.0, 25.0],
+            "trailing_callback_pct": 10.0, "tp1_hit": True, "tp1_alerted": True,
+            "trailing_armed": True, "trailing_armed_ts_ms": t0_ms + 60_000,
+            "max_high_price": 1.109, "max_favorable_pct": 10.9,
+            "trail_confirmed_high": 1.109, "trail_confirmed_stop": 0.9981,
+            "last_closed_bar_ts_ms": t0_ms + 60_000,
+        }
+        df1m_be = pd.DataFrame({
+            "timestamp": [t0_ms + 120_000],
+            "open": [1.01], "high": [1.01], "low": [0.997], "close": [0.9975], "volume": [100.0],
+        })
+        with (
+            mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", True),
+            mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=None),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_be),
+        ):
+            out_be = position_tracker.evaluate_single_tracked_1m("STRKUSDT", it_be, t0 + 180, tp_params)
+        self.assertTrue(it_be.get("be_closed"))
+        rows_be = out_be["message_markups"][-1]["inline_keyboard"]
+        self.assertEqual(len(rows_be), 1)
+        self.assertNotIn("copy_text", rows_be[0][0])
 
         # (C) 손절 알림 -> 기존 영문 복사 버튼 없이 X 내 포착글 열기 버튼 단독 1개
         it_sl = {
