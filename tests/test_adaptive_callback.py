@@ -392,7 +392,9 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
         }
         with mock.patch.object(cfg, "USE_SIMPLE_TRAILING_100", True):
             r_obj = weekly_report_builder._compute_regret_score(rec, {})
-        self.assertIn("100% 트레일링 스탑", r_obj["lesson_ko"])
+        self.assertIn("최고 +6.5%", r_obj["lesson_ko"])
+        self.assertNotIn("트레일링", r_obj["lesson_ko"])
+        self.assertNotIn("trailing", r_obj["lesson_en"].lower())
         self.assertNotIn("완충·본절", r_obj["lesson_ko"])
 
         # weekly_report 출력 문구 검증 (동적 콜백 운용 원칙 + 100% 트레일링 단계 라벨)
