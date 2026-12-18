@@ -7,7 +7,6 @@
     "REDUSDT": 1797416490
   },
   "sl_history": {
-    "ORCAUSDT_1795348792": {"symbol":"ORCAUSDT","track_type":"TRACK_D","score":94,"entry_price":1.167,"stop_price":0.9336,"initial_stop_price":0.9336,"sl_trigger_price":0.925,"sl_pct":20,"actual_sl_pct":-20.89,"created_at":1795348792,"sl_at":1797296786,"closed_at":1797296786,"close_type":"SL","hold_minutes":32466,"max_high_price":1.297,"max_favorable_pct":11.14,"vol_mult":0.76,"rsi6_15m":29.3,"oi_m":1.1,"oi_ratio":4.5,"funding_pct":-0.0018549999999999999,"change_24h":4.74,"btc_1h_pct":0.0,"reasons":["장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림","최근 5일 내 4H 매집봉(거래량 13.0배) 출현","조정 구간 거래량 70% 이상 건조(세력 이탈 없음)","1D 일봉 OBV 매집 생존 확인"]},
     "IDOLUSDT_1797179093": {"symbol":"IDOLUSDT","track_type":"TRACK_D","score":92,"entry_price":0.026964,"stop_price":0.025616,"initial_stop_price":0.021571,"sl_trigger_price":0.025434,"sl_pct":20,"actual_sl_pct":-5.82,"created_at":1797179093,"sl_at":1797343419,"closed_at":1797343419,"close_type":"BUFFER_SL","hold_minutes":2738,"max_high_price":0.032156,"max_favorable_pct":19.26,"vol_mult":15.77,"rsi6_15m":39.2,"oi_m":1.2,"oi_ratio":14.8,"funding_pct":0.005,"change_24h":8.4,"btc_1h_pct":-0.51,"reasons":["장기 전략: D2 · 매집봉 출현 후 거래량 건조 눌림","최근 5일 내 4H 양봉 매집봉(거래량 15.8배·+15.8%) 출현·시가 방어","매집봉 후 6봉(1일)+ 4H 20MA 안착 · 90D POC 지지","1W 주봉 바닥 방어 + PPO·OBV 상방 전환"]}
   },
   "signal_episodes": {
