@@ -397,9 +397,11 @@ def clamp_upload_title(title, max_len=UPLOAD_TITLE_MAX_LEN):
         ("Winners (", "("),
         (" | $", ", $"),
         (" · Scanner Conditions First Revealed", " · Conditions First Revealed"),
+        (" · Scanner Conditions Revealed", " · Conditions Revealed"),
         (" & 2 Regret Stops ", " & 2 Regret SL "),
         (" & 2 Regret SL ", " & 2 SL "),
-        (" · Conditions First Revealed", " · Conditions Revealed"),
+        (" · Conditions First Revealed", " · First Revealed"),
+        (" · Conditions Revealed", " · TP3 Revealed"),
     ):
         if len(s) <= limit:
             break
@@ -1560,7 +1562,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             f"${_strip_ticker_multiplier_prefix(_base_coin(p.get('base_coin') or p.get('symbol')))} +{to_float(p.get('peak_pct', p.get('max_favorable_pct'))):.0f}%"
             for p in picks
         ) or "$ALT"
-        syms_pct_int = syms_pct_int_compact if len(syms_pct_int_raw) > 46 else syms_pct_int_raw
+        syms_pct_int = syms_pct_int_compact if len(syms_pct_int_raw) > 40 else syms_pct_int_raw
         syms_pct_full = " | ".join(
             f"${_base_coin(p.get('base_coin') or p.get('symbol'))} +{to_float(p.get('peak_pct', p.get('max_favorable_pct'))):.1f}%"
             for p in picks
@@ -1568,7 +1570,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
         all_meta = {
             "en": {
                 "locale": "en-US", "yt_code": "en",
-                "title": f"TOP 4 PEAK Winners ({syms_pct_int}) · Scanner Conditions Revealed | {BRAND_NAME}",
+                "title": f"TOP 4 PEAK Winners ({syms_pct_int}) · Scanner Conditions First Revealed | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK Showcase ({date_str})\n"
                     f"{syms_pct_full}\n\n"
