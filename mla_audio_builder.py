@@ -266,32 +266,42 @@ def render_signal_thumbnail_html(symbol, base_coin, display_tps, coin_meta, icon
 
 
 def render_report_thumbnail_html(report_bundle, mode="top3", lang="en"):
-    """3종목(TOP3) / 탑2(Monday) 공용 영문 16:9 썸네일 HTML 생성 (영문 통일 · 하트 황소봇)"""
+    """4종목(TOP4) / 탑2(Monday) 공용 영문 16:9 썸네일 HTML 생성 (영문 통일 · 하트 황소봇)"""
     m = str(mode or report_bundle.get("mode") or "top3").strip().lower()
+    if m == "top4":
+        m = "top3"
 
     if m == "top3":
-        picks = list(report_bundle.get("picks") or [])[:3]
-        badge_lbl = "BULLISH COIN SCANNER · TOP 3 PEAK WINNERS"
+        picks = list(report_bundle.get("picks") or [])[:4]
+        n_picks = max(1, len(picks))
+        badge_lbl = "BULLISH COIN SCANNER · TOP 4 PEAK WINNERS"
         title_txt = "SCANNER DETECTION CONDITIONS REVEALED"
+        is_four = len(picks) >= 4
+        icon_sz = 72 if is_four else 92
+        sym_fs = 38 if is_four else 48
+        peak_fs = 44 if is_four else 56
+        pad_css = "20px 18px" if is_four else "26px 24px"
         cards = []
         for idx, p in enumerate(picks, start=1):
             sym = _base_coin_str(p.get("base_coin") or p.get("symbol"))
             peak_pct = to_float(p.get("peak_pct", p.get("max_favorable_pct")), 0.0)
             track_lbl = html.escape(str(p.get("track_short") or p.get("track_type") or "TRACK"))
-            icon_html = _coin_badge_html({"base_coin": sym}, p.get("icon_b64"), size=92)
+            icon_html = _coin_badge_html({"base_coin": sym}, p.get("icon_b64"), size=icon_sz)
             cards.append(f"""
-            <div style="background:rgba(15,23,42,0.92);border:2px solid rgba(0,230,118,0.58);border-radius:24px;padding:26px 24px;display:flex;flex-direction:column;gap:16px;box-shadow:0 0 28px rgba(0,230,118,0.16)">
-              <div style="display:flex;align-items:center;justify-content:space-between">
-                <span style="font-size:22px;font-weight:900;color:#facc15">#{idx} PEAK</span>
-                <span style="font-size:18px;font-weight:800;color:#93c5fd;background:#1e293b;padding:4px 12px;border-radius:999px">{track_lbl}</span>
+            <div style="background:rgba(15,23,42,0.92);border:2px solid rgba(0,230,118,0.58);border-radius:22px;padding:{pad_css};display:flex;flex-direction:column;gap:14px;box-shadow:0 0 28px rgba(0,230,118,0.16);min-width:0">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <span style="font-size:20px;font-weight:900;color:#facc15;white-space:nowrap">#{idx} PEAK</span>
+                <span style="font-size:16px;font-weight:800;color:#93c5fd;background:#1e293b;padding:4px 10px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{track_lbl}</span>
               </div>
-              <div style="display:flex;align-items:center;gap:18px">
+              <div style="display:flex;align-items:center;gap:14px;min-width:0">
                 {icon_html}
-                <div style="font-size:48px;font-weight:950;color:#ffffff">${html.escape(sym)}</div>
+                <div style="font-size:{sym_fs}px;font-weight:950;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${html.escape(sym)}</div>
               </div>
-              <div style="font-size:56px;font-weight:950;color:#00e676;line-height:1.05">PEAK +{peak_pct:.1f}%</div>
+              <div style="font-size:{peak_fs}px;font-weight:950;color:#00e676;line-height:1.05;white-space:nowrap">PEAK +{peak_pct:.1f}%</div>
             </div>""")
         cards_html = "".join(cards) or '<div style="color:#94a3b8;font-size:32px">NO PICKS</div>'
+        cols = min(4, max(3, n_picks))
+        gap_px = 18 if cols >= 4 else 24
         body = f"""
   <div style="display:flex;flex-direction:column;gap:26px;flex:1;justify-content:center">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:28px">
@@ -301,7 +311,7 @@ def render_report_thumbnail_html(report_bundle, mode="top3", lang="en"):
       </div>
       <div id="bull-thumb-box" style="width:320px;height:300px;background:radial-gradient(circle, rgba(255,92,147,0.22), rgba(5,7,13,0.4));border:2px solid rgba(255,92,147,0.5);border-radius:26px"><canvas id="bull-thumb-cv" width="300" height="280" style="width:100%;height:100%"></canvas></div>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px">{cards_html}</div>
+    <div style="display:grid;grid-template-columns:repeat({cols},1fr);gap:{gap_px}px">{cards_html}</div>
   </div>"""
         html_out = _render_thumbnail_html_shell(body, bull_mood="heart", lang="en")
         assert_zero_tip_text(html_out)

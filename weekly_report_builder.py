@@ -92,8 +92,8 @@ import notifier
 REPORT_IN_FPS = 6
 REPORT_OUT_FPS = 30
 REPORT_THUMB_INTRO_SEC = 2.0  # X 자동재생 대응: 0.0~2.0초 하트황소 썸네일 고정 인트로
-TOP3_TOTAL_SEC = 212.0  # 2.0초 썸네일 인트로 + 210.0초 본편
-MONDAY_TOTAL_SEC = 242.0  # 2.0초 썸네일 인트로 + 240.0초 본편
+TOP3_TOTAL_SEC = 272.0  # 2.0초 썸네일 인트로 + 270.0초 본편 (0~15s 오프닝 + 4종목×60s + 255~270s 아웃트로)
+MONDAY_TOTAL_SEC = 242.0  # 2.0초 썸네일 인트로 + 240.0초 본편 (월요 주간 TOP 2 + 아쉬운 손절 2 유지)
 REPORT_BULL_SNORT_AT_SEC = 2.40  # 썸네일 인트로(2.0s) 직후 오프닝 0.40s 시점
 WEEKLY_OUTPUTS_DIR = "weekly_outputs"
 TELEGRAM_SAFE_MAX_BYTES = 48 * 1024 * 1024
@@ -232,7 +232,7 @@ def parse_manual_picks_cmd(cmd_str):
 
     low = raw.lower()
     mode = ""
-    if low.startswith("/top3") or "--mode top3" in low:
+    if low.startswith("/top3") or low.startswith("/top4") or "--mode top3" in low or "--mode top4" in low:
         mode = "top3"
     elif low.startswith("/monday") or "--mode monday" in low or "--top2" in low or "--missed" in low:
         mode = "monday"
@@ -245,7 +245,7 @@ def parse_manual_picks_cmd(cmd_str):
         missed = [_norm_sym(t) for t in re.split(r"[\s,]+", (m_missed.group(1) if m_missed else "")) if _norm_sym(t)]
         return {"mode": mode or "monday", "picks": [], "top2": top2, "missed": missed}
 
-    cleaned = re.sub(r"^/(?:top3|monday)\b", "", raw, flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"^/(?:top3|top4|monday)\b", "", raw, flags=re.IGNORECASE).strip()
     if mode == "monday" and "/" in cleaned:
         left, right = cleaned.split("/", 1)
         top2 = [_norm_sym(t) for t in re.split(r"[\s,]+", left) if _norm_sym(t)]
@@ -468,13 +468,14 @@ def _normalize_peak_pick(rec):
     return out
 
 
-def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14):
+def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14, max_picks=4):
     """
-    --mode top3 종목 선정:
+    --mode top3 (TOP 4 익절 합본) 종목 선정:
     - sl_alerted / defense_gap_sl 등 손절 종목은 절대 포함하지 않음.
-    - max_favorable_pct(PEAK +XX%) 내림차순 정렬.
+    - max_favorable_pct(PEAK +XX%) 내림차순 정렬 (기본 4종목).
     - manual_picks 지정 시 해당 순서 우선(단, SL 오염 종목은 제외).
     """
+    cap = max(1, int(max_picks or 4))
     now_sec = float(now_ts if now_ts is not None else time.time())
     cutoff_sec = now_sec - (window_days * 86400.0)
     all_recs = [r for r in _collect_state_records(state) if _is_profitable_non_sl_record(r) and _norm_sym(r.get("symbol"))]
@@ -511,7 +512,7 @@ def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14
                         }
                     )
                 )
-        return out[:3]
+        return out[:cap]
 
     strict_recent = []
     for rec in all_recs:
@@ -528,21 +529,21 @@ def select_top3_peak_picks(state, manual_picks=None, now_ts=None, window_days=14
         if prev is None or item["peak_pct"] > prev["peak_pct"]:
             strict_by_sym[sym] = item
 
-    if len(strict_by_sym) >= 3:
+    if len(strict_by_sym) >= cap:
         pool = list(strict_by_sym.values())
     else:
         recent = [v for v in best_by_sym.values() if max(v["closed_at"], v["created_at"]) >= cutoff_sec]
-        pool = recent if len(recent) >= 3 else list(best_by_sym.values())
+        pool = recent if len(recent) >= cap else list(best_by_sym.values())
     pool.sort(key=lambda x: (x["peak_pct"], x["score"]), reverse=True)
-    return pool[:3]
+    return pool[:cap]
 
 
-def find_pending_top3_win_batch(state, now_ts=None, min_count=3, window_days=14, min_realized_pct=None):
+def find_pending_top3_win_batch(state, now_ts=None, min_count=4, window_days=14, min_realized_pct=None):
     """
-    [3종 익절 누적 자동 발송 선별기]
-    - 직전 top3 발송(weekly_meta.top3_last_sent_at / top3_published_keys) 이후 새롭게 누적된
+    [4종 익절 누적 자동 발송 선별기]
+    - 직전 발송(weekly_meta.top3_last_sent_at / top3_published_keys) 이후 새롭게 누적된
       최종 익절 마감 완료 종목 중 최종 수익률 >= TOP3_WIN_MIN_REALIZED_PCT(3.0%)인 종목이
-      min_count(3)개 이상 모이면 상위 3종목과 에피소드 키를 반환.
+      min_count(기본 4)개 이상 모이면 상위 4종목과 에피소드 키를 반환.
     - 미마감(진행 중 TP2/TP3), 손절(SL·손실축소), 본절(BE), 만료, 최종 수익률 3% 미만 종목은 절대 포함하지 않음.
     """
     if not isinstance(state, dict):
@@ -724,6 +725,7 @@ def select_monday_picks(
         manual_picks=manual_top2,
         now_ts=now_sec,
         window_days=window_days,
+        max_picks=2,
     )[:2]
     top2_syms = {p["symbol"] for p in top2}
 
@@ -983,6 +985,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
     - 팁/후원 0%, zh_tw 순수 번체
     """
     m = str(mode or "top3").strip().lower()
+    if m == "top4":
+        m = "top3"
     meta_map = coin_meta_map or {}
     date_str = str(selection.get("date_str") or datetime.now(KST).strftime("%Y-%m-%d"))
     intro_s = max(0.0, float(intro_sec or 0.0))
@@ -994,26 +998,27 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
     if m == "top3":
         body_tot = float((total_sec - intro_s) if total_sec else (TOP3_TOTAL_SEC - REPORT_THUMB_INTRO_SEC))
         tot = body_tot
-        picks = list(selection.get("picks") or [])[:3]
+        picks = list(selection.get("picks") or [])[:4]
         syms_en = ", ".join(p["base_coin"] for p in picks) or "Altcoins"
         chapters = [
-            {"t": 0.0, "label_en": "Opening · TOP 3 PEAK Leaderboard"},
+            {"t": 0.0, "label_en": "Opening · TOP 4 PEAK Leaderboard"},
             {"t": 15.0, "label_en": f"#1 {picks[0]['base_coin'] if len(picks) > 0 else 'Pick 1'} Replay & TP3 Condition Reveal"},
             {"t": 75.0, "label_en": f"#2 {picks[1]['base_coin'] if len(picks) > 1 else 'Pick 2'} Replay & TP3 Condition Reveal"},
             {"t": 135.0, "label_en": f"#3 {picks[2]['base_coin'] if len(picks) > 2 else 'Pick 3'} Replay & TP3 Condition Reveal"},
-            {"t": 195.0, "label_en": "TOP 3 Recap & Next Catch"},
+            {"t": 195.0, "label_en": f"#4 {picks[3]['base_coin'] if len(picks) > 3 else 'Pick 4'} Replay & TP3 Condition Reveal"},
+            {"t": 255.0, "label_en": "TOP 4 Recap & Next Catch"},
         ]
         segments.append(_weekly_multi_tts_fill({
             "key": "intro",
             "t0": 0.9,
             "t1": 14.2,
-            "sub_en": f"B.C.S TOP 3 PEAK WINNERS ({syms_en}) · Scanner Conditions Revealed at TP3",
-            "sub_ko_jp": f"B.C.S 실전 TOP 3 ({syms_en}) · TP3 도달 시 포착 조건 최초 공개!",
-            "tts_en": f"Bullish Coin Scanner Weekly TOP 3 PEAK winners: {syms_en}! Today we unlock the exact scanner conditions when price hits TP3. Let's roll the tape!",
-            "tts_ko": f"비씨에스 스캐너 실전 최고 수익 TOP 3, {syms_en} 종목입니다! 오늘 TP3 돌파 시점마다 스캐너 포착 조건을 최초 공개합니다!",
-            "tts_ja": f"ビーシーエス・スキャナー実績TOP3、{syms_en}！今回はTP3到達時のスキャナー検出条件を初公開します！",
-            "tts_de": f"Bullish Coin Scanner TOP 3 PEAK-Gewinner: {syms_en}! Heute enthüllen wir die exakten Scanner-Bedingungen bei TP3!",
-            "tts_zh_tw": f"B.C.S 牛市掃描器每週 TOP 3 實戰精選：{syms_en}！今天完整揭曉突破 TP3 目標的偵測條件，先看排行。",
+            "sub_en": f"B.C.S TOP 4 PEAK WINNERS ({syms_en}) · Scanner Conditions Revealed at TP3",
+            "sub_ko_jp": f"B.C.S 실전 TOP 4 ({syms_en}) · TP3 도달 시 포착 조건 최초 공개!",
+            "tts_en": f"Bullish Coin Scanner TOP 4 PEAK winners: {syms_en}! Today we unlock the exact scanner conditions when price hits TP3. Let's roll the tape!",
+            "tts_ko": f"비씨에스 스캐너 실전 최고 수익 TOP 4, {syms_en} 종목입니다! 오늘 TP3 돌파 시점마다 스캐너 포착 조건을 최초 공개합니다!",
+            "tts_ja": f"ビーシーエス・スキャナー実績TOP4、{syms_en}！今回はTP3到達時のスキャナー検出条件を初公開します！",
+            "tts_de": f"Bullish Coin Scanner TOP 4 PEAK-Gewinner: {syms_en}! Heute enthüllen wir die exakten Scanner-Bedingungen bei TP3!",
+            "tts_zh_tw": f"B.C.S 牛市掃描器每週 TOP 4 實戰精選：{syms_en}！今天完整揭曉突破 TP3 目標的偵測條件，先看排行。",
         }, "top3", date_str=date_str, sym_txt=syms_en))
 
         for idx, p in enumerate(picks):
@@ -1076,15 +1081,15 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
 
         segments.append(_weekly_multi_tts_fill({
             "key": "outro",
-            "t0": 195.8,
+            "t0": 255.8,
             "t1": tot - 1.0,
-            "sub_en": "TOP 3 PEAK Review Complete · Follow & Enable Alerts for Next Breakout 🔔",
-            "sub_ko_jp": "실전 TOP 3 급등 및 포착 조건 공개 완료 · 팔로우 + 알림설정 🔔",
-            "tts_en": "There you have this cycle's TOP 3 PEAK winners with full scanner conditions revealed. Follow and enable alerts before the next breakout!",
-            "tts_ko": "지금까지 실전 TOP 3 급등 종목과 포착 조건이었습니다. 다음 대시세 포착을 놓치지 않도록 팔로우와 알림 설정 부탁드립니다!",
-            "tts_ja": "以上、実績TOP3と検出条件の公開でした。次の急騰アラートを見逃さないようフォローと通知オンをお願いします！",
-            "tts_de": "Das waren die TOP 3 PEAK-Gewinner mit allen Scanner-Bedingungen. Jetzt folgen und Benachrichtigungen aktivieren!",
-            "tts_zh_tw": "以上就是本次 TOP 3 實戰精選與偵測條件公開。追蹤本頻道與開啟小鈴鐺，掌握下一次爆發！",
+            "sub_en": "TOP 4 PEAK Review Complete · Follow & Enable Alerts for Next Breakout 🔔",
+            "sub_ko_jp": "실전 TOP 4 급등 및 포착 조건 공개 완료 · 팔로우 + 알림설정 🔔",
+            "tts_en": "There you have this cycle's TOP 4 PEAK winners with full scanner conditions revealed. Follow and enable alerts before the next breakout!",
+            "tts_ko": "지금까지 실전 TOP 4 급등 종목과 포착 조건이었습니다. 다음 대시세 포착을 놓치지 않도록 팔로우와 알림 설정 부탁드립니다!",
+            "tts_ja": "以上、実績TOP4と検出条件の公開でした。次の急騰アラートを見逃さないようフォローと通知オンをお願いします！",
+            "tts_de": "Das waren die TOP 4 PEAK-Gewinner mit allen Scanner-Bedingungen. Jetzt folgen und Benachrichtigungen aktivieren!",
+            "tts_zh_tw": "以上就是本次 TOP 4 實戰精選與偵測條件公開。追蹤本頻道與開啟小鈴鐺，掌握下一次爆發！",
         }, "top3", date_str=date_str))
     else:
         body_tot = float((total_sec - intro_s) if total_sec else (MONDAY_TOTAL_SEC - REPORT_THUMB_INTRO_SEC))
@@ -1257,7 +1262,7 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             sg["t1"] = round(float(sg["t1"]) + intro_s, 2)
         for sfx_it in sfx_schedule:
             sfx_it["at"] = round(float(sfx_it["at"]) + intro_s, 2)
-        cover_lbl = "Cover · TOP 3 PEAK Winners" if m == "top3" else "Cover · Weekly Review"
+        cover_lbl = "Cover · TOP 4 PEAK Winners" if m == "top3" else "Cover · Weekly Review"
         chapters = [{"t": 0.0, "label_en": cover_lbl}] + [
             {"t": round(float(c["t"]) + intro_s, 1), "label_en": c["label_en"]} for c in chapters
         ]
@@ -1503,14 +1508,14 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
         "handle": WATERMARK_HANDLE,
         "footerNfa": VIDEO_FOOTER_NFA_EN if is_en else VIDEO_FOOTER_NFA_KR,
         "defaultSub": (
-            f"B.C.S {'TOP 3 PEAK Review' if mode == 'top3' else 'Monday Quant Review'}"
+            f"B.C.S {'TOP 4 PEAK Review' if mode == 'top3' else 'Monday Quant Review'}"
             if is_en
-            else f"B.C.S {'실전 TOP 3 급등 복기' if mode == 'top3' else '월요 정량 리포트'}"
+            else f"B.C.S {'실전 TOP 4 급등 복기' if mode == 'top3' else '월요 정량 리포트'}"
         ),
         "introTitle": (
-            ("TOP 3 PEAK WINNERS · CONDITION REVEAL" if mode == "top3" else f"WEEKLY REVIEW ({bundle['date_str']}) · TOP 2 & 2 LESSONS")
+            ("TOP 4 PEAK WINNERS · CONDITION REVEAL" if mode == "top3" else f"WEEKLY REVIEW ({bundle['date_str']}) · TOP 2 & 2 LESSONS")
             if is_en
-            else ("실전 TOP 3 급등 달성 · 포착 조건 최초 공개" if mode == "top3" else f"주간 리포트 ({bundle['date_str']}) · TOP 2 & 아쉬운 손절 2선")
+            else ("실전 TOP 4 급등 달성 · 포착 조건 최초 공개" if mode == "top3" else f"주간 리포트 ({bundle['date_str']}) · TOP 2 & 아쉬운 손절 2선")
         ),
         "outroTitle": (
             "SUBSCRIBE & ENABLE ALERTS FOR NEXT BREAKOUT"
@@ -2185,7 +2190,7 @@ function showFullscreen(kind, t){{
         </div>`).join('');
       fs.innerHTML = `
         <div class="fs-hdr">
-          <div style="display:flex;align-items:center;gap:14px;font-size:26px;font-weight:950;color:#e0f2fe"><span>${{esc(CFG.ui.brandFull)}}</span><span class="tf-pill">${{CFG.mode === 'top3' ? 'TOP 3 PEAK' : 'MONDAY REVIEW'}}</span></div>
+          <div style="display:flex;align-items:center;gap:14px;font-size:26px;font-weight:950;color:#e0f2fe"><span>${{esc(CFG.ui.brandFull)}}</span><span class="tf-pill">${{CFG.mode === 'top3' ? 'TOP 4 PEAK' : 'MONDAY REVIEW'}}</span></div>
           <div style="font-size:20px;font-weight:800;color:#94a3b8">${{esc(CFG.dateStr)}} · ${{esc(CFG.ui.handle)}}</div>
         </div>
         <div class="fs-grid">
@@ -2231,7 +2236,7 @@ window.__renderFrame = function(frameIdx){{
 
   const isTop3 = (CFG.mode === 'top3');
   const introEnd = isTop3 ? 15.0 : 20.0;
-  const outroStart = isTop3 ? 195.0 : 210.0;
+  const outroStart = isTop3 ? 255.0 : 210.0;
   if(t < introEnd) return showFullscreen('intro', t);
   if(t >= outroStart) return showFullscreen('outro', t);
 
@@ -2375,7 +2380,7 @@ def _create_15s_teaser(full_mp4_path, teaser_mp4_path):
 
 
 def _encode_telegram_safe_report_mp4(img_pattern, out_mp4, total_sec, audio_path, in_fps=REPORT_IN_FPS, out_fps=REPORT_OUT_FPS):
-    """210s/240s 1920x1080 풀영상도 텔레그램 sendVideo 48MB 제한 이내로 단일 단조감소 사다리 압축 보장"""
+    """272s(TOP 4)/242s(Monday) 1920x1080 풀영상도 텔레그램 sendVideo 48MB 제한 이내로 단일 단조감소 사다리 압축 보장"""
     return encode_16x9_mp4_with_audio(
         img_pattern,
         out_mp4,
@@ -2386,8 +2391,8 @@ def _encode_telegram_safe_report_mp4(img_pattern, out_mp4, total_sec, audio_path
         width=VIDEO_W_16X9,
         height=VIDEO_H_16X9,
         crf=22,
-        maxrate="1300k",
-        bufsize="2600k",
+        maxrate="1150k",
+        bufsize="2300k",
         audio_bitrate="128k",
         max_bytes=46 * 1024 * 1024,
     )
@@ -2395,9 +2400,9 @@ def _encode_telegram_safe_report_mp4(img_pattern, out_mp4, total_sec, audio_path
 
 def _dispatch_report_to_telegram(res):
     mode = res.get("mode", "top3")
-    mode_kor = "3종목 최고점 합본(TOP 3)" if mode == "top3" else "월요 주간리포트(TOP 2+아쉬운 2)"
+    mode_kor = "4종목 최고점 합본(TOP 4)" if mode == "top3" else "월요 주간리포트(TOP 2+아쉬운 2)"
     thumb_path = res.get("thumb_path", "")
-    dur_s = int(round(to_float(res.get("total_sec"), 210)))
+    dur_s = int(round(to_float(res.get("total_sec"), 272 if mode == "top3" else 242)))
     x_copy = res.get("x_copy") or {}
     unified_copy = res.get("unified_copy") or build_report_unified_copy_v2(
         mode,
@@ -2482,6 +2487,8 @@ def generate_weekly_report(
     """
     parsed = parse_manual_picks_cmd(manual_cmd)
     m = str(parsed.get("mode") or mode or "top3").strip().lower()
+    if m == "top4":
+        m = "top3"
     lang_arg = str(lang or "en").strip().lower()
     if lang_arg in ("both", "all"):
         target_langs = ["en", "ko_jp"]
@@ -2789,7 +2796,7 @@ def generate_weekly_report(
 
 def main():
     parser = argparse.ArgumentParser(description="Build Weekly TOP 3 or Monday Quant Review 16:9 Unified English Videos + MLA Packs.")
-    parser.add_argument("--mode", default="top3", choices=["top3", "monday"], help="Report mode")
+    parser.add_argument("--mode", default="top3", choices=["top3", "top4", "monday"], help="Report mode (top3/top4 = 4-coin profit showcase, monday = TOP 2 + 2 SL)")
     parser.add_argument("--lang", default="en", choices=["en", "ko_jp", "both"], help="Video language output (default single English master)")
     parser.add_argument("--picks", nargs="*", default=None, help="Manual symbols for --mode top3")
     parser.add_argument("--top2", nargs="*", default=None, help="Manual TOP 2 symbols for --mode monday")

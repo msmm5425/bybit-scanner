@@ -295,50 +295,54 @@
     }
 
     const d = String(p.d || "");
-    if (mode === "top3") {
+    if (mode === "top3" || mode === "top4") {
       const picks = Array.isArray(p.p) ? p.p : [];
-      const sInt = picks.map(x => `$${x[0]} +${Math.round(Number(x[1] || 0))}%`).join(" | ") || "$ALT";
+      const stripMult = s => String(s || "").replace(/^(?:1000000|100000|10000|1000|1M)(?=[A-Za-z]{2,})/, "");
+      let sInt = picks.map(x => `$${x[0]} +${Math.round(Number(x[1] || 0))}%`).join(" | ") || "$ALT";
+      if (sInt.length > 46) {
+        sInt = picks.map(x => `$${stripMult(x[0])} +${Math.round(Number(x[1] || 0))}%`).join(" | ") || "$ALT";
+      }
       const sFull = picks.map(x => `$${x[0]} +${Number(x[1] || 0).toFixed(1)}%`).join(" | ") || "$ALT";
       const map = {
         ja: {
-          title: `TOP 3 最高値達成 (${sInt}) · スキャナー検出条件を初公開 | ${BRAND_NAME}`,
-          desc: `🏆 ${BRAND_FULL} — 実績 TOP 3 ハイライト (${d})\n${sFull}\n\nTP1〜TP3の実戦バイビット足リプレイと、TP3突破時に初公開されるスキャナー検出条件をご確認ください！\nチャンネル登録と通知オンで次のブレイクアウト検出をお見逃しなく。\n\n` + (ts ? `チャプター:\n${ts}\n\n` : "") + `#仮想通貨 #バイビット #アルトコイン #TOP3 #チャート分析 #BCS\n\n本アカウントの検出価格・SL・参考抵抗線(TP)はアルゴリズム出力データであり投資助言や収益保証ではありません(NFA)。${HANDLE}`,
+          title: `TOP 4 最高値達成 (${sInt}) · スキャナー検出条件を初公開 | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — 実績 TOP 4 ハイライト (${d})\n${sFull}\n\nTP1〜TP3の実戦バイビット足リプレイと、TP3突破時に初公開されるスキャナー検出条件をご確認ください！\nチャンネル登録と通知オンで次のブレイクアウト検出をお見逃しなく。\n\n` + (ts ? `チャプター:\n${ts}\n\n` : "") + `#仮想通貨 #バイビット #アルトコイン #TOP4 #チャート分析 #BCS\n\n本アカウントの検出価格・SL・参考抵抗線(TP)はアルゴリズム出力データであり投資助言や収益保証ではありません(NFA)。${HANDLE}`,
           tags: ["仮想通貨", "バイビット", "アルトコイン", "週間レビュー", BRAND_NAME],
         },
         de: {
-          title: `TOP 3 PEAK (${sInt}) · Scanner-Bedingungen erstmals enthüllt | ${BRAND_NAME}`,
-          desc: `🏆 ${BRAND_FULL} — TOP 3 PEAK Showcase (${d})\n${sFull}\n\nSieh dir das Live-Bybit-Kerzen-Replay durch TP1-TP3 und die exakten Scanner-Bedingungen an, die ab TP3 erstmals enthüllt werden!\nAbonniere und aktiviere die Glocke für den nächsten Breakout-Scan.\n\n` + (ts ? `Kapitel:\n${ts}\n\n` : "") + `#Krypto #Altcoins #Bybit #Top3 #ChartReplay #BCS\n\nAlle Angaben sind reine Scanner-Datenausgaben und keine Anlageberatung oder Gewinngarantie (NFA). ${HANDLE}`,
-          tags: ["Krypto", "Bybit", "Top3", "Futures", "Scanner", BRAND_NAME],
+          title: `TOP 4 PEAK (${sInt}) · Scanner-Bedingungen erstmals enthüllt | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — TOP 4 PEAK Showcase (${d})\n${sFull}\n\nSieh dir das Live-Bybit-Kerzen-Replay durch TP1-TP3 und die exakten Scanner-Bedingungen an, die ab TP3 erstmals enthüllt werden!\nAbonniere und aktiviere die Glocke für den nächsten Breakout-Scan.\n\n` + (ts ? `Kapitel:\n${ts}\n\n` : "") + `#Krypto #Altcoins #Bybit #Top4 #ChartReplay #BCS\n\nAlle Angaben sind reine Scanner-Datenausgaben und keine Anlageberatung oder Gewinngarantie (NFA). ${HANDLE}`,
+          tags: ["Krypto", "Bybit", "Top4", "Futures", "Scanner", BRAND_NAME],
         },
         zh_tw: {
-          title: `TOP 3 飆漲高點 (${sInt}) · 掃描器偵測條件首度公開 | ${BRAND_NAME}`,
-          desc: `🏆 ${BRAND_FULL} — 實戰 TOP 3 高點精選 (${d})\n${sFull}\n\n完整觀看 Bybit 即時 K 線回放突破 TP1-TP3，以及達成 TP3 時首度公開的掃描器關鍵偵測條件！\n訂閱頻道並開啟小鈴鐺，第一時間追蹤下次突破掃描。\n\n` + (ts ? `章節時間軸：\n${ts}\n\n` : "") + `#加密貨幣 #Bybit #山寨幣 #TOP3 #量化復盤 #BCS\n\n本帳號標示之偵測價、止損與參考目標僅為演算法輸出數據，不構成任何投資建議或收益保證(NFA)。${HANDLE}`,
+          title: `TOP 4 飆漲高點 (${sInt}) · 掃描器偵測條件首度公開 | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — 實戰 TOP 4 高點精選 (${d})\n${sFull}\n\n完整觀看 Bybit 即時 K 線回放突破 TP1-TP3，以及達成 TP3 時首度公開的掃描器關鍵偵測條件！\n訂閱頻道並開啟小鈴鐺，第一時間追蹤下次突破掃描。\n\n` + (ts ? `章節時間軸：\n${ts}\n\n` : "") + `#加密貨幣 #Bybit #山寨幣 #TOP4 #量化復盤 #BCS\n\n本帳號標示之偵測價、止損與參考目標僅為演算法輸出數據，不構成任何投資建議或收益保證(NFA)。${HANDLE}`,
           tags: ["加密貨幣", "Bybit", "山寨幣", "量化復盤", "技術分析", BRAND_NAME],
         },
         es: {
-          title: `TOP 3 Máximos (${sInt}) · Condiciones Reveladas por 1ª Vez | ${BRAND_NAME}`,
-          desc: `🏆 ${BRAND_FULL} — TOP 3 PEAK (${d})\n${sFull}\n\n¡Mira el replay real de velas de Bybit superando TP1-TP3 y las condiciones exactas del escáner reveladas por primera vez al romper TP3!\nSuscríbete y activa las notificaciones para el próximo escaneo.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#Cripto #Altcoins #Bybit #Top3 #ChartReplay #BCS\n\nLos niveles mostrados son salidas algorítmicas del escáner únicamente y no constituyen asesoramiento financiero ni garantía de retorno (NFA). ${HANDLE}`,
-          tags: ["Cripto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
+          title: `TOP 4 Máximos (${sInt}) · Condiciones Reveladas por 1ª Vez | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — TOP 4 PEAK (${d})\n${sFull}\n\n¡Mira el replay real de velas de Bybit superando TP1-TP3 y las condiciones exactas del escáner reveladas por primera vez al romper TP3!\nSuscríbete y activa las notificaciones para el próximo escaneo.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#Cripto #Altcoins #Bybit #Top4 #ChartReplay #BCS\n\nLos niveles mostrados son salidas algorítmicas del escáner únicamente y no constituyen asesoramiento financiero ni garantía de retorno (NFA). ${HANDLE}`,
+          tags: ["Cripto", "Bybit", "Top4", "Altcoins", BRAND_NAME],
         },
         ar: {
-          title: `أفضل 3 قمم (${sInt}) · كشف شروط الماسح لأول مرة | ${BRAND_NAME}`,
-          desc: `🏆 ${BRAND_FULL} — استعراض أفضل 3 عملات (${d})\n${sFull}\n\nشاهد إعادة عرض شموع بايبت المباشرة وتجاوز TP1-TP3 مع الكشف لأول مرة عن شروط الماسح الدقيقة عند بلوغ TP3!\nاشترك وفعّل جرس التنبيهات لمتابعة الاختراق القادم.\n\n` + (ts ? `الفصول:\n${ts}\n\n` : "") + `#كريبتو #بايبت #عملات_رقمية #BCS\n\nالبيانات المعروضة هي مخرجات خوارزمية للمراجعة فقط وليست نصيحة استثمارية أو ضماناً للأرباح (NFA). ${HANDLE}`,
+          title: `أفضل 4 قمم (${sInt}) · كشف شروط الماسح لأول مرة | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — استعراض أفضل 4 عملات (${d})\n${sFull}\n\nشاهد إعادة عرض شموع بايبت المباشرة وتجاوز TP1-TP3 مع الكشف لأول مرة عن شروط الماسح الدقيقة عند بلوغ TP3!\nاشترك وفعّل جرس التنبيهات لمتابعة الاختراق القادم.\n\n` + (ts ? `الفصول:\n${ts}\n\n` : "") + `#كريبتو #بايبت #عملات_رقمية #BCS\n\nالبيانات المعروضة هي مخرجات خوارزمية للمراجعة فقط وليست نصيحة استثمارية أو ضماناً للأرباح (NFA). ${HANDLE}`,
           tags: ["كريبتو", "بايبت", "عملات_رقمية", BRAND_NAME],
         },
         fr: {
-          title: `TOP 3 Sommets (${sInt}) · Conditions Révélées en Exclusivité | ${BRAND_NAME}`,
-          desc: `🏆 ${BRAND_FULL} — Sélection TOP 3 PEAK (${d})\n${sFull}\n\nRegardez le replay réel des bougies Bybit au-delà de TP1-TP3 et les conditions exactes du scanner révélées pour la première fois à TP3 !\nAbonnez-vous et activez les notifications pour le prochain signal.\n\n` + (ts ? `Chapitres:\n${ts}\n\n` : "") + `#Crypto #Altcoins #Bybit #Top3 #BCS\n\nLes niveaux affichés sont uniquement des sorties algorithmiques du scanner et ne constituent pas un conseil financier (NFA). ${HANDLE}`,
-          tags: ["Crypto", "Bybit", "Top3", "Altcoin", BRAND_NAME],
+          title: `TOP 4 Sommets (${sInt}) · Conditions Révélées en Exclusivité | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — Sélection TOP 4 PEAK (${d})\n${sFull}\n\nRegardez le replay réel des bougies Bybit au-delà de TP1-TP3 et les conditions exactes du scanner révélées pour la première fois à TP3 !\nAbonnez-vous et activez les notifications pour le prochain signal.\n\n` + (ts ? `Chapitres:\n${ts}\n\n` : "") + `#Crypto #Altcoins #Bybit #Top4 #BCS\n\nLes niveaux affichés sont uniquement des sorties algorithmiques du scanner et ne constituent pas un conseil financier (NFA). ${HANDLE}`,
+          tags: ["Crypto", "Bybit", "Top4", "Altcoin", BRAND_NAME],
         },
         ru: {
-          title: `Топ-3 роста (${sInt}) · Условия сканера раскрыты впервые | ${BRAND_NAME}`,
-          desc: `🏆 ${BRAND_FULL} — Разбор Топ-3 монет (${d})\n${sFull}\n\nСмотрите реальный повтор свечей Bybit через TP1-TP3 и точные условия сканера, впервые раскрытые при пробое TP3!\nПодпишитесь и включите уведомления перед следующим сигналом.\n\n` + (ts ? `Таймкоды:\n${ts}\n\n` : "") + `#Крипто #Альткоины #Bybit #Топ3 #BCS\n\nДанные являются алгоритмическими результатами сканера и не являются финансовой рекомендацией или гарантией прибыли (NFA). ${HANDLE}`,
-          tags: ["Крипто", "Bybit", "Топ3", "Альткоины", BRAND_NAME],
+          title: `Топ-4 роста (${sInt}) · Условия сканера раскрыты впервые | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — Разбор Топ-4 монет (${d})\n${sFull}\n\nСмотрите реальный повтор свечей Bybit через TP1-TP3 и точные условия сканера, впервые раскрытые при пробое TP3!\nПодпишитесь и включите уведомления перед следующим сигналом.\n\n` + (ts ? `Таймкоды:\n${ts}\n\n` : "") + `#Крипто #Альткоины #Bybit #Топ4 #BCS\n\nДанные являются алгоритмическими результатами сканера и не являются финансовой рекомендацией или гарантией прибыли (NFA). ${HANDLE}`,
+          tags: ["Крипто", "Bybit", "Топ4", "Альткоины", BRAND_NAME],
         },
         pt_br: {
-          title: `TOP 3 Altas (${sInt}) · Condições Reveladas pela 1ª Vez | ${BRAND_NAME}`,
-          desc: `🏆 ${BRAND_FULL} — Destaques TOP 3 PEAK (${d})\n${sFull}\n\nAssista ao replay real dos candles na Bybit rompendo TP1-TP3 e às condições exatas do scanner reveladas pela primeira vez no TP3!\nInscreva-se e ative as notificações para o próximo rompimento.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#Cripto #Altcoins #Bybit #Top3 #BCS\n\nOs níveis exibidos são apenas saídas algorítmicas do scanner e não constituem recomendação financeira nem garantia de lucro (NFA). ${HANDLE}`,
-          tags: ["Cripto", "Bybit", "Top3", "Altcoins", BRAND_NAME],
+          title: `TOP 4 Altas (${sInt}) · Condições Reveladas pela 1ª Vez | ${BRAND_NAME}`,
+          desc: `🏆 ${BRAND_FULL} — Destaques TOP 4 PEAK (${d})\n${sFull}\n\nAssista ao replay real dos candles na Bybit rompendo TP1-TP3 e às condições exatas do scanner reveladas pela primeira vez no TP3!\nInscreva-se e ative as notificações para o próximo rompimento.\n\n` + (ts ? `Capítulos:\n${ts}\n\n` : "") + `#Cripto #Altcoins #Bybit #Top4 #BCS\n\nOs níveis exibidos são apenas saídas algorítmicas do scanner e não constituem recomendação financeira nem garantia de lucro (NFA). ${HANDLE}`,
+          tags: ["Cripto", "Bybit", "Top4", "Altcoins", BRAND_NAME],
         },
       };
       const out = map[lang] || map.ja;
@@ -477,7 +481,7 @@
 
     const spec = LANGS.find(x => x.key === currentLang) || LANGS[0];
     const data = buildMeta(payload, currentLang);
-    const modeLabel = payload.m === "top3" ? "3종목 TOP 3" : (payload.m === "mon" ? "월요 주간리포트" : ("$" + (payload.b || "ALT") + " 포착영상"));
+    const modeLabel = (payload.m === "top3" || payload.m === "top4") ? "4종목 TOP 4" : (payload.m === "mon" ? "월요 주간리포트" : ("$" + (payload.b || "ALT") + " 포착영상"));
 
     document.getElementById("hdr-title").textContent = "🌍 " + modeLabel + " · " + spec.full;
     document.getElementById("lang-badge").textContent = spec.code;

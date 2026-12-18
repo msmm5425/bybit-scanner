@@ -814,21 +814,21 @@ def _send_signal_notifications(res, now_str):
 
 def _maybe_auto_send_top3_video(state, now_ts):
     """
-    [3종 익절 누적 시 자동 발송]
-    - 비손절 익절 완료(또는 TP2+) 종목이 이전 발송 이후 3개 이상 누적되면
-      16:9 210초 TOP 3 공용 영문 영상 + 8개국 더빙/9개국 SRT 자막·메타 ZIP을
-      임시 폴더에서 렌더링해 텔레그램 전송 후 즉시 삭제 (중복 발송 방지).
+    [4종 익절 누적 시 자동 발송]
+    - 비손절 익절 마감 완료(최종 수익률 >= 3.0%) 종목이 이전 발송 이후 4개 이상 누적되면
+      16:9 272초 TOP 4 공용 영문 영상 + 다국어 SRT 자막·메타 및 YouTube 자동 업로드를
+      임시 폴더에서 렌더링해 전송 후 즉시 삭제 (중복 발송 방지).
     """
     if not bool(getattr(cfg, "AUTO_SEND_TOP3_ON_3_WINS", True)):
         return False
     if not (callable(find_pending_top3_win_batch) and callable(generate_weekly_report)):
         return False
     try:
-        batch_picks, batch_keys = find_pending_top3_win_batch(state, now_ts=now_ts, min_count=3)
+        batch_picks, batch_keys = find_pending_top3_win_batch(state, now_ts=now_ts, min_count=4)
     except Exception as ex:
-        print(f"[3종 익절 선별 예외] {cfg.sanitize_public_log(ex)}")
+        print(f"[4종 익절 선별 예외] {cfg.sanitize_public_log(ex)}")
         return False
-    if len(batch_picks) < 3 or len(batch_keys) < 3:
+    if len(batch_picks) < 4 or len(batch_keys) < 4:
         return False
 
     wm = state.setdefault("weekly_meta", {})
@@ -844,7 +844,7 @@ def _maybe_auto_send_top3_video(state, now_ts):
     merged_keys = list(dict.fromkeys(prev_keys + list(batch_keys)))[-300:]
 
     syms_str = ", ".join(p["symbol"] for p in batch_picks)
-    print(f"[3종 익절 누적 자동발송 시작] 대상: {syms_str}")
+    print(f"[4종 익절 누적 자동발송 시작] 대상: {syms_str}")
     try:
         with tempfile.TemporaryDirectory() as tmp_top3_dir:
             res_top3 = generate_weekly_report(
@@ -872,15 +872,15 @@ def _maybe_auto_send_top3_video(state, now_ts):
                 wm.pop("top3_last_attempt_at", None)
                 save_state(state)
                 _ensure_synced_before_alert(state_ref=state)
-                print(f"[3종 익절 누적 자동발송 완료] {syms_str}")
+                print(f"[4종 익절 누적 자동발송 완료] {syms_str}")
                 return True
             wm["top3_last_attempt_at"] = int(now_ts)
             save_state(state)
-            print(f"[3종 익절 자동발송 미완료] 렌더링/텔레그램 전송 미확인 -> 30분 후 재시도 ({syms_str})")
+            print(f"[4종 익절 자동발송 미완료] 렌더링/텔레그램 전송 미확인 -> 30분 후 재시도 ({syms_str})")
     except Exception as top3_ex:
         wm["top3_last_attempt_at"] = int(now_ts)
         save_state(state)
-        print(f"[3종 익절 자동발송 예외] {cfg.sanitize_public_log(top3_ex)}")
+        print(f"[4종 익절 자동발송 예외] {cfg.sanitize_public_log(top3_ex)}")
     return False
 
 

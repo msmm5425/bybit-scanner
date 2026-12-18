@@ -2571,9 +2571,9 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertAlmostEqual(norm_ckb["peak_price"], 0.00212, places=6)
             self.assertEqual(norm_ckb["sl_pct"], -20.0)
 
-            top3_picks = weekly_report_builder.select_top3_peak_picks(synth_state, now_ts=now_ts)
-            self.assertEqual([x["symbol"] for x in top3_picks], ["SOONUSDT", "BEAMUSDT", "LINKUSDT"])
-            self.assertFalse(any(x.get("sl_alerted") for x in top3_picks))
+            top4_picks = weekly_report_builder.select_top3_peak_picks(synth_state, now_ts=now_ts)
+            self.assertEqual([x["symbol"] for x in top4_picks], ["SOONUSDT", "BEAMUSDT", "LINKUSDT", "EXTRAUSDT"])
+            self.assertFalse(any(x.get("sl_alerted") for x in top4_picks))
 
             mon_sel = weekly_report_builder.select_monday_picks(synth_state, synth_pm_db, now_ts=now_ts)
             self.assertEqual([x["symbol"] for x in mon_sel["top2"]], ["SOONUSDT", "BEAMUSDT"])
@@ -2588,7 +2588,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertIn("ma20", syn_c[-1])
             self.assertIn("v", syn_c[-1])
 
-            for r_mode, expected_dur in (("top3", 212.0), ("monday", 242.0)):
+            for r_mode, expected_dur in (("top3", 272.0), ("monday", 242.0)):
                 rep = weekly_report_builder.generate_weekly_report(
                     mode=r_mode,
                     state=synth_state,
@@ -2630,9 +2630,12 @@ class TestOfflineIntegrity(unittest.TestCase):
                     self.assertIn("'heart'", rth)
                     self.assertIn("$SOON", rth)
                     if r_mode == "top3":
+                        self.assertIn("TOP 4 PEAK WINNERS", rth)
+                        self.assertIn("$EXTRA", rth)
                         self.assertIn("SCANNER DETECTION CONDITIONS REVEALED", rth)
                     else:
                         self.assertIn("MISSED 2 · STOP LOSS", rth)
+                        self.assertNotIn("TOP 4 PEAK WINNERS", rth)
                     mla_audio_builder.assert_zero_tip_text(rth)
 
                 rep_bed = os.path.join(rep["out_dir"], "sfx_bgm_bed.wav")
@@ -3336,7 +3339,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             ).stdout.splitlines()
             self.assertFalse(any(p.startswith("snapshots/") or p.startswith("audio_recipes/") for p in tracked_remote))
 
-        # 5) 3종 익절 누적 자동발송(find_pending_top3_win_batch + _maybe_auto_send_top3_video) + 중복방지 + SL 배제 검증
+        # 5) 4종 익절 누적 자동발송(find_pending_top3_win_batch + _maybe_auto_send_top3_video) + 3종 미달 대기 + 중복방지 + SL 배제 검증
         win_state = {
             "tracked": {},
             "alert_history": {},
@@ -3351,10 +3354,20 @@ class TestOfflineIntegrity(unittest.TestCase):
                 f"SLXUSDT_{now_ts - 2500}": {"symbol": "SLXUSDT", "entry_price": 4.0, "created_at": now_ts - 2500, "closed_at": now_ts - 500, "max_favorable_pct": 40.0, "sl_alerted": True, "score": 95},
             },
         }
-        picks_3, keys_3 = weekly_report_builder.find_pending_top3_win_batch(win_state, now_ts=now_ts, min_count=3)
-        self.assertEqual([p["symbol"] for p in picks_3], ["AAAUSDT", "BBBUSDT", "CCCUSDT"])
-        self.assertNotIn("SLXUSDT", [p["symbol"] for p in picks_3])
-        self.assertEqual(len(keys_3), 3)
+        # 3종 누적 시에는 4종 기준 미달로 대기(미발송)
+        picks_wait, keys_wait = weekly_report_builder.find_pending_top3_win_batch(win_state, now_ts=now_ts)
+        self.assertEqual(picks_wait, [])
+        self.assertEqual(keys_wait, [])
+
+        # 4번째 최종 익절 완료 종목(DDDUSDT) 추가 시 4종목 자동 선별 & 발송
+        win_state["signal_episodes"][f"DDDUSDT_{now_ts - 2900}"] = {
+            "symbol": "DDDUSDT", "entry_price": 5.0, "created_at": now_ts - 2900, "closed_at": now_ts - 900,
+            "max_favorable_pct": 15.0, "trailing_closed": True, "closed_alerted": True, "realized_weighted_pct": 9.5, "score": 91,
+        }
+        picks_4, keys_4 = weekly_report_builder.find_pending_top3_win_batch(win_state, now_ts=now_ts)
+        self.assertEqual([p["symbol"] for p in picks_4], ["AAAUSDT", "BBBUSDT", "CCCUSDT", "DDDUSDT"])
+        self.assertNotIn("SLXUSDT", [p["symbol"] for p in picks_4])
+        self.assertEqual(len(keys_4), 4)
 
         top3_calls = []
         with (
@@ -3372,7 +3385,7 @@ class TestOfflineIntegrity(unittest.TestCase):
             self.assertFalse(scanner._maybe_auto_send_top3_video(win_state, now_ts + 60))
         self.assertEqual(len(top3_calls), 1)
         self.assertEqual(top3_calls[0]["mode"], "top3")
-        self.assertEqual(top3_calls[0]["manual_picks"], ["AAAUSDT", "BBBUSDT", "CCCUSDT"])
+        self.assertEqual(top3_calls[0]["manual_picks"], ["AAAUSDT", "BBBUSDT", "CCCUSDT", "DDDUSDT"])
         self.assertTrue(top3_calls[0]["render_mla"])
         self.assertTrue(top3_calls[0]["send_telegram"])
 
@@ -3769,7 +3782,7 @@ class TestOfflineIntegrity(unittest.TestCase):
         self.assertEqual(p_old, [])
         self.assertEqual(k_old, [])
 
-        # scanner cooldown prevents rapid repeat even if new coins exist
+        # scanner cooldown prevents rapid repeat even if 4 new closed wins exist
         cool_st = {
             "tracked": {},
             "weekly_meta": {"top3_last_sent_at": now_t - 600, "top3_published_keys": []},
@@ -3777,27 +3790,32 @@ class TestOfflineIntegrity(unittest.TestCase):
                 f"N1USDT_{now_t - 500}": {"symbol": "N1USDT", "entry_price": 1.0, "created_at": now_t - 500, "closed_at": now_t - 100, "max_favorable_pct": 30.0, "tp3_completed": True, "realized_weighted_pct": 18.0, "score": 92},
                 f"N2USDT_{now_t - 400}": {"symbol": "N2USDT", "entry_price": 1.0, "created_at": now_t - 400, "closed_at": now_t - 100, "max_favorable_pct": 25.0, "tp3_completed": True, "realized_weighted_pct": 14.0, "score": 91},
                 f"N3USDT_{now_t - 300}": {"symbol": "N3USDT", "entry_price": 1.0, "created_at": now_t - 300, "closed_at": now_t - 100, "max_favorable_pct": 20.0, "tp3_completed": True, "realized_weighted_pct": 10.0, "score": 90},
+                f"N4USDT_{now_t - 200}": {"symbol": "N4USDT", "entry_price": 1.0, "created_at": now_t - 200, "closed_at": now_t - 100, "max_favorable_pct": 18.0, "tp3_completed": True, "realized_weighted_pct": 9.0, "score": 89},
             },
         }
         with mock.patch.object(scanner, "generate_weekly_report") as m_gen_rep:
             self.assertFalse(scanner._maybe_auto_send_top3_video(cool_st, now_t))
             m_gen_rep.assert_not_called()
 
-        # 3) <= 100 char hard cap across ALL 3 video modes & ALL 9 languages (even with long ticker names)
+        # 3) <= 100 char hard cap across ALL 3 video modes & ALL 9+ languages (even with 4 long/multiplier ticker names)
         long_bundle_top3 = {
             "mode": "top3",
             "date_str": "2026-12-10",
-            "chapters": [{"t": 0.0, "label_en": "Cover"}, {"t": 2.0, "label_en": "Opening"}],
+            "chapters": [{"t": 0.0, "label_en": "Cover · TOP 4 PEAK Winners"}, {"t": 2.0, "label_en": "Opening"}],
             "picks": [
                 {"symbol": "BROCCOLIUSDT", "base_coin": "BROCCOLI", "peak_pct": 148.4},
                 {"symbol": "1000BONKUSDT", "base_coin": "1000BONK", "peak_pct": 92.7},
                 {"symbol": "MELANIAUSDT", "base_coin": "MELANIA", "peak_pct": 64.2},
+                {"symbol": "1000000MOGUSDT", "base_coin": "1000000MOG", "peak_pct": 51.3},
             ],
         }
         top3_meta = copy_master.build_report_youtube_meta_dict(long_bundle_top3, mode="top3")
         for lk, blk in top3_meta.items():
             self.assertLessEqual(len(blk["title"]), 100, f"top3 {lk} > 100: {blk['title']}")
+        self.assertIn("TOP 4", top3_meta["en"]["title"])
         self.assertIn("First Revealed", top3_meta["en"]["title"])
+        copy_pl4 = copy_master.build_report_copy_payload("top3", long_bundle_top3)
+        self.assertEqual(len(copy_pl4["p"]), 4)
 
         long_bundle_mon = {
             "mode": "monday",
