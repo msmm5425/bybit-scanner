@@ -1754,6 +1754,7 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
         "tp3Unlock": "Unlocking Secret Triggers!" if is_en else "3차 돌파 · 조건 해금!",
         "realPeak": "Realized Cycle High" if is_en else "최고 도달 고점",
         "tp3RevPeak": "TP3 REVEAL · PEAK GAIN" if is_en else "TP3 조건 공개 · 최고 상승",
+        "noTp1RevPeak": "PEAK · CLOSED SHORT OF TP1" if is_en else "최고 달성 · TP1 미도달 종료",
         "volOiLbl": "Volume Spike & OI Share" if is_en else "거래량 배수 · OI 비중",
         "k2Fallback": "Orderflow Delta Confirmed" if is_en else "수급 델타·체결 강도 일치",
         "k3Fallback": "Low-Overheat Entry Structure" if is_en else "비과열 초응축 타점 일치",
@@ -2248,7 +2249,7 @@ function renderWinnerRightAndOverlay(it, prog, phase){{
 
   // reveal phase
   const revNoTp1 = (it.tp1Reached === false);
-  kT.textContent = revNoTp1 ? (CFG.lang === 'en' ? 'PEAK · CLOSED SHORT OF TP1' : '최고 달성 · TP1 미도달 종료') : CFG.ui.tp3RevPeak;
+  kT.textContent = revNoTp1 ? CFG.ui.noTp1RevPeak : CFG.ui.tp3RevPeak;
   kV.textContent = '+' + it.peakPct.toFixed(1) + '%'; kV.style.color = '#00ff9d';
   kS.textContent = it.trackLabel + ' · ' + it.score + CFG.ui.ptsSuffix;
   setRow(1,'TRACK','#00ff9d',it.score+CFG.ui.ptsSuffix,'+'+it.peakPct.toFixed(1)+'%','#00ff9d', it.trackLabel,'active');
