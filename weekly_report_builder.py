@@ -304,27 +304,56 @@ def _collect_state_records(state):
     return list(dedup.values()) + extras
 
 
-def _is_profitable_non_sl_record(rec):
-    """TOP 3 / Peak 후보 자격: 손절(SL)·방어선 손절·무효 만료 종목 철저 배제"""
+def _is_trailing_reduced_sl_record(rec):
+    """TP1 도달 후 100% 트레일링 콜백으로 손실 축소 마감된 레코드 여부 (초기 SL 무효화와 구분)."""
     if not isinstance(rec, dict):
         return False
-    if rec.get("sl_alerted") or rec.get("defense_gap_sl") or rec.get("trailing_reduced_sl"):
+    return bool(
+        rec.get("trailing_reduced_sl")
+        or str(rec.get("close_type") or "").upper() == "TRAILING_100_REDUCED_SL"
+    )
+
+
+def _is_initial_sl_invalidation(rec):
+    """초기 손절(SL) 또는 방어선 갭 손절 무효화 여부 (트레일링 손실축소 마감과 엄격 분리)."""
+    if not isinstance(rec, dict):
         return False
     close_type = str(rec.get("close_type") or "").upper()
-    if close_type in ("SL", "DEFENSE_GAP_SL", "SL_TRAILING", "TRAILING_100_REDUCED_SL"):
+    if close_type in ("SL", "DEFENSE_GAP_SL", "SL_TRAILING"):
+        return True
+    if rec.get("defense_gap_sl"):
+        return True
+    if rec.get("sl_alerted") and not _is_trailing_reduced_sl_record(rec):
+        return True
+    return False
+
+
+def _is_profitable_non_sl_record(rec):
+    """
+    익절4 / 월요 TOP 2 차트 영상 후보 자격:
+    - 초기 SL 무효화 및 상폐/만료(TP 미도달) 철저 배제
+    - 트레일링 마감(수익·본절·손실축소 포함)이라도 진입 후 최고점 >= TOP3_WIN_MIN_PEAK_PCT(8.0%)이면 차트 영상 후보 인정
+    """
+    if not isinstance(rec, dict):
         return False
+    if _is_initial_sl_invalidation(rec):
+        return False
+    close_type = str(rec.get("close_type") or "").upper()
     tp1 = bool(rec.get("tp1_hit"))
     tp2 = bool(rec.get("tp2_hit"))
     tp3 = bool(rec.get("tp3_hit"))
     locked = bool(rec.get("profit_locked"))
-    if rec.get("expired_closed") and not (tp1 or tp2 or tp3 or locked):
+    if rec.get("expired_closed") or close_type == "EXPIRED":
         return False
     mfe = max(to_float(rec.get("max_favorable_pct"), 0.0), to_float(rec.get("peak_pct"), 0.0))
-    if (rec.get("be_closed") or close_type == "TRAILING_100_BE") and not (tp2 or tp3 or locked or mfe >= 12.0):
-        return False
-    if close_type == "TRAILING_100_PROFIT" and to_float(rec.get("realized_weighted_pct"), 0.0) > 0.0:
-        return True
-    return bool(tp2 or tp3 or locked or (tp1 and mfe >= 6.0) or mfe >= 10.0)
+    min_peak = float(getattr(cfg, "TOP3_WIN_MIN_PEAK_PCT", 8.0))
+    if _is_trailing_reduced_sl_record(rec):
+        return mfe >= min_peak
+    if rec.get("be_closed") or rec.get("be_protected") or close_type in ("TRAILING_100_BE", "BE_PROFIT", "BE_PROTECTED"):
+        return mfe >= min_peak
+    if close_type == "TRAILING_100_PROFIT":
+        return mfe >= min_peak
+    return bool((mfe >= min_peak) and (tp1 or tp2 or tp3 or locked or rec.get("trailing_closed") or rec.get("closed_alerted") or _to_ts_sec(rec.get("closed_at"), 0.0) > 0.0))
 
 
 def _resolve_closed_realized_pct(rec):
@@ -341,43 +370,49 @@ def _resolve_closed_realized_pct(rec):
     return 0.0
 
 
-def _is_final_closed_profit_win(rec, min_realized_pct=None):
+def _is_final_closed_profit_win(rec, min_realized_pct=None, min_peak_pct=None):
     """
-    3종 익절 합본 영상 전용 엄격 자격 판정:
-    - 반드시 최종 익절 마감 완료된 종목만 포함 (미마감 TP2/TP3 홀딩 종목 제외)
-    - 손절(SL·방어선 손절·트레일링 손실축소), 본절(BE), 만료(상장폐지) 철저 배제
-    - 최종 확정 수익률 >= min_realized_pct (기본 config.TOP3_WIN_MIN_REALIZED_PCT = 3.0%)
+    익절 4종목 / 월요 TOP 2 차트 영상 전용 마감 선별 판정:
+    - 반드시 트레일링/전략 마감 완료된 종목만 포함 (미마감 진행 중 종목 제외)
+    - 초기 SL 무효화 및 상장폐지/만료(EXPIRED) 철저 배제
+    - 트레일링 마감 완료(수익·본절·손실축소 포함) 중 진입 후 최고점(PEAK) >= TOP3_WIN_MIN_PEAK_PCT(8.0%) 통과 시 포함
+      (본인 전용 전략의 약손실/본절 집계는 그대로 유지하고, 외부 차트 영상만 최고가 +8.0% 이상 기준으로 제작)
     """
     if not _is_profitable_non_sl_record(rec):
         return False, 0.0
     close_type_u = str(rec.get("close_type") or "").upper()
-    if (
-        rec.get("be_closed")
-        or rec.get("be_protected")
-        or rec.get("expired_closed")
-        or close_type_u in ("TRAILING_100_BE", "BE_PROTECTED", "EXPIRED")
-    ):
+    if rec.get("expired_closed") or close_type_u == "EXPIRED":
         return False, 0.0
-    is_closed_win = bool(
+    is_closed_trailing = bool(
         rec.get("trailing_closed")
         or rec.get("tp3_completed")
-        or (
-            rec.get("closed_alerted")
-            and close_type_u in ("TRAILING_100_PROFIT", "PROFIT_LOCK", "TP3_TRAILING", "TP2_TRAILING")
+        or _is_trailing_reduced_sl_record(rec)
+        or rec.get("be_closed")
+        or rec.get("be_protected")
+        or close_type_u in (
+            "TRAILING_100_PROFIT",
+            "TRAILING_100_BE",
+            "TRAILING_100_REDUCED_SL",
+            "PROFIT_LOCK",
+            "TP3_TRAILING",
+            "TP2_TRAILING",
+            "TP1_DEFENSE",
+            "BE_PROFIT",
+            "BE_PROTECTED",
         )
-        or (rec.get("closed_alerted") and _resolve_closed_realized_pct(rec) > 0.0)
+        or (rec.get("closed_alerted") and _to_ts_sec(rec.get("closed_at"), 0.0) > 0.0)
     )
-    if not is_closed_win:
+    if not is_closed_trailing:
         return False, 0.0
-    realized_pct = _resolve_closed_realized_pct(rec)
-    min_cut = (
-        float(min_realized_pct)
-        if min_realized_pct is not None
-        else float(getattr(cfg, "TOP3_WIN_MIN_REALIZED_PCT", 3.0))
+    peak_pct = max(to_float(rec.get("max_favorable_pct"), 0.0), to_float(rec.get("peak_pct"), 0.0))
+    min_peak_cut = (
+        float(min_peak_pct)
+        if min_peak_pct is not None
+        else float(getattr(cfg, "TOP3_WIN_MIN_PEAK_PCT", 8.0))
     )
-    if realized_pct < min_cut:
-        return False, realized_pct
-    return True, realized_pct
+    if peak_pct < min_peak_cut:
+        return False, _resolve_closed_realized_pct(rec)
+    return True, _resolve_closed_realized_pct(rec)
 
 
 def _base_coin_str(sym):
@@ -442,6 +477,12 @@ def _normalize_peak_pick(rec):
         if os.path.exists(cand_snap):
             snap_path_val = cand_snap.replace("\\", "/")
 
+    has_tp1_flag = "tp1_hit" in rec
+    has_tp2_flag = "tp2_hit" in rec
+    has_tp3_flag = "tp3_hit" in rec
+    tp1_hit_v = bool(rec.get("tp1_hit")) if has_tp1_flag else (peak_p >= tp1_p * 0.9999)
+    tp2_hit_v = bool(rec.get("tp2_hit")) if has_tp2_flag else (peak_p >= tp2_p * 0.9999)
+    tp3_hit_v = bool(rec.get("tp3_hit")) if has_tp3_flag else (peak_p >= tp3_p * 0.9999)
     out = {
         "symbol": sym,
         "base_coin": base,
@@ -459,9 +500,9 @@ def _normalize_peak_pick(rec):
         "closed_at": closed_at,
         "peak_at": peak_at,
         "snapshot_path": snap_path_val,
-        "tp1_hit": bool(rec.get("tp1_hit", True)),
-        "tp2_hit": bool(rec.get("tp2_hit", True)),
-        "tp3_hit": bool(rec.get("tp3_hit", mfe >= 15.0)),
+        "tp1_hit": tp1_hit_v,
+        "tp2_hit": tp2_hit_v,
+        "tp3_hit": tp3_hit_v,
         "sl_alerted": False,
     }
     out.update(cond)
@@ -469,23 +510,31 @@ def _normalize_peak_pick(rec):
 
 
 def _is_closed_non_sl_record(rec):
-    """마감 완료된 비손절·비본절·비만료 레코드 여부 판정 (진행 중 미마감 tracked 종목 철저 배제)."""
+    """마감 완료된 트레일링/수익 레코드 여부 판정 (진행 중 미마감 tracked · 초기 SL · 만료 · 최고점 <8% 철저 배제)."""
     if not _is_profitable_non_sl_record(rec):
         return False
     close_type_u = str(rec.get("close_type") or "").upper()
-    if (
-        rec.get("be_closed")
-        or rec.get("be_protected")
-        or rec.get("expired_closed")
-        or close_type_u in ("TRAILING_100_BE", "BE_PROTECTED", "EXPIRED")
-    ):
+    if rec.get("expired_closed") or close_type_u == "EXPIRED":
         return False
     return bool(
         rec.get("trailing_closed")
         or rec.get("tp3_completed")
+        or _is_trailing_reduced_sl_record(rec)
+        or rec.get("be_closed")
+        or rec.get("be_protected")
         or rec.get("closed_alerted")
         or _to_ts_sec(rec.get("closed_at"), 0.0) > 0.0
-        or close_type_u in ("TRAILING_100_PROFIT", "PROFIT_LOCK", "TP3_TRAILING", "TP2_TRAILING", "TP1_DEFENSE")
+        or close_type_u in (
+            "TRAILING_100_PROFIT",
+            "TRAILING_100_BE",
+            "TRAILING_100_REDUCED_SL",
+            "PROFIT_LOCK",
+            "TP3_TRAILING",
+            "TP2_TRAILING",
+            "TP1_DEFENSE",
+            "BE_PROFIT",
+            "BE_PROTECTED",
+        )
     )
 
 
@@ -1011,11 +1060,37 @@ def _encode_snapshot_b64(snap_path):
     return ""
 
 
+def _resolve_pick_tp_stage(pick):
+    """종목의 실제 TP 도달 단계 산출: 3(TP3), 2(TP2), 1(TP1), 0(TP1 미도달 최고가 종료)."""
+    if not isinstance(pick, dict):
+        return 3
+    if bool(pick.get("tp3_hit")):
+        return 3
+    if bool(pick.get("tp2_hit")):
+        return 2
+    if bool(pick.get("tp1_hit")):
+        return 1
+    return 0
+
+
+def _chapter_label_for_pick(prefix, pick):
+    base = pick.get("base_coin") or "Pick"
+    peak = to_float(pick.get("peak_pct"), 0.0)
+    stage = _resolve_pick_tp_stage(pick)
+    if stage >= 3:
+        return f"{prefix} {base} Replay & TP3 Condition Reveal"
+    if stage == 2:
+        return f"{prefix} {base} Replay & TP2 Peak (+{peak:.1f}%)"
+    if stage == 1:
+        return f"{prefix} {base} Replay & TP1 Peak (+{peak:.1f}%)"
+    return f"{prefix} {base} Peak +{peak:.1f}% (Short of TP1)"
+
+
 def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=None, intro_sec=REPORT_THUMB_INTRO_SEC):
     """
-    --mode top3 (212s = 2s 커버 + 210s 본편) / --mode monday (242s = 2s 커버 + 240s 본편) 다국어 내레이션·SFX·챕터 번들 생성.
+    --mode top3 (272s = 2s 커버 + 270s 본편) / --mode monday (242s = 2s 커버 + 240s 본편) 다국어 내레이션·SFX·챕터 번들 생성.
     - 0.0~2.0s 하트황소 썸네일 커버 인트로 + 오프닝 2.40s bull_snort 훅 포함
-    - Before -> Replay -> TP3 스캐너 조건 최초 공개(및 Regret 사후부검 교훈)
+    - Before -> Replay -> 실제 TP 도달 단계별(TP3/TP2/TP1/TP1 미도달 종료) 스캐너 조건 공개(및 Regret 사후부검 교훈)
     - 팁/후원 0%, zh_tw 순수 번체
     """
     m = str(mode or "top3").strip().lower()
@@ -1036,23 +1111,23 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
         syms_en = ", ".join(p["base_coin"] for p in picks) or "Altcoins"
         chapters = [
             {"t": 0.0, "label_en": "Opening · TOP 4 PEAK Leaderboard"},
-            {"t": 15.0, "label_en": f"#1 {picks[0]['base_coin'] if len(picks) > 0 else 'Pick 1'} Replay & TP3 Condition Reveal"},
-            {"t": 75.0, "label_en": f"#2 {picks[1]['base_coin'] if len(picks) > 1 else 'Pick 2'} Replay & TP3 Condition Reveal"},
-            {"t": 135.0, "label_en": f"#3 {picks[2]['base_coin'] if len(picks) > 2 else 'Pick 3'} Replay & TP3 Condition Reveal"},
-            {"t": 195.0, "label_en": f"#4 {picks[3]['base_coin'] if len(picks) > 3 else 'Pick 4'} Replay & TP3 Condition Reveal"},
+            {"t": 15.0, "label_en": _chapter_label_for_pick("#1", picks[0]) if len(picks) > 0 else "#1 Pick 1 Replay"},
+            {"t": 75.0, "label_en": _chapter_label_for_pick("#2", picks[1]) if len(picks) > 1 else "#2 Pick 2 Replay"},
+            {"t": 135.0, "label_en": _chapter_label_for_pick("#3", picks[2]) if len(picks) > 2 else "#3 Pick 3 Replay"},
+            {"t": 195.0, "label_en": _chapter_label_for_pick("#4", picks[3]) if len(picks) > 3 else "#4 Pick 4 Replay"},
             {"t": 255.0, "label_en": "TOP 4 Recap & Next Catch"},
         ]
         segments.append(_weekly_multi_tts_fill({
             "key": "intro",
             "t0": 0.9,
             "t1": 14.2,
-            "sub_en": f"B.C.S TOP 4 PEAK WINNERS ({syms_en}) · Scanner Conditions Revealed at TP3",
-            "sub_ko_jp": f"B.C.S 실전 TOP 4 ({syms_en}) · TP3 도달 시 포착 조건 최초 공개!",
-            "tts_en": f"Bullish Coin Scanner TOP 4 PEAK winners: {syms_en}! Today we unlock the exact scanner conditions when price hits TP3. Let's roll the tape!",
-            "tts_ko": f"비씨에스 스캐너 실전 최고 수익 TOP 4, {syms_en} 종목입니다! 오늘 TP3 돌파 시점마다 스캐너 포착 조건을 최초 공개합니다!",
-            "tts_ja": f"ビーシーエス・スキャナー実績TOP4、{syms_en}！今回はTP3到達時のスキャナー検出条件を初公開します！",
-            "tts_de": f"Bullish Coin Scanner TOP 4 PEAK-Gewinner: {syms_en}! Heute enthüllen wir die exakten Scanner-Bedingungen bei TP3!",
-            "tts_zh_tw": f"B.C.S 牛市掃描器每週 TOP 4 實戰精選：{syms_en}！今天完整揭曉突破 TP3 目標的偵測條件，先看排行。",
+            "sub_en": f"B.C.S TOP 4 PEAK WINNERS ({syms_en}) · Real Candle Replay & Scanner Setup Reveal",
+            "sub_ko_jp": f"B.C.S 실전 TOP 4 ({syms_en}) · 최고가 리플레이 & 포착 조건 공개!",
+            "tts_en": f"Bullish Coin Scanner TOP 4 PEAK showcase: {syms_en}! Watch each real Bybit candle replay and the exact scanner conditions behind every catch. Let's roll the tape!",
+            "tts_ko": f"비씨에스 스캐너 실전 최고가 TOP 4, {syms_en} 종목입니다! 실제 바이비트 차트 리플레이와 스캐너 포착 조건을 지금 공개합니다!",
+            "tts_ja": f"ビーシーエス・スキャナー実績TOP4、{syms_en}！実際のチャートリプレイとスキャナー検出条件を公開します！",
+            "tts_de": f"Bullish Coin Scanner TOP 4 PEAK-Auswahl: {syms_en}! Schauen wir auf das echte Kerzen-Replay und die Scanner-Bedingungen!",
+            "tts_zh_tw": f"B.C.S 牛市掃描器實戰 TOP 4 高點精選：{syms_en}！今天完整揭曉實際 K 線回放與偵測條件，先看排行。",
         }, "top3", date_str=date_str, sym_txt=syms_en))
 
         for idx, p in enumerate(picks):
@@ -1065,14 +1140,21 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             score = p.get("score", 90)
             vol_m = p.get("vol_mult", 1.8)
             oi_r = p.get("oi_ratio", 12.0)
+            tp_stage = _resolve_pick_tp_stage(p)
 
             sfx_schedule.extend([
                 {"key": "whoosh", "at": t_base + 0.2, "vol": 0.42},
                 {"key": "lock", "at": t_base + 10.2, "vol": 0.45},
-                {"key": "tp1", "at": t_base + 19.0, "vol": 0.48},
-                {"key": "tp2", "at": t_base + 27.5, "vol": 0.50},
-                {"key": "tp3", "at": t_base + 38.2, "vol": 0.62},
             ])
+            if tp_stage >= 1:
+                sfx_schedule.append({"key": "tp1", "at": t_base + 19.0, "vol": 0.48})
+            if tp_stage >= 2:
+                sfx_schedule.append({"key": "tp2", "at": t_base + 27.5, "vol": 0.50})
+            if tp_stage >= 3:
+                sfx_schedule.append({"key": "tp3", "at": t_base + 38.2, "vol": 0.62})
+            else:
+                sfx_schedule.append({"key": "tick", "at": t_base + 38.2, "vol": 0.48})
+
             # 0~10s Before
             segments.append(_weekly_multi_tts_fill({
                 "key": f"top3_{idx}_before",
@@ -1085,33 +1167,85 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                 "tts_ja": f"第{idx + 1}位、{base}、最大プラス{peak:.1f}パーセント！こちらが検出直前のBeforeスナップショットです。",
                 "tts_de": f"Platz {idx + 1}: {base} mit plus {peak:.1f} Prozent Peak. Hier der ursprüngliche Before-Snapshot zum Alarmzeitpunkt.",
                 "tts_zh_tw": f"第 {idx + 1} 名 {base}，最高漲幅正 {peak:.1f}%！這就是當時發送的偵測前基準線與失效止損區域。",
-            }, "top3", date_str=date_str, base=base, peak=peak))
-            # 10~38s After live replay
-            segments.append(_weekly_multi_tts_fill({
-                "key": f"top3_{idx}_replay",
-                "t0": t_base + 10.6,
-                "t1": t_base + 37.2,
-                "sub_en": f"${base} Live Replay · Clearing TP1, TP2 & TP3 up to +{peak:.1f}% Peak",
-                "sub_ko_jp": f"${base} 실전 캔들 리플레이 · TP1 → TP2 → TP3 (+{peak:.1f}%) 돌파!",
-                "tts_en": f"Now watch the live Bybit candles unfold after detection. Momentum clears TP1, surges through TP2, and explodes past TP3 toward plus {peak:.1f} percent!",
-                "tts_ko": f"포착 이후 실제 바이비트 캔들 흐름입니다. 1차와 2차 저항선을 연달아 돌파한 뒤, 3차 목표 TP3까지 폭발적으로 도달했습니다!",
-                "tts_ja": f"検出後の実際のバイビット足リプレイです。TP1、TP2を次々と突破し、TP3そしてピークのプラス{peak:.1f}パーセントまで急伸！",
-                "tts_de": f"Jetzt das Live-Kerzen-Replay: Nach der Erkennung bricht der Kurs durch TP1, TP2 und erreicht TP3 bis plus {peak:.1f} Prozent!",
-                "tts_zh_tw": f"看實戰 K 線一路突破 TP1、TP2 與 TP3，強勢噴出至最高正 {peak:.1f}%！",
-            }, "top3", date_str=date_str, base=base, peak=peak))
-            # 38~60s TP3 Condition Reveal
-            segments.append(_weekly_multi_tts_fill({
-                "key": f"top3_{idx}_reveal",
-                "t0": t_base + 38.6,
-                "t1": t_base + 59.2,
-                "sub_en": f"TP3 Unlocked · ${base}: {c_track} | {score}pts · Vol x{vol_m:.1f} · OI {oi_r:.1f}%",
-                "sub_ko_jp": f"🔓 TP3 포착 조건 공개 · ${base}: {c_track_ko} | {score}점 · 거래량 {vol_m:.1f}x · OI {oi_r:.1f}%",
-                "tts_en": f"TP3 hit, condition reveal unlocked! {base} fired on {c_track}, score {score}, volume {vol_m:.1f}x, OI ratio {oi_r:.1f} percent. Key triggers: {cond_en}.",
-                "tts_ko": f"TP3 돌파 완료, 스캐너 포착 조건을 최초 공개합니다! {base} 종목은 {c_track} 트랙, {score}점, 거래량 {vol_m:.1f}배, OI 비중 {oi_r:.1f}퍼센트 조건이 겹쳤습니다.",
-                "tts_ja": f"TP3到達につき検出条件を公開！{base}は{c_track}、スコア{score}点、出来高{vol_m:.1f}倍、OI比率{oi_r:.1f}パーセントが揃いました。",
-                "tts_de": f"TP3 erreicht, Bedingungen enthüllt! {base} startete mit {c_track}, Score {score}, Volumen {vol_m:.1f}x und OI-Quote {oi_r:.1f} Prozent.",
-                "tts_zh_tw": f"成功站上 TP3，公開觸發條件！{base} 觸發自 {c_track}，綜合評分 {score} 分，成交量 {vol_m:.1f} 倍與 OI 佔比 {oi_r:.1f}%。",
-            }, "top3", date_str=date_str, base=base, score=score, c_track=c_track))
+            }, "top3", date_str=date_str, base=base, peak=peak, tp_stage=tp_stage))
+            # 10~38s After live replay (실제 TP 도달 단계별 정직 표현)
+            if tp_stage >= 3:
+                rep_sg = {
+                    "sub_en": f"${base} Live Replay · Clearing TP1, TP2 & TP3 up to +{peak:.1f}% Peak",
+                    "sub_ko_jp": f"${base} 실전 캔들 리플레이 · TP1 → TP2 → TP3 (+{peak:.1f}%) 돌파!",
+                    "tts_en": f"Now watch the live Bybit candles unfold after detection. Momentum clears TP1, surges through TP2, and explodes past TP3 toward plus {peak:.1f} percent!",
+                    "tts_ko": f"포착 이후 실제 바이비트 캔들 흐름입니다. 1차와 2차 저항선을 연달아 돌파한 뒤, 3차 목표 TP3까지 폭발적으로 도달했습니다!",
+                    "tts_ja": f"検出後の実際のバイビット足リプレイです。TP1、TP2を次々と突破し、TP3そしてピークのプラス{peak:.1f}パーセントまで急伸！",
+                    "tts_de": f"Jetzt das Live-Kerzen-Replay: Nach der Erkennung bricht der Kurs durch TP1, TP2 und erreicht TP3 bis plus {peak:.1f} Prozent!",
+                    "tts_zh_tw": f"看實戰 K 線一路突破 TP1、TP2 與 TP3，強勢噴出至最高正 {peak:.1f}%！",
+                }
+            elif tp_stage == 2:
+                rep_sg = {
+                    "sub_en": f"${base} Live Replay · Clearing TP1 & TP2 up to +{peak:.1f}% Peak",
+                    "sub_ko_jp": f"${base} 실전 캔들 리플레이 · TP1 → TP2 돌파 · 최고 +{peak:.1f}% 달성!",
+                    "tts_en": f"Now watch the live Bybit candles for {base}. Momentum clears TP1 and surges past TP2 to reach a peak of plus {peak:.1f} percent!",
+                    "tts_ko": f"포착 이후 {base} 실제 바이비트 캔들 흐름입니다. 1차 저항 TP1과 2차 저항 TP2를 연달아 돌파하며 최고 플러스 {peak:.1f}퍼센트를 달성했습니다!",
+                    "tts_ja": f"検出後の{base}実戦リプレイです。TP1とTP2を突破し、最大プラス{peak:.1f}パーセントまで到達しました！",
+                    "tts_de": f"Jetzt das Live-Replay für {base}: Der Kurs bricht durch TP1 und TP2 bis zu einer Spitze von plus {peak:.1f} Prozent!",
+                    "tts_zh_tw": f"看 {base} 實戰 K 線突破 TP1 與 TP2，最高推進至正 {peak:.1f}%！",
+                }
+            elif tp_stage == 1:
+                rep_sg = {
+                    "sub_en": f"${base} Live Replay · TP1 Reached · Peaked +{peak:.1f}%",
+                    "sub_ko_jp": f"${base} 실전 캔들 리플레이 · TP1 돌파 · 최고 +{peak:.1f}% 달성 마감",
+                    "tts_en": f"Now watch the live Bybit candles for {base}. Price clears TP1 and prints a peak gain of plus {peak:.1f} percent before concluding the cycle.",
+                    "tts_ko": f"포착 이후 {base} 실제 캔들 흐름입니다. 1차 저항선 TP1을 돌파하며 최고 플러스 {peak:.1f}퍼센트를 달성하고 전략이 종료되었습니다.",
+                    "tts_ja": f"検出後の{base}実戦リプレイです。第1目標TP1を突破し、最高プラス{peak:.1f}パーセントを達成してサイクル終了となりました。",
+                    "tts_de": f"Live-Replay für {base}: TP1 wurde erreicht mit einer Spitze von plus {peak:.1f} Prozent bis zum Zyklusende.",
+                    "tts_zh_tw": f"看 {base} 實戰 K 線突破第一目標 TP1，最高達到正 {peak:.1f}% 後完成本次循環。",
+                }
+            else:
+                rep_sg = {
+                    "sub_en": f"${base} Live Replay · Peaked +{peak:.1f}% (Closed Short of TP1)",
+                    "sub_ko_jp": f"${base} 실전 리플레이 · 최고 +{peak:.1f}% 달성 후 TP1 미도달 전략 종료",
+                    "tts_en": f"Watch the live Bybit candles for {base}. The detected setup climbed to a peak of plus {peak:.1f} percent, but unfortunately closed short of TP1 to conclude the strategy.",
+                    "tts_ko": f"{base} 실전 캔들 흐름입니다. 감지된 전략이 아쉽게도 최고가 플러스 {peak:.1f}퍼센트를 달성하고 TP1 미도달로 전략 종료되었습니다.",
+                    "tts_ja": f"{base}の実戦リプレイです。検出された戦略は最高プラス{peak:.1f}パーセントを達成しましたが、惜しくもTP1未到達で戦略終了となりました。",
+                    "tts_de": f"Live-Replay für {base}: Das Setup erreichte plus {peak:.1f} Prozent Spitze, schloss jedoch leider knapp vor TP1 ab.",
+                    "tts_zh_tw": f"{base} 實戰 K 線回放：偵測策略最高達到正 {peak:.1f}%，但遺憾未能觸及 TP1 即結束本次策略。",
+                }
+            rep_sg.update({"key": f"top3_{idx}_replay", "t0": t_base + 10.6, "t1": t_base + 37.2})
+            segments.append(_weekly_multi_tts_fill(rep_sg, "top3", date_str=date_str, base=base, peak=peak, tp_stage=tp_stage))
+
+            # 38~60s Condition Reveal (실제 TP 도달 단계별 정직 표현)
+            if tp_stage >= 3:
+                rev_sg = {
+                    "sub_en": f"TP3 Unlocked · ${base}: {c_track} | {score}pts · Vol x{vol_m:.1f} · OI {oi_r:.1f}%",
+                    "sub_ko_jp": f"🔓 TP3 포착 조건 공개 · ${base}: {c_track_ko} | {score}점 · 거래량 {vol_m:.1f}x · OI {oi_r:.1f}%",
+                    "tts_en": f"TP3 hit, condition reveal unlocked! {base} fired on {c_track}, score {score}, volume {vol_m:.1f}x, OI ratio {oi_r:.1f} percent. Key triggers: {cond_en}.",
+                    "tts_ko": f"TP3 돌파 완료, 스캐너 포착 조건을 최초 공개합니다! {base} 종목은 {c_track} 트랙, {score}점, 거래량 {vol_m:.1f}배, OI 비중 {oi_r:.1f}퍼센트 조건이 겹쳤습니다.",
+                    "tts_ja": f"TP3到達につき検出条件を公開！{base}は{c_track}、スコア{score}点、出来高{vol_m:.1f}倍、OI比率{oi_r:.1f}パーセントが揃いました。",
+                    "tts_de": f"TP3 erreicht, Bedingungen enthüllt! {base} startete mit {c_track}, Score {score}, Volumen {vol_m:.1f}x und OI-Quote {oi_r:.1f} Prozent.",
+                    "tts_zh_tw": f"成功站上 TP3，公開觸發條件！{base} 觸發自 {c_track}，綜合評分 {score} 分，成交量 {vol_m:.1f} 倍與 OI 佔比 {oi_r:.1f}%。",
+                }
+            elif tp_stage >= 1:
+                tp_lbl = f"TP{tp_stage}"
+                rev_sg = {
+                    "sub_en": f"{tp_lbl} Hit · Peak +{peak:.1f}% · ${base}: {c_track} | {score}pts · Vol x{vol_m:.1f}",
+                    "sub_ko_jp": f"🔓 {tp_lbl} 달성 · 최고 +{peak:.1f}% · ${base}: {c_track_ko} | {score}점 · 거래량 {vol_m:.1f}x",
+                    "tts_en": f"{tp_lbl} reached with plus {peak:.1f} percent peak. Scanner setup for {base}: {c_track}, score {score}, volume {vol_m:.1f}x, OI ratio {oi_r:.1f} percent. Key triggers: {cond_en}.",
+                    "tts_ko": f"{tp_lbl} 돌파 및 최고 플러스 {peak:.1f}퍼센트 달성! {base} 포착 조건은 {c_track} 트랙, {score}점, 거래량 {vol_m:.1f}배, OI 비중 {oi_r:.1f}퍼센트였습니다.",
+                    "tts_ja": f"{tp_lbl}突破・最高プラス{peak:.1f}パーセント達成！{base}は{c_track}、スコア{score}点、出来高{vol_m:.1f}倍、OI比率{oi_r:.1f}パーセントでの検出でした。",
+                    "tts_de": f"{tp_lbl} erreicht mit plus {peak:.1f} Prozent Spitze! {base} startete mit {c_track}, Score {score}, Volumen {vol_m:.1f}x und OI-Quote {oi_r:.1f} Prozent.",
+                    "tts_zh_tw": f"突破 {tp_lbl} 並達最高正 {peak:.1f}%！{base} 觸發自 {c_track}，評分 {score} 分，成交量 {vol_m:.1f} 倍與 OI 佔比 {oi_r:.1f}%。",
+                }
+            else:
+                rev_sg = {
+                    "sub_en": f"Peak +{peak:.1f}% (Short of TP1) · ${base}: {c_track} | {score}pts · Vol x{vol_m:.1f}",
+                    "sub_ko_jp": f"📊 최고 +{peak:.1f}% (TP1 미도달 종료) · ${base}: {c_track_ko} | {score}점 · 거래량 {vol_m:.1f}x",
+                    "tts_en": f"Concluded at plus {peak:.1f} percent peak just short of TP1. Here is the scanner setup for {base}: {c_track}, score {score}, volume {vol_m:.1f}x, OI ratio {oi_r:.1f} percent.",
+                    "tts_ko": f"아쉽게도 최고 플러스 {peak:.1f}퍼센트 달성 후 TP1 미도달로 종료된 {base} 포착 조건입니다. {c_track} 트랙, {score}점, 거래량 {vol_m:.1f}배, OI 비중 {oi_r:.1f}퍼센트였습니다.",
+                    "tts_ja": f"惜しくもTP1未到達・最高プラス{peak:.1f}パーセントで終了した{base}の検出条件です。{c_track}、スコア{score}点、出来高{vol_m:.1f}倍でした。",
+                    "tts_de": f"Bei plus {peak:.1f} Prozent Spitze knapp vor TP1 beendet. Setup für {base}: {c_track}, Score {score}, Volumen {vol_m:.1f}x.",
+                    "tts_zh_tw": f"遺憾未能觸及 TP1、於最高正 {peak:.1f}% 結束策略的 {base} 偵測條件：{c_track}，評分 {score} 分，成交量 {vol_m:.1f} 倍。",
+                }
+            rev_sg.update({"key": f"top3_{idx}_reveal", "t0": t_base + 38.6, "t1": t_base + 59.2})
+            segments.append(_weekly_multi_tts_fill(rev_sg, "top3", date_str=date_str, base=base, peak=peak, score=score, c_track=c_track, tp_stage=tp_stage))
 
         segments.append(_weekly_multi_tts_fill({
             "key": "outro",
@@ -1133,8 +1267,8 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
         stats = dict(selection.get("stats") or {})
         chapters = [
             {"t": 0.0, "label_en": "Weekly Quantitative Review & Stats"},
-            {"t": 20.0, "label_en": f"TOP #1 {top2[0]['base_coin'] if len(top2) > 0 else 'Winner 1'} · TP3 Reveal"},
-            {"t": 70.0, "label_en": f"TOP #2 {top2[1]['base_coin'] if len(top2) > 1 else 'Winner 2'} · TP3 Reveal"},
+            {"t": 20.0, "label_en": _chapter_label_for_pick("TOP #1", top2[0]) if len(top2) > 0 else "TOP #1 Winner"},
+            {"t": 70.0, "label_en": _chapter_label_for_pick("TOP #2", top2[1]) if len(top2) > 1 else "TOP #2 Winner"},
             {"t": 120.0, "label_en": f"Regret #1 {missed2[0]['base_coin'] if len(missed2) > 0 else 'Lesson 1'} · Postmortem"},
             {"t": 165.0, "label_en": f"Regret #2 {missed2[1]['base_coin'] if len(missed2) > 1 else 'Lesson 2'} · Postmortem"},
             {"t": 210.0, "label_en": "4-Coin Summary & Next Week Focus"},
@@ -1174,12 +1308,78 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
             c_track = p.get("track_short") or p.get("track_type")
             c_track_ko = _track_label_ko(p.get("track_type"))
             score = p.get("score", 90)
-            sfx_schedule.extend([
-                {"key": "whoosh", "at": t_base + 0.2, "vol": 0.42},
-                {"key": "tp1", "at": t_base + 14.5, "vol": 0.48},
-                {"key": "tp2", "at": t_base + 22.0, "vol": 0.50},
-                {"key": "tp3", "at": t_base + 32.2, "vol": 0.62},
-            ])
+            tp_stage = _resolve_pick_tp_stage(p)
+            sfx_schedule.append({"key": "whoosh", "at": t_base + 0.2, "vol": 0.42})
+            if tp_stage >= 1:
+                sfx_schedule.append({"key": "tp1", "at": t_base + 14.5, "vol": 0.48})
+            if tp_stage >= 2:
+                sfx_schedule.append({"key": "tp2", "at": t_base + 22.0, "vol": 0.50})
+            if tp_stage >= 3:
+                sfx_schedule.append({"key": "tp3", "at": t_base + 32.2, "vol": 0.62})
+            else:
+                sfx_schedule.append({"key": "tick", "at": t_base + 32.2, "vol": 0.48})
+
+            if tp_stage >= 3:
+                mon_rep = {
+                    "sub_en": f"${base} Real Candle Replay · Clearing TP1, TP2 & TP3 (+{peak:.1f}%)",
+                    "sub_ko_jp": f"${base} 실전 캔들 리플레이 · TP1 · TP2 · TP3 (+{peak:.1f}%) 돌파",
+                    "tts_en": f"Replaying {base} live through TP1, TP2, and TP3 breakout expansion up to plus {peak:.1f} percent.",
+                    "tts_ko": f"{base} 종목이 TP1과 TP2를 넘어 TP3까지 돌파한 실전 리플레이입니다.",
+                    "tts_ja": f"{base}がTP1・TP2を越えてTP3へ到達した実戦リプレイです。",
+                    "tts_de": f"Live-Replay von {base} über TP1 und TP2 bis zum TP3-Durchbruch.",
+                    "tts_zh_tw": f"看實戰 K 線一路突破 TP1、TP2 與 TP3 達到正 {peak:.1f}%。",
+                }
+                mon_rev = {
+                    "sub_en": f"TP3 Condition Reveal · ${base}: {c_track} · Score {score}",
+                    "sub_ko_jp": f"🔓 TP3 포착 조건 공개 · ${base}: {c_track_ko} · {score}점 타점",
+                    "tts_en": f"TP3 condition reveal: {base} triggered via {c_track} at {score} points with volume expansion.",
+                    "tts_ko": f"TP3 달성으로 공개하는 조건: {base}는 {c_track} 트랙, {score}점 돌파 타점이었습니다.",
+                    "tts_ja": f"TP3到達で公開：{base}は{c_track}、スコア{score}点での検出でした。",
+                    "tts_de": f"Bedingungen bei TP3: {base} über {c_track} mit {score} Punkten ausgelöst.",
+                    "tts_zh_tw": f"成功站上 TP3，公開觸發條件：{base} 觸發於 {c_track} 評分 {score} 分。",
+                }
+            elif tp_stage >= 1:
+                tp_lbl = f"TP{tp_stage}"
+                mon_rep = {
+                    "sub_en": f"${base} Real Candle Replay · {tp_lbl} Hit · Peak +{peak:.1f}%",
+                    "sub_ko_jp": f"${base} 실전 캔들 리플레이 · {tp_lbl} 돌파 · 최고 +{peak:.1f}% 달성",
+                    "tts_en": f"Replaying {base} live as momentum clears {tp_lbl} up to a peak of plus {peak:.1f} percent.",
+                    "tts_ko": f"{base} 종목이 {tp_lbl} 저항을 돌파하며 최고 플러스 {peak:.1f}퍼센트를 달성한 실전 리플레이입니다.",
+                    "tts_ja": f"{base}が{tp_lbl}を突破し最高プラス{peak:.1f}パーセントを達成した実戦リプレイです。",
+                    "tts_de": f"Live-Replay von {base} über {tp_lbl} bis zu einer Spitze von plus {peak:.1f} Prozent.",
+                    "tts_zh_tw": f"看 {base} 實戰 K 線突破 {tp_lbl} 達到最高正 {peak:.1f}%。",
+                }
+                mon_rev = {
+                    "sub_en": f"{tp_lbl} Peak Setup · ${base}: {c_track} · Score {score}",
+                    "sub_ko_jp": f"🔓 {tp_lbl} 달성 조건 · ${base}: {c_track_ko} · {score}점 타점",
+                    "tts_en": f"{tp_lbl} setup review: {base} triggered via {c_track} at {score} points with volume expansion.",
+                    "tts_ko": f"{tp_lbl} 달성 포착 조건: {base}는 {c_track} 트랙, {score}점 돌파 타점이었습니다.",
+                    "tts_ja": f"{tp_lbl}到達の検出条件：{base}は{c_track}、スコア{score}点での検出でした。",
+                    "tts_de": f"Setup bei {tp_lbl}: {base} über {c_track} mit {score} Punkten ausgelöst.",
+                    "tts_zh_tw": f"{tp_lbl} 達成觸發條件：{base} 觸發於 {c_track} 評分 {score} 分。",
+                }
+            else:
+                mon_rep = {
+                    "sub_en": f"${base} Real Candle Replay · Peaked +{peak:.1f}% (Closed Short of TP1)",
+                    "sub_ko_jp": f"${base} 실전 리플레이 · 최고 +{peak:.1f}% 달성 후 TP1 미도달 전략 종료",
+                    "tts_en": f"Replaying {base}: the detected setup reached plus {peak:.1f} percent peak, but unfortunately closed short of TP1 to conclude the strategy.",
+                    "tts_ko": f"{base} 실전 리플레이입니다. 감지된 전략이 아쉽게도 최고가 플러스 {peak:.1f}퍼센트를 달성하고 TP1 미도달로 전략 종료되었습니다.",
+                    "tts_ja": f"{base}の実戦リプレイです。最高プラス{peak:.1f}パーセントを達成しましたが、惜しくもTP1未到達で戦略終了となりました。",
+                    "tts_de": f"Live-Replay von {base}: Plus {peak:.1f} Prozent Spitze erreicht, jedoch knapp vor TP1 beendet.",
+                    "tts_zh_tw": f"{base} 實戰回放：最高達到正 {peak:.1f}%，但遺憾未能觸及 TP1 即結束策略。",
+                }
+                mon_rev = {
+                    "sub_en": f"Peak +{peak:.1f}% (Short of TP1) · ${base}: {c_track} · Score {score}",
+                    "sub_ko_jp": f"📊 최고 +{peak:.1f}% (TP1 미도달 종료) · ${base}: {c_track_ko} · {score}점",
+                    "tts_en": f"Strategy concluded at plus {peak:.1f} percent peak short of TP1: {base} fired via {c_track} at {score} points.",
+                    "tts_ko": f"최고 플러스 {peak:.1f}퍼센트 달성 후 TP1 미도달 종료: {base}는 {c_track} 트랙, {score}점 타점이었습니다.",
+                    "tts_ja": f"TP1未到達・最高プラス{peak:.1f}パーセント終了：{base}は{c_track}、スコア{score}点でした。",
+                    "tts_de": f"Knapp vor TP1 bei plus {peak:.1f} Prozent beendet: {base} über {c_track} mit {score} Punkten.",
+                    "tts_zh_tw": f"最高正 {peak:.1f}% 未及 TP1 結束：{base} 觸發於 {c_track} 評分 {score} 分。",
+                }
+
+            mon_rep.update({"key": f"mon_top_{idx}_replay", "t0": t_base + 10.5, "t1": t_base + 31.4})
+            mon_rev.update({"key": f"mon_top_{idx}_reveal", "t0": t_base + 32.6, "t1": t_base + 49.4})
             segments.extend([
                 _weekly_multi_tts_fill({
                     "key": f"mon_top_{idx}_before",
@@ -1192,31 +1392,9 @@ def build_report_script_bundle(mode, selection, coin_meta_map=None, total_sec=No
                     "tts_ja": f"週間TOP{idx + 1}、{base}、プラス{peak:.1f}パーセント！検出時のBeforeチャートです。",
                     "tts_de": f"Wochen-TOP {idx + 1}: {base} mit plus {peak:.1f} Prozent. Hier der Before-Snapshot.",
                     "tts_zh_tw": f"本週最佳第 {idx + 1} 名 {base}，最高正 {peak:.1f}%，偵測前結構圖表。",
-                }, "monday", date_str=date_str, base=base, peak=peak),
-                _weekly_multi_tts_fill({
-                    "key": f"mon_top_{idx}_replay",
-                    "t0": t_base + 10.5,
-                    "t1": t_base + 31.4,
-                    "sub_en": f"${base} Real Candle Replay · Clearing TP1, TP2 & TP3 (+{peak:.1f}%)",
-                    "sub_ko_jp": f"${base} 실전 캔들 리플레이 · TP1 · TP2 · TP3 (+{peak:.1f}%) 돌파",
-                    "tts_en": f"Replaying {base} live through TP1, TP2, and TP3 breakout expansion up to plus {peak:.1f} percent.",
-                    "tts_ko": f"{base} 종목이 TP1과 TP2를 넘어 TP3까지 돌파한 실전 리플레이입니다.",
-                    "tts_ja": f"{base}がTP1・TP2を越えてTP3へ到達した実戦リプレイです。",
-                    "tts_de": f"Live-Replay von {base} über TP1 und TP2 bis zum TP3-Durchbruch.",
-                    "tts_zh_tw": f"看實戰 K 線一路突破 TP1、TP2 與 TP3 達到正 {peak:.1f}%。",
-                }, "monday", date_str=date_str, base=base, peak=peak),
-                _weekly_multi_tts_fill({
-                    "key": f"mon_top_{idx}_reveal",
-                    "t0": t_base + 32.6,
-                    "t1": t_base + 49.4,
-                    "sub_en": f"TP3 Condition Reveal · ${base}: {c_track} · Score {score}",
-                    "sub_ko_jp": f"🔓 TP3 포착 조건 공개 · ${base}: {c_track_ko} · {score}점 타점",
-                    "tts_en": f"TP3 condition reveal: {base} triggered via {c_track} at {score} points with volume expansion.",
-                    "tts_ko": f"TP3 달성으로 공개하는 조건: {base}는 {c_track} 트랙, {score}점 돌파 타점이었습니다.",
-                    "tts_ja": f"TP3到達で公開：{base}は{c_track}、スコア{score}点での検出でした。",
-                    "tts_de": f"Bedingungen bei TP3: {base} über {c_track} mit {score} Punkten ausgelöst.",
-                    "tts_zh_tw": f"成功站上 TP3，公開觸發條件：{base} 觸發於 {c_track} 評分 {score} 分。",
-                }, "monday", date_str=date_str, base=base, score=score, c_track=c_track),
+                }, "monday", date_str=date_str, base=base, peak=peak, tp_stage=tp_stage),
+                _weekly_multi_tts_fill(mon_rep, "monday", date_str=date_str, base=base, peak=peak, tp_stage=tp_stage),
+                _weekly_multi_tts_fill(mon_rev, "monday", date_str=date_str, base=base, peak=peak, score=score, c_track=c_track, tp_stage=tp_stage),
             ])
 
         for idx, m_it in enumerate(missed2):
@@ -2057,18 +2235,20 @@ function renderWinnerRightAndOverlay(it, prog, phase){{
     kV.textContent = '+' + curPct.toFixed(1) + '%'; kV.style.color = '#00ff9d';
     kS.textContent = it.priceStr + ' → ' + (prog >= 0.88 ? (it.peakStr || fmtRealRep(it.peakPrice)) : it.tp3Str);
     const h1 = prog >= 0.22, h2 = prog >= 0.48, h3 = prog >= 0.74, hp = prog >= 0.88;
+    const r1 = (it.tp1Reached !== false), r2 = (it.tp2Reached !== false), r3 = (it.tp3Reached !== false);
     setRow(1,'DETECT','#38bdf8',it.priceStr,'SL '+it.slPct.toFixed(1)+'%','#f87171', CFG.ui.entryInvFix,'arrived');
-    setRow(2,'TP1','#4cc9f0',it.tp1Str,'+'+it.tp1Pct.toFixed(1)+'%','#4cc9f0', CFG.ui.tp1Clear, h1?(h2?'arrived':'active'):'waiting');
-    setRow(3,'TP2','#38bdf8',it.tp2Str,'+'+it.tp2Pct.toFixed(1)+'%','#38bdf8', CFG.ui.tp2Clear, (h2 && it.tp2Reached!==false)?(h3?'arrived':'active'):'waiting');
-    setRow(4,'TP3','#00e5ff',it.tp3Str,'+'+it.tp3Pct.toFixed(1)+'%','#00e5ff', CFG.ui.tp3Unlock, (h3 && it.tp3Reached!==false)?(hp?'arrived':'active'):'waiting');
+    setRow(2,'TP1','#4cc9f0',it.tp1Str,'+'+it.tp1Pct.toFixed(1)+'%','#4cc9f0', CFG.ui.tp1Clear, (h1 && r1)?((h2 && r2)?'arrived':'active'):'waiting');
+    setRow(3,'TP2','#38bdf8',it.tp2Str,'+'+it.tp2Pct.toFixed(1)+'%','#38bdf8', CFG.ui.tp2Clear, (h2 && r2)?((h3 && r3)?'arrived':'active'):'waiting');
+    setRow(4,'TP3','#00e5ff',it.tp3Str,'+'+it.tp3Pct.toFixed(1)+'%','#00e5ff', CFG.ui.tp3Unlock, (h3 && r3)?(hp?'arrived':'active'):'waiting');
     setRow(5,'PEAK','#00ff9d', hp?(it.peakStr || fmtRealRep(it.peakPrice)):'🔒 ••••', hp?('+'+it.peakPct.toFixed(1)+'%'):'🔒', '#00ff9d', CFG.ui.realPeak, hp?'active':'waiting');
-    bullTag.textContent = h3 ? 'TP3 HIT! 🔓' : (h1 ? 'RUNNING 🚀' : 'BREAKOUT'); bullTag.style.color='#00ff9d'; bullTag.style.borderColor='#00ff9d';
+    bullTag.textContent = (h3 && r3) ? 'TP3 HIT! 🔓' : ((h2 && r2) ? 'TP2 HIT! 🔥' : ((h1 && r1) ? 'TP1 HIT! ✅' : (hp ? 'PEAK +' + it.peakPct.toFixed(1) + '%' : 'RUNNING 🚀'))); bullTag.style.color='#00ff9d'; bullTag.style.borderColor='#00ff9d';
     rfc.style.display = 'none';
-    return h3 ? 'dollar' : 'bullish';
+    return (h3 && r3) ? 'dollar' : 'bullish';
   }}
 
   // reveal phase
-  kT.textContent = CFG.ui.tp3RevPeak;
+  const revNoTp1 = (it.tp1Reached === false);
+  kT.textContent = revNoTp1 ? (CFG.lang === 'en' ? 'PEAK · CLOSED SHORT OF TP1' : '최고 달성 · TP1 미도달 종료') : CFG.ui.tp3RevPeak;
   kV.textContent = '+' + it.peakPct.toFixed(1) + '%'; kV.style.color = '#00ff9d';
   kS.textContent = it.trackLabel + ' · ' + it.score + CFG.ui.ptsSuffix;
   setRow(1,'TRACK','#00ff9d',it.score+CFG.ui.ptsSuffix,'+'+it.peakPct.toFixed(1)+'%','#00ff9d', it.trackLabel,'active');
@@ -2076,7 +2256,7 @@ function renderWinnerRightAndOverlay(it, prog, phase){{
   setRow(3,'KEY #1','#00e5ff','','✓','#00ff9d', it.reasons[0] || it.trackLabel,'arrived');
   setRow(4,'KEY #2','#4cc9f0','','✓','#00ff9d', it.reasons[1] || CFG.ui.k2Fallback,'arrived');
   setRow(5,'KEY #3','#ffd166','','★','#ffd166', it.reasons[2] || CFG.ui.k3Fallback,'arrived');
-  bullTag.textContent = 'UNLOCKED 🔓'; bullTag.style.color='#ffd166'; bullTag.style.borderColor='#ffd166';
+  bullTag.textContent = revNoTp1 ? 'SHORT OF TP1' : 'UNLOCKED 🔓'; bullTag.style.color='#ffd166'; bullTag.style.borderColor='#ffd166';
 
   rfc.className = '';
   rfc.style.display = 'block';
@@ -2579,6 +2759,9 @@ def generate_weekly_report(
             "tp1": to_float(item.get("tp1"), 1.05),
             "tp2": to_float(item.get("tp2"), 1.12),
             "tp3": to_float(item.get("tp3"), 1.18),
+            "tp1Reached": bool(item.get("tp1_hit", True)),
+            "tp2Reached": bool(item.get("tp2_hit", False)),
+            "tp3Reached": bool(item.get("tp3_hit", False)),
             "peakPrice": to_float(item.get("peak_price") or item.get("max_high_price"), 0.0),
             "peakPct": to_float(item.get("peak_pct"), 0.0),
             "slPct": to_float(item.get("sl_pct"), -6.0),

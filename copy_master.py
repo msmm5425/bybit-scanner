@@ -1365,18 +1365,19 @@ def build_signal_youtube_meta_dict(recipe_doc, langs=SIGNAL_YOUTUBE_ACTIVE_LANGS
 # =============================================================================
 # 6. 주간 3종목(TOP 3) · 탑2(Monday) 다국어 더빙 / X / Rumble / YouTube 메타 빌더
 # =============================================================================
-def _weekly_multi_tts_fill(sg, mode, date_str="", sym_txt="", base="", peak=0.0, sl_p=0.0, mfe=0.0, post_hi=0.0, score=90, c_track="", btc_1h=0.0, lesson_en="", atype=""):
-    """주간 TOP3 / Monday 세그먼트에 2·3군 다국어(es/ar/fr/ru/pt_br) TTS 문구 확장 주입."""
+def _weekly_multi_tts_fill(sg, mode, date_str="", sym_txt="", base="", peak=0.0, sl_p=0.0, mfe=0.0, post_hi=0.0, score=90, c_track="", btc_1h=0.0, lesson_en="", atype="", tp_stage=3):
+    """주간 TOP4 / Monday 세그먼트에 2·3군 다국어(es/ar/fr/ru/pt_br) TTS 문구 확장 주입 (실제 TP 도달 단계 반영)."""
     key = str(sg.get("key") or "")
     out = dict(sg)
+    stage_i = int(tp_stage) if tp_stage is not None else 3
     if mode in ("top3", "top4"):
         if key == "intro":
             extra = {
-                "es": f"¡TOP 4 de Bullish Coin Scanner: {sym_txt}! Hoy revelamos las condiciones exactas al llegar a TP3.",
-                "ar": f"أفضل أربع عملات في ماسح بوليش كوين: {sym_txt}! نكشف اليوم شروط الرصد عند الوصول إلى TP3.",
-                "fr": f"TOP 4 de Bullish Coin Scanner : {sym_txt} ! Révélation des conditions exactes dès que TP3 est atteint.",
-                "ru": f"Топ-4 лучших сигналов Bullish Coin Scanner: {sym_txt}! Раскрываем точные условия входа при достижении TP3.",
-                "pt_br": f"TOP 4 do Bullish Coin Scanner: {sym_txt}! Hoje revelamos as condições exatas ao atingir o TP3.",
+                "es": f"¡TOP 4 de Bullish Coin Scanner: {sym_txt}! Hoy revisamos los picos reales y las condiciones del escáner.",
+                "ar": f"أفضل أربع عملات في ماسح بوليش كوين: {sym_txt}! نستعرض اليوم القمم المحققة وشروط الرصد.",
+                "fr": f"TOP 4 de Bullish Coin Scanner : {sym_txt} ! Découvrons les pics réels et les conditions du scanner.",
+                "ru": f"Топ-4 лучших сигналов Bullish Coin Scanner: {sym_txt}! Разбираем реальные пики и условия сканера.",
+                "pt_br": f"TOP 4 do Bullish Coin Scanner: {sym_txt}! Hoje revisamos os picos reais e as condições do scanner.",
             }
         elif key.endswith("_before"):
             extra = {
@@ -1387,21 +1388,64 @@ def _weekly_multi_tts_fill(sg, mode, date_str="", sym_txt="", base="", peak=0.0,
                 "pt_br": f"{base}, alcançando pico de mais {peak:.1f} por cento. Veja o gráfico original no momento da detecção.",
             }
         elif key.endswith("_replay"):
-            extra = {
-                "es": f"Repetición real de velas de {base}, superando TP1, TP2 y TP3 hasta más {peak:.1f} por ciento.",
-                "ar": f"إعادة عرض الشموع الحية لعملة {base} وتجاوز TP1 وTP2 وTP3 حتى موجب {peak:.1f} بالمئة.",
-                "fr": f"Replay réel des bougies sur {base}, franchissant TP1, TP2 et TP3 jusqu'à plus {peak:.1f} pour cent.",
-                "ru": f"Реальный повтор свечей {base}: пробой TP1, TP2 и TP3 вплоть до плюс {peak:.1f} процента.",
-                "pt_br": f"Replay real dos candles de {base}, rompendo TP1, TP2 e TP3 até mais {peak:.1f} por cento.",
-            }
+            if stage_i >= 3:
+                extra = {
+                    "es": f"Repetición real de velas de {base}, superando TP1, TP2 y TP3 hasta más {peak:.1f} por ciento.",
+                    "ar": f"إعادة عرض الشموع الحية لعملة {base} وتجاوز TP1 وTP2 وTP3 حتى موجب {peak:.1f} بالمئة.",
+                    "fr": f"Replay réel des bougies sur {base}, franchissant TP1, TP2 et TP3 jusqu'à plus {peak:.1f} pour cent.",
+                    "ru": f"Реальный повтор свечей {base}: пробой TP1, TP2 и TP3 вплоть до плюс {peak:.1f} процента.",
+                    "pt_br": f"Replay real dos candles de {base}, rompendo TP1, TP2 e TP3 até mais {peak:.1f} por cento.",
+                }
+            elif stage_i == 2:
+                extra = {
+                    "es": f"Repetición real de velas de {base}, superando TP1 y TP2 hasta un pico de más {peak:.1f} por ciento.",
+                    "ar": f"إعادة عرض الشموع الحية لعملة {base} وتجاوز TP1 وTP2 حتى قمة موجب {peak:.1f} بالمئة.",
+                    "fr": f"Replay réel des bougies sur {base}, franchissant TP1 et TP2 jusqu'à un pic de plus {peak:.1f} pour cent.",
+                    "ru": f"Реальный повтор свечей {base}: пробой TP1 и TP2 до пика плюс {peak:.1f} процента.",
+                    "pt_br": f"Replay real dos candles de {base}, rompendo TP1 e TP2 até pico de mais {peak:.1f} por cento.",
+                }
+            elif stage_i == 1:
+                extra = {
+                    "es": f"Repetición real de velas de {base}, alcanzando TP1 y un pico de más {peak:.1f} por ciento.",
+                    "ar": f"إعادة عرض الشموع الحية لعملة {base} وبلوغ TP1 مع قمة موجب {peak:.1f} بالمئة.",
+                    "fr": f"Replay réel des bougies sur {base}, atteignant TP1 avec un pic à plus {peak:.1f} pour cent.",
+                    "ru": f"Реальный повтор свечей {base}: достижение TP1 и пика плюс {peak:.1f} процента.",
+                    "pt_br": f"Replay real dos candles de {base}, atingindo TP1 e pico de mais {peak:.1f} por cento.",
+                }
+            else:
+                extra = {
+                    "es": f"Replay real de {base}: lamentablemente alcanzó un pico de más {peak:.1f} por ciento y cerró la estrategia sin tocar TP1.",
+                    "ar": f"إعادة عرض {base}: للأسف وصلت القمة إلى موجب {peak:.1f} بالمئة وانتهت الاستراتيجية قبل بلوغ TP1.",
+                    "fr": f"Replay réel sur {base} : le cours a atteint plus {peak:.1f} pour cent, mais la stratégie s'est clôturée sans toucher TP1.",
+                    "ru": f"Повтор свечей {base}: к сожалению, достигнут пик плюс {peak:.1f} процента, и стратегия завершилась без касания TP1.",
+                    "pt_br": f"Replay real de {base}: infelizmente atingiu pico de mais {peak:.1f} por cento e encerrou a estratégia sem tocar TP1.",
+                }
         elif key.endswith("_reveal"):
-            extra = {
-                "es": f"¡TP3 alcanzado, condiciones reveladas! {base} activó {c_track} con puntuación {score}.",
-                "ar": f"تم بلوغ TP3 وكشف الشروط! عملة {base} رُصدت عبر {c_track} بدرجة {score}.",
-                "fr": f"TP3 atteint, conditions dévoilées ! {base} déclenché via {c_track} avec un score de {score}.",
-                "ru": f"TP3 достигнут, условия раскрыты! {base} сработал по стратегии {c_track} с рейтингом {score}.",
-                "pt_br": f"TP3 atingido, condições reveladas! {base} disparou via {c_track} com pontuação {score}.",
-            }
+            if stage_i >= 3:
+                extra = {
+                    "es": f"¡TP3 alcanzado, condiciones reveladas! {base} activó {c_track} con puntuación {score}.",
+                    "ar": f"تم بلوغ TP3 وكشف الشروط! عملة {base} رُصدت عبر {c_track} بدرجة {score}.",
+                    "fr": f"TP3 atteint, conditions dévoilées ! {base} déclenché via {c_track} avec un score de {score}.",
+                    "ru": f"TP3 достигнут, условия раскрыты! {base} сработал по стратегии {c_track} с рейтингом {score}.",
+                    "pt_br": f"TP3 atingido, condições reveladas! {base} disparou via {c_track} com pontuação {score}.",
+                }
+            elif stage_i >= 1:
+                tp_lbl = f"TP{stage_i}"
+                extra = {
+                    "es": f"¡{tp_lbl} alcanzado con pico de más {peak:.1f} por ciento! {base} activó {c_track} con puntuación {score}.",
+                    "ar": f"تم بلوغ {tp_lbl} بقمة موجب {peak:.1f} بالمئة! عملة {base} رُصدت عبر {c_track} بدرجة {score}.",
+                    "fr": f"{tp_lbl} atteint avec un pic à plus {peak:.1f} pour cent ! {base} déclenché via {c_track} avec un score de {score}.",
+                    "ru": f"{tp_lbl} достигнут с пиком плюс {peak:.1f} процента! {base} сработал по {c_track} с рейтингом {score}.",
+                    "pt_br": f"{tp_lbl} atingido com pico de mais {peak:.1f} por cento! {base} disparou via {c_track} com pontuação {score}.",
+                }
+            else:
+                extra = {
+                    "es": f"Pico de más {peak:.1f} por ciento sin llegar a TP1. Condiciones detectadas en {base}: {c_track} con puntuación {score}.",
+                    "ar": f"قمة موجب {peak:.1f} بالمئة وانتهت الاستراتيجية قبل TP1. شروط رصد {base}: {c_track} بدرجة {score}.",
+                    "fr": f"Pic à plus {peak:.1f} pour cent clôturé avant TP1. Conditions sur {base} : {c_track}, score {score}.",
+                    "ru": f"Пик плюс {peak:.1f} процента с завершением до TP1. Условия сканера для {base}: {c_track}, рейтинг {score}.",
+                    "pt_br": f"Pico de mais {peak:.1f} por cento encerrado antes do TP1. Condições em {base}: {c_track}, pontuação {score}.",
+                }
         else:
             extra = {
                 "es": "Estos fueron los 4 mejores resultados del ciclo. Suscríbete y activa las alertas para el próximo aviso.",
@@ -1428,21 +1472,64 @@ def _weekly_multi_tts_fill(sg, mode, date_str="", sym_txt="", base="", peak=0.0,
                 "pt_br": f"TOP da semana: {base} subindo mais {peak:.1f} por cento. Gráfico original antes da alta.",
             }
         elif "_top_" in key and key.endswith("_replay"):
-            extra = {
-                "es": f"Replay real de {base} superando TP1, TP2 y TP3 hasta más {peak:.1f} por ciento.",
-                "ar": f"إعادة مسار {base} وتجاوز TP1 وTP2 وTP3 نحو موجب {peak:.1f} بالمئة.",
-                "fr": f"Replay réel de {base} à travers TP1, TP2 et TP3 jusqu'à plus {peak:.1f} pour cent.",
-                "ru": f"Реальный проход {base} через TP1, TP2 и TP3 до плюс {peak:.1f} процента.",
-                "pt_br": f"Replay real de {base} rompendo TP1, TP2 e TP3 até mais {peak:.1f} por cento.",
-            }
+            if stage_i >= 3:
+                extra = {
+                    "es": f"Replay real de {base} superando TP1, TP2 y TP3 hasta más {peak:.1f} por ciento.",
+                    "ar": f"إعادة مسار {base} وتجاوز TP1 وTP2 وTP3 نحو موجب {peak:.1f} بالمئة.",
+                    "fr": f"Replay réel de {base} à travers TP1, TP2 et TP3 jusqu'à plus {peak:.1f} pour cent.",
+                    "ru": f"Реальный проход {base} через TP1, TP2 и TP3 до плюс {peak:.1f} процента.",
+                    "pt_br": f"Replay real de {base} rompendo TP1, TP2 e TP3 até mais {peak:.1f} por cento.",
+                }
+            elif stage_i == 2:
+                extra = {
+                    "es": f"Replay real de {base} superando TP1 y TP2 hasta un pico de más {peak:.1f} por ciento.",
+                    "ar": f"إعادة مسار {base} وتجاوز TP1 وTP2 نحو قمة موجب {peak:.1f} بالمئة.",
+                    "fr": f"Replay réel de {base} franchissant TP1 et TP2 jusqu'à plus {peak:.1f} pour cent.",
+                    "ru": f"Реальный проход {base} через TP1 и TP2 до плюс {peak:.1f} процента.",
+                    "pt_br": f"Replay real de {base} rompendo TP1 e TP2 até mais {peak:.1f} por cento.",
+                }
+            elif stage_i == 1:
+                extra = {
+                    "es": f"Replay real de {base} superando TP1 hasta un pico de más {peak:.1f} por ciento.",
+                    "ar": f"إعادة مسار {base} وبلوغ TP1 حتى قمة موجب {peak:.1f} بالمئة.",
+                    "fr": f"Replay réel de {base} atteignant TP1 jusqu'à plus {peak:.1f} pour cent.",
+                    "ru": f"Реальный проход {base} через TP1 до пика плюс {peak:.1f} процента.",
+                    "pt_br": f"Replay real de {base} atingindo TP1 até mais {peak:.1f} por cento.",
+                }
+            else:
+                extra = {
+                    "es": f"Replay real de {base}: alcanzó más {peak:.1f} por ciento pero cerró la estrategia sin llegar a TP1.",
+                    "ar": f"إعادة مسار {base}: حققت قمة موجب {peak:.1f} بالمئة لكنها أغلقت قبل بلوغ TP1.",
+                    "fr": f"Replay réel de {base} : pic à plus {peak:.1f} pour cent mais clôture avant TP1.",
+                    "ru": f"Повтор {base}: пик плюс {peak:.1f} процента, но стратегия завершилась без достижения TP1.",
+                    "pt_br": f"Replay real de {base}: atingiu mais {peak:.1f} por cento, mas encerrou antes de tocar TP1.",
+                }
         elif "_top_" in key and key.endswith("_reveal"):
-            extra = {
-                "es": f"Condición revelada en TP3: {base} mediante {c_track} con {score} puntos.",
-                "ar": f"تم كشف شرط TP3 لعملة {base} عبر {c_track} بدرجة {score}.",
-                "fr": f"Condition révélée sur TP3 : {base} sur {c_track} avec {score} points.",
-                "ru": f"Условие по достижении TP3: {base} через {c_track}, рейтинг {score}.",
-                "pt_br": f"Condição revelada no TP3: {base} via {c_track} com {score} pontos.",
-            }
+            if stage_i >= 3:
+                extra = {
+                    "es": f"Condición revelada en TP3: {base} mediante {c_track} con {score} puntos.",
+                    "ar": f"تم كشف شرط TP3 لعملة {base} عبر {c_track} بدرجة {score}.",
+                    "fr": f"Condition révélée sur TP3 : {base} sur {c_track} avec {score} points.",
+                    "ru": f"Условие по достижении TP3: {base} через {c_track}, рейтинг {score}.",
+                    "pt_br": f"Condição revelada no TP3: {base} via {c_track} com {score} pontos.",
+                }
+            elif stage_i >= 1:
+                tp_lbl = f"TP{stage_i}"
+                extra = {
+                    "es": f"Condición revelada ({tp_lbl}): {base} mediante {c_track} con {score} puntos.",
+                    "ar": f"تم كشف الشروط ({tp_lbl}) لعملة {base} عبر {c_track} بدرجة {score}.",
+                    "fr": f"Condition révélée ({tp_lbl}) : {base} sur {c_track} avec {score} points.",
+                    "ru": f"Условие ({tp_lbl}): {base} через {c_track}, рейтинг {score}.",
+                    "pt_br": f"Condição revelada ({tp_lbl}): {base} via {c_track} com {score} pontos.",
+                }
+            else:
+                extra = {
+                    "es": f"Estrategia cerrada antes de TP1 con pico de más {peak:.1f}%: {base} vía {c_track} ({score} pts).",
+                    "ar": f"انتهت الاستراتيجية قبل TP1 بقمة موجب {peak:.1f}%: {base} عبر {c_track} ({score}).",
+                    "fr": f"Stratégie clôturée avant TP1 avec pic de plus {peak:.1f}% : {base} via {c_track} ({score} pts).",
+                    "ru": f"Стратегия закрыта до TP1 на пике +{peak:.1f}%: {base} по {c_track} ({score} баллов).",
+                    "pt_br": f"Estratégia encerrada antes do TP1 com pico de +{peak:.1f}%: {base} via {c_track} ({score} pts).",
+                }
         elif "_missed_" in key and key.endswith("_replay"):
             extra = {
                 "es": f"Caso {base}: stop en {sl_p:.1f} por ciento tras +{mfe:.1f}% y rebote posterior de +{post_hi:.1f}%.",

@@ -1140,13 +1140,17 @@ def evaluate_single_tracked_1m(symbol, t_item, now_ts, tp_params, valid_syms=Non
                     "btc_1h_pct": to_float(t_item.get("btc_1h_pct", 0.0)),
                     "reasons": t_item.get("reasons", []),
                 }
-                _push_alert(
-                    (
-                        f"🛡️ {horizon_tag}[TP1 발동 100% 트레일링 방어 마감 (손실 축소)] ${base} ({symbol})\n"
-                        f"• 최고 +{t_item['max_favorable_pct']:.1f}% 도달 후 -{callback_pct:g}% 트레일링({fmt_price(fill_p)}) 체결 (초기SL -{sl_pct_use}% 대비 손실 축소 · 실정산 {exit_g:+.2f}%)"
-                    ),
-                    kind="sl",
+                rsl_msg = (
+                    f"🛡️ {horizon_tag}[TP1 발동 100% 트레일링 방어 마감 (손실 축소)] ${base} ({symbol})\n"
+                    f"• 최고 +{t_item['max_favorable_pct']:.1f}% 도달 후 -{callback_pct:g}% 트레일링({fmt_price(fill_p)}) 체결 (초기SL -{sl_pct_use}% 대비 손실 축소 · 실정산 {exit_g:+.2f}%)"
                 )
+                min_peak_vid = float(getattr(cfg, "TOP3_WIN_MIN_PEAK_PCT", 8.0))
+                if t_item["max_favorable_pct"] >= min_peak_vid:
+                    # 최고점 >= +8% 트레일링 마감은 익절 4종목 영상 후보로 선별되므로 중복 X 버튼 미부착 (개인 한글 알림만 유지)
+                    msgs.append(rsl_msg)
+                    msg_markups.append(None)
+                else:
+                    _push_alert(rsl_msg, kind="sl")
                 return {
                     "messages": msgs,
                     "message_markups": msg_markups,

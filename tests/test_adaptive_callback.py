@@ -645,8 +645,8 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
         self.assertNotIn("0.15%", sent_wk[0])
         self.assertNotIn("왕복비용", sent_wk[0])
 
-        # (B) 3종 익절 합본 엄격 필터: 마감 완료 전용 + 최종 수익률 >= 3.0% (미마감 TP2/TP3·<3%·BE·SL·만료 전부 차단)
-        self.assertEqual(cfg.TOP3_WIN_MIN_REALIZED_PCT, 3.0)
+        # (B) 익절 4종목 합본 차트 영상 선별: 트레일링 마감 완료 + 진입 후 최고점 PEAK >= 8.0% (초기 SL·미마감·만료·<8% 차단, REDUCED_SL/BE >=8% 허용)
+        self.assertEqual(cfg.TOP3_WIN_MIN_PEAK_PCT, 8.0)
         st = {
             "tracked": {},
             "weekly_meta": {},
@@ -656,66 +656,66 @@ class TestAdaptiveTrailingCallback(unittest.TestCase):
                     "symbol": "OPEN1USDT", "entry_price": 1.0, "created_at": t_now - 5000,
                     "max_favorable_pct": 80.0, "tp1_hit": True, "tp2_hit": True, "tp3_hit": True, "score": 96,
                 },
-                # 2) 마감 완료이나 최종 수익률 2.99% (< 3.0% 제외!)
-                f"LOW299USDT_{t_now - 4800}": {
-                    "symbol": "LOW299USDT", "entry_price": 1.0, "exit_price": 1.0299,
+                # 2) 마감 완료이나 최고점 7.9% (< 8.0% 제외!)
+                f"PEAK79USDT_{t_now - 4800}": {
+                    "symbol": "PEAK79USDT", "entry_price": 1.0, "exit_price": 1.035,
                     "created_at": t_now - 4800, "closed_at": t_now - 1000,
-                    "max_favorable_pct": 14.0, "trailing_closed": True, "closed_alerted": True,
-                    "close_type": "TRAILING_100_PROFIT", "realized_weighted_pct": 2.99, "score": 94,
+                    "max_favorable_pct": 7.9, "trailing_closed": True, "closed_alerted": True,
+                    "close_type": "PROFIT_LOCK", "realized_weighted_pct": 3.5, "score": 94,
                 },
-                # 3) 본절 마감(BE · 고점 +25%여도 제외!)
-                f"BE25USDT_{t_now - 4600}": {
-                    "symbol": "BE25USDT", "entry_price": 1.0, "exit_price": 1.0,
-                    "created_at": t_now - 4600, "closed_at": t_now - 900,
-                    "max_favorable_pct": 25.0, "be_closed": True, "closed_alerted": True,
-                    "close_type": "TRAILING_100_BE", "realized_weighted_pct": 0.0, "score": 93,
-                },
-                # 4) 상폐/만료 자동 마감(수익 5%여도 익절 마감이 아니므로 제외!)
+                # 3) 상폐/만료 자동 마감(최고점 12%여도 만료이므로 제외!)
                 f"EXP5USDT_{t_now - 4500}": {
                     "symbol": "EXP5USDT", "entry_price": 1.0, "exit_price": 1.05,
                     "created_at": t_now - 4500, "closed_at": t_now - 850,
                     "max_favorable_pct": 12.0, "expired_closed": True, "closed_alerted": True,
                     "realized_weighted_pct": 5.0, "score": 91,
                 },
-                # 5) 손실 축소 마감(TRAILING_100_REDUCED_SL 제외!)
-                f"RSLUSDT_{t_now - 4400}": {
-                    "symbol": "RSLUSDT", "entry_price": 1.0, "exit_price": 0.972,
+                # 4) 초기 SL 무효화 (최고점 18%여도 초기 SL 무효화이므로 철저 배제!)
+                f"INITSLUSDT_{t_now - 4450}": {
+                    "symbol": "INITSLUSDT", "entry_price": 1.0, "exit_price": 0.94,
+                    "created_at": t_now - 4450, "closed_at": t_now - 820,
+                    "max_favorable_pct": 18.0, "sl_alerted": True, "closed_alerted": True,
+                    "close_type": "SL", "realized_weighted_pct": -6.0, "score": 92,
+                },
+                # 5) 트레일링 손실축소이나 최고점 7.5% (< 8.0% 제외!)
+                f"RSL75USDT_{t_now - 4420}": {
+                    "symbol": "RSL75USDT", "entry_price": 1.0, "exit_price": 0.96,
+                    "created_at": t_now - 4420, "closed_at": t_now - 810,
+                    "max_favorable_pct": 7.5, "sl_alerted": True, "trailing_reduced_sl": True,
+                    "closed_alerted": True, "close_type": "TRAILING_100_REDUCED_SL", "realized_weighted_pct": -4.0, "score": 90,
+                },
+                # 6) [합격 1] 트레일링 손실축소(약손실 -2.15%)지만 최고점 정확히 +8.0% 경계값 통과!
+                f"RSL80USDT_{t_now - 4400}": {
+                    "symbol": "RSL80USDT", "entry_price": 1.0, "exit_price": 0.9785,
                     "created_at": t_now - 4400, "closed_at": t_now - 800,
-                    "max_favorable_pct": 8.5, "sl_alerted": True, "trailing_reduced_sl": True,
-                    "closed_alerted": True, "close_type": "TRAILING_100_REDUCED_SL", "realized_weighted_pct": -2.8, "score": 92,
+                    "max_favorable_pct": 8.0, "tp1_hit": True, "sl_alerted": True, "trailing_reduced_sl": True,
+                    "closed_alerted": True, "close_type": "TRAILING_100_REDUCED_SL", "realized_weighted_pct": -2.15, "score": 92,
                 },
-                # 6) [합격 1] 정확히 최종 수익률 3.00% 경계값 통과
-                f"WIN300USDT_{t_now - 4200}": {
-                    "symbol": "WIN300USDT", "entry_price": 1.0, "exit_price": 1.03,
+                # 7) [합격 2] 본절 마감(BE)이지만 최고점 +11.1% (>= 8.0%) 통과!
+                f"BE11USDT_{t_now - 4200}": {
+                    "symbol": "BE11USDT", "entry_price": 1.0, "exit_price": 1.0,
                     "created_at": t_now - 4200, "closed_at": t_now - 700,
-                    "max_favorable_pct": 14.5, "trailing_closed": True, "closed_alerted": True,
-                    "close_type": "TRAILING_100_PROFIT", "realized_weighted_pct": 3.0, "score": 91,
-                },
-                # 7) [합격 2] realized_weighted_pct 누락이지만 exit_price/entry_price=+5.0% 마감 완료 통과
-                f"WIN500USDT_{t_now - 4000}": {
-                    "symbol": "WIN500USDT", "entry_price": 2.0, "exit_price": 2.10,
-                    "created_at": t_now - 4000, "closed_at": t_now - 600,
-                    "max_favorable_pct": 18.0, "trailing_closed": True, "closed_alerted": True,
-                    "close_type": "TRAILING_100_PROFIT", "score": 92,
+                    "max_favorable_pct": 11.1, "tp1_hit": True, "be_closed": True, "closed_alerted": True,
+                    "close_type": "TRAILING_100_BE", "realized_weighted_pct": 0.0, "score": 91,
                 },
             },
         }
-        # 합격 종목이 2개뿐이면 3개 미만 -> 빈 리스트 반환 (미마감/2.99%/BE/만료/SL 절대 채워넣지 않음!)
+        # 합격 종목이 2개뿐이면 3개 미만 -> 빈 리스트 반환 (미마감/<8%/만료/초기SL 절대 채워넣지 않음!)
         p_only2, k_only2 = weekly_report_builder.find_pending_top3_win_batch(st, now_ts=t_now, min_count=3)
         self.assertEqual(p_only2, [])
         self.assertEqual(k_only2, [])
 
-        # 3번째 최종 마감(+12.4%) 추가 시 비로소 3종 선정!
-        st["signal_episodes"][f"WIN1240USDT_{t_now - 3800}"] = {
-            "symbol": "WIN1240USDT", "entry_price": 1.0, "exit_price": 1.124,
+        # 3번째 트레일링 마감(최고점 +24.0%) 추가 시 최고가 순 3종 선정!
+        st["signal_episodes"][f"WIN24USDT_{t_now - 3800}"] = {
+            "symbol": "WIN24USDT", "entry_price": 1.0, "exit_price": 1.124,
             "created_at": t_now - 3800, "closed_at": t_now - 500,
-            "max_favorable_pct": 24.0, "trailing_closed": True, "closed_alerted": True,
+            "max_favorable_pct": 24.0, "tp1_hit": True, "tp2_hit": True, "trailing_closed": True, "closed_alerted": True,
             "close_type": "TRAILING_100_PROFIT", "realized_weighted_pct": 12.4, "score": 93,
         }
         p_ok3, k_ok3 = weekly_report_builder.find_pending_top3_win_batch(st, now_ts=t_now, min_count=3)
-        self.assertEqual([p["symbol"] for p in p_ok3], ["WIN1240USDT", "WIN500USDT", "WIN300USDT"])
+        self.assertEqual([p["symbol"] for p in p_ok3], ["WIN24USDT", "BE11USDT", "RSL80USDT"])
         self.assertEqual(len(k_ok3), 3)
-        for bad_sym in ("OPEN1USDT", "LOW299USDT", "BE25USDT", "EXP5USDT", "RSLUSDT"):
+        for bad_sym in ("OPEN1USDT", "PEAK79USDT", "EXP5USDT", "INITSLUSDT", "RSL75USDT"):
             self.assertNotIn(bad_sym, [p["symbol"] for p in p_ok3])
 
 

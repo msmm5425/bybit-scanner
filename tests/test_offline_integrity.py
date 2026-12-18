@@ -2603,6 +2603,35 @@ class TestOfflineIntegrity(unittest.TestCase):
                     for banned_tr in ("trailing", "트레일링", "トレーリング", "移動止盈"):
                         self.assertNotIn(banned_tr, txt_l)
 
+            # TP1 미도달(최고가 +8.5% 달성 후 전략 종료) 종목의 영상 대본/자막/챕터 정직 표현 검증
+            no_tp1_pick = weekly_report_builder._normalize_peak_pick({
+                "symbol": "NOTP1USDT",
+                "entry_price": 1.0,
+                "tps": [1.10, 1.18, 1.28],
+                "max_high_price": 1.085,
+                "max_favorable_pct": 8.5,
+                "tp1_hit": False,
+                "tp2_hit": False,
+                "tp3_hit": False,
+                "track_type": "TRACK_A",
+                "score": 91,
+                "created_at": now_ts - 2 * 86400,
+                "closed_at": now_ts - 3600,
+            })
+            self.assertFalse(no_tp1_pick["tp1_hit"])
+            self.assertEqual(weekly_report_builder._resolve_pick_tp_stage(no_tp1_pick), 0)
+            bnd_notp1 = weekly_report_builder.build_report_script_bundle(
+                "top3", {"date_str": "2026-12-18", "picks": [no_tp1_pick]}
+            )
+            rep_seg0 = next(s for s in bnd_notp1["segments"] if s["key"] == "top3_0_replay")
+            rev_seg0 = next(s for s in bnd_notp1["segments"] if s["key"] == "top3_0_reveal")
+            self.assertIn("TP1 미도달", rep_seg0["tts_ko"])
+            self.assertIn("8.5", rep_seg0["tts_ko"])
+            self.assertIn("short of TP1", rep_seg0["tts_en"])
+            self.assertNotIn("TP3", rep_seg0["tts_en"])
+            self.assertNotIn("TP3", rev_seg0["tts_ko"])
+            self.assertIn("Short of TP1", bnd_notp1["chapters"][2]["label_en"])
+
             # 2-B) 260봉 캔들 Loader V2 호환 검증 (winners & missed2 동일 규격)
             syn_c, syn_ent = weekly_report_builder._make_synthetic_candles(1.0, is_missed=True)
             self.assertEqual(len(syn_c), 260)
@@ -3372,7 +3401,7 @@ class TestOfflineIntegrity(unittest.TestCase):
                 f"BBBUSDT_{now_ts - 4000}": {"symbol": "BBBUSDT", "entry_price": 2.0, "created_at": now_ts - 4000, "closed_at": now_ts - 1500, "max_favorable_pct": 24.0, "trailing_closed": True, "realized_weighted_pct": 16.5, "score": 90},
                 f"CCCUSDT_{now_ts - 3000}": {"symbol": "CCCUSDT", "entry_price": 3.0, "created_at": now_ts - 3000, "closed_at": now_ts - 1000, "max_favorable_pct": 18.0, "trailing_closed": True, "closed_alerted": True, "realized_weighted_pct": 12.0, "score": 89},
                 f"OPENUSDT_{now_ts - 2800}": {"symbol": "OPENUSDT", "entry_price": 1.5, "created_at": now_ts - 2800, "max_favorable_pct": 55.0, "tp2_hit": True, "tp3_hit": True, "score": 95},
-                f"TINYUSDT_{now_ts - 2600}": {"symbol": "TINYUSDT", "entry_price": 1.2, "created_at": now_ts - 2600, "closed_at": now_ts - 800, "max_favorable_pct": 14.0, "trailing_closed": True, "closed_alerted": True, "realized_weighted_pct": 2.9, "score": 94},
+                f"TINYUSDT_{now_ts - 2600}": {"symbol": "TINYUSDT", "entry_price": 1.2, "created_at": now_ts - 2600, "closed_at": now_ts - 800, "max_favorable_pct": 7.5, "trailing_closed": True, "closed_alerted": True, "realized_weighted_pct": 3.2, "score": 94},
                 f"SLXUSDT_{now_ts - 2500}": {"symbol": "SLXUSDT", "entry_price": 4.0, "created_at": now_ts - 2500, "closed_at": now_ts - 500, "max_favorable_pct": 40.0, "sl_alerted": True, "score": 95},
             },
         }

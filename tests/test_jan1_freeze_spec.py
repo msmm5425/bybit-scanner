@@ -1449,13 +1449,21 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             "trailing_mode": "SIMPLE_100", "close_type": "TRAILING_100_PROFIT",
         }
         red_sl_rec = {
-            "symbol": "T100SLUSDT", "created_at": t0 - 7200, "closed_at": t0 - 600,
+            "symbol": "T100RSLUSDT", "created_at": t0 - 7200, "closed_at": t0 - 600,
             "track_type": "TRACK_A", "entry_price": 1.0, "max_favorable_pct": 8.2,
             "tp1_hit": True, "sl_alerted": True, "trailing_reduced_sl": True,
+            "closed_alerted": True,
             "close_type": "TRAILING_100_REDUCED_SL", "realized_weighted_pct": -2.95,
         }
+        init_sl_rec = {
+            "symbol": "T100SLUSDT", "created_at": t0 - 7200, "closed_at": t0 - 600,
+            "track_type": "TRACK_A", "entry_price": 1.0, "max_favorable_pct": 15.0,
+            "sl_alerted": True, "closed_alerted": True,
+            "close_type": "SL", "realized_weighted_pct": -6.0,
+        }
         self.assertTrue(weekly_report_builder._is_profitable_non_sl_record(win_rec))
-        self.assertFalse(weekly_report_builder._is_profitable_non_sl_record(red_sl_rec))
+        self.assertTrue(weekly_report_builder._is_profitable_non_sl_record(red_sl_rec))
+        self.assertFalse(weekly_report_builder._is_profitable_non_sl_record(init_sl_rec))
 
         st = {
             "tracked": {},
@@ -1463,12 +1471,13 @@ class TestJan1FreezeMasterSpec(unittest.TestCase):
             "signal_episodes": {
                 f"T100AUSDT_{t0 - 7200}": win_rec,
                 f"T100BUSDT_{t0 - 7100}": dict(win_rec, symbol="T100BUSDT", created_at=t0 - 7100, max_favorable_pct=22.0, realized_weighted_pct=11.0),
-                f"T100CUSDT_{t0 - 7000}": dict(win_rec, symbol="T100CUSDT", created_at=t0 - 7000, max_favorable_pct=30.0, realized_weighted_pct=18.0),
-                f"T100SLUSDT_{t0 - 7200}": red_sl_rec,
+                f"T100RSLUSDT_{t0 - 7050}": red_sl_rec,
+                f"T100SLUSDT_{t0 - 7200}": init_sl_rec,
             },
         }
         picks, keys = weekly_report_builder.find_pending_top3_win_batch(st, now_ts=t0, min_count=3)
         self.assertEqual(len(picks), 3)
+        self.assertIn("T100RSLUSDT", [p["symbol"] for p in picks])
         self.assertNotIn("T100SLUSDT", [p["symbol"] for p in picks])
 
         with tempfile.TemporaryDirectory() as td:

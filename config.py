@@ -154,7 +154,8 @@ ENABLE_STEALTH_ACCUM_BONUS = True
 
 # STEP 1 / STEP 4 전환 스위치: 개별 익절 리플레이 영상 자동 발송 기본 비활성화 (Top3·주간 합본 전환 준비)
 AUTO_SEND_SINGLE_PROFIT_VIDEO = False
-TOP3_WIN_MIN_REALIZED_PCT = 3.0  # 3종 익절 합본 영상 포함 최소 최종 확정 수익률 (%) · 마감 완료 종목만 포함
+TOP3_WIN_MIN_REALIZED_PCT = 3.0  # 레거시 호환 상수 (개인 전략 참고용)
+TOP3_WIN_MIN_PEAK_PCT = 8.0  # 익절 4종목·월요 TOP 2 차트 영상 포함 최소 진입 후 최고점 PEAK (%) · 트레일링 마감 완료 종목 한정(초기 SL 제외)
 
 # --- 2027-01-01 자동학습 완전 동결(Freeze) 스위치 & 정밀 학습 안전 상수 ---
 # AUTO_LEARNING_FROZEN_MODE:

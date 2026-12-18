@@ -538,6 +538,32 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
         self.assertNotIn("copy_text", rows_sl[0][0])
         self.assertEqual(rows_sl[0][0]["url"], u_num)
 
+        # (D) TRAILING_100_REDUCED_SL (최고점 >= +8.0%) -> 본인 한글 알림은 유지, X 버튼은 중복 방지로 None (미부착)
+        it_rsl = {
+            "symbol": "ALGOUSDT", "track_type": "TRACK_A", "is_long_term": False,
+            "created_at": t0, "entry_price": 1.0,
+            "initial_stop_price": 0.94, "stop_price": 0.94, "sl_pct": 6,
+            "tps": [1.08, 1.15, 1.25], "tp_pcts": [8.0, 15.0, 25.0],
+            "trailing_callback_pct": 10.0, "tp1_hit": True, "tp1_alerted": True,
+            "trailing_armed": True, "trailing_armed_ts_ms": t0_ms + 60_000,
+            "max_high_price": 1.085, "max_favorable_pct": 8.5,
+            "trail_confirmed_high": 1.085, "trail_confirmed_stop": 0.9765,
+            "last_closed_bar_ts_ms": t0_ms + 60_000,
+        }
+        df1m_rsl = pd.DataFrame({
+            "timestamp": [t0_ms + 120_000],
+            "open": [1.00], "high": [1.00], "low": [0.975], "close": [0.976], "volume": [100.0],
+        })
+        with (
+            mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", True),
+            mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=None),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_rsl),
+        ):
+            out_rsl = position_tracker.evaluate_single_tracked_1m("ALGOUSDT", it_rsl, t0 + 180, tp_params)
+        self.assertTrue(it_rsl.get("trailing_reduced_sl"))
+        self.assertIn("손실 축소", out_rsl["messages"][-1])
+        self.assertIsNone(out_rsl["message_markups"][-1])
+
 
 if __name__ == "__main__":
     unittest.main()
