@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-YouTube 포착 영상 전용 6시간 마감 합본(최대 4종목) 및 초과분 이월 FIFO 큐 배치 엔진.
+YouTube 포착 영상 전용 6시간 마감 합본(최대 6종목) 및 초과분 이월 FIFO 큐 배치 엔진.
 
 확정 규칙:
 1. 1종목 실시간 단편 포착 영상은 X·럼블·텔레그램에만 발송하고,
@@ -12,8 +12,8 @@ YouTube 포착 영상 전용 6시간 마감 합본(최대 4종목) 및 초과분
    - 유일한 사전 필터: 렌더링 직전 이미 손절(SL 도달) 또는 무효화된 항목만 자동 제외
 3. 시간대별 편성:
    - 유효 0개: 스킵 (0유닛)
-   - 유효 1~4개: 전부 묶어 1편 합본 업로드 (1개면 기존 단편 제목 포맷 유지)
-   - 유효 5개+: 앞 4개만 합본 1편 업로드, 나머지는 다음 6시간 시간대로 그대로 이월
+   - 유효 1~6개: 전부 묶어 1편 합본 업로드 (1개면 기존 단편 제목 포맷 유지)
+   - 유효 7개+: 앞 6개만 합본 1편 업로드, 나머지는 다음 6시간 시간대로 그대로 이월
 4. 합본 병합:
    - 세그먼트 MP4 결합(ffmpeg concat) 후 임시 세그먼트 파일 즉시 삭제
    - 3개국(es, pt-BR, ja) .srt 타임코드 누적 오프셋(ms) 병합 -> captions.insert 3회만 호출
@@ -24,6 +24,7 @@ YouTube 포착 영상 전용 6시간 마감 합본(최대 4종목) 및 초과분
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -51,7 +52,7 @@ from mla_audio_builder import build_srt_text_from_segments
 from video_assets_3d import probe_audio_duration_sec
 
 YT_CAPTURE_QUEUE_FILE = os.path.join("state", "yt_capture_queue.json")
-YT_CAPTURE_MAX_BATCH_SIZE = 4
+YT_CAPTURE_MAX_BATCH_SIZE = 6
 YT_CAPTURE_PROCESSED_HISTORY_MAX = 300
 
 _SRT_TIME_RE = re.compile(
@@ -773,7 +774,12 @@ def run_capture_batch(
             window_label=win_label,
         )
         lead_sym = pack_meta_items[0]["symbol"] if len(pack_meta_items) == 1 else f"PACK{len(pack_meta_items)}_{'_'.join(b for b, _ in seg_specs)}"
-        upload_key = f"CAPTURE_{slot_key}_{'_'.join(completed_ids[:4])}"[:120]
+        raw_upload_key = f"CAPTURE_{slot_key}_{'_'.join(completed_ids)}"
+        if len(raw_upload_key) > 120:
+            key_hash = hashlib.sha1("|".join(completed_ids).encode("utf-8")).hexdigest()[:8]
+            upload_key = f"{raw_upload_key[:111]}_{key_hash}"
+        else:
+            upload_key = raw_upload_key
         payload = build_youtube_meta_i18n_json_payload(
             upload_key=upload_key,
             symbol=lead_sym,
@@ -842,8 +848,8 @@ def run_capture_batch(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="6-Hour YouTube Capture Pack Batch Uploader (Max 4 Coins FIFO)")
-    parser.add_argument("--max-items", type=int, default=YT_CAPTURE_MAX_BATCH_SIZE, help="Max coins per pack (default 4)")
+    parser = argparse.ArgumentParser(description="6-Hour YouTube Capture Pack Batch Uploader (Max 6 Coins FIFO)")
+    parser.add_argument("--max-items", type=int, default=YT_CAPTURE_MAX_BATCH_SIZE, help="Max coins per pack (default 6)")
     parser.add_argument("--force-enable", action="store_true", help="Force-enable YouTube API upload (for isolated test)")
     parser.add_argument("--synthetic", action="store_true", help="Allow synthetic candles if exchange fetch unavailable")
     args = parser.parse_args()

@@ -38,8 +38,8 @@ def _make_item(sym: str, ts: int, price: float = 1.0):
 
 
 class TestYouTubeCaptureQueue(unittest.TestCase):
-    def test_1_fifo_selection_and_rollover_0_1_4_6(self):
-        """1) 0 / 1 / 4 / 6종목 입력 시 스킵 / 1편(1종목) / 1편(4종목) / 앞 4종목 + 뒤 2종목 이월 검증."""
+    def test_1_fifo_selection_and_rollover_0_1_6_8(self):
+        """1) 0 / 1 / 6 / 8종목 입력 시 스킵 / 1편(1종목) / 1편(6종목) / 앞 6종목 + 뒤 2종목 이월 검증."""
         empty_state = {"tracked": {}, "signal_episodes": {}}
 
         # 0종목 -> 스킵
@@ -54,34 +54,34 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in s1["selected"]], ["RUNEUSDT"])
         self.assertEqual(len(s1["remaining"]), 0)
 
-        # 4종목 -> 1편(4종목)
-        syms4 = ["RUNEUSDT", "SOLUSDT", "SUIUSDT", "ARBUSDT"]
-        q4 = {"items": [_make_item(s, base_ts + i * 60) for i, s in enumerate(syms4)], "processed_ids": []}
-        s4 = ycb.select_batch_from_queue(q4, empty_state)
-        self.assertEqual([x["symbol"] for x in s4["selected"]], syms4)
-        self.assertEqual(len(s4["remaining"]), 0)
+        # 6종목 -> 1편(6종목)
+        syms6 = ["RUNEUSDT", "SOLUSDT", "SUIUSDT", "ARBUSDT", "LINKUSDT", "RIVERUSDT"]
+        q6 = {"items": [_make_item(s, base_ts + i * 60) for i, s in enumerate(syms6)], "processed_ids": []}
+        s6 = ycb.select_batch_from_queue(q6, empty_state)
+        self.assertEqual([x["symbol"] for x in s6["selected"]], syms6)
+        self.assertEqual(len(s6["remaining"]), 0)
 
-        # 6종목 -> 앞 4종목 업로드 + 뒤 2종목 다음 시간대 이월 (큐 커밋 후 정확히 2종목 보존)
-        syms6 = ["RUNEUSDT", "SOLUSDT", "SUIUSDT", "ARBUSDT", "APTUSDT", "OPUSDT"]
+        # 8종목 -> 앞 6종목 업로드 + 뒤 2종목 다음 시간대 이월 (큐 커밋 후 정확히 2종목 보존)
+        syms8 = ["RUNEUSDT", "SOLUSDT", "SUIUSDT", "ARBUSDT", "LINKUSDT", "RIVERUSDT", "APTUSDT", "OPUSDT"]
         with tempfile.TemporaryDirectory() as td:
             q_path = os.path.join(td, "yt_capture_queue.json")
-            for i, s in enumerate(syms6):
+            for i, s in enumerate(syms8):
                 ycb.enqueue_capture_item(s, base_ts + i * 60, {"entry_price": 1.0 + i}, queue_path=q_path)
             loaded = ycb.load_capture_queue(q_path)
-            s6 = ycb.select_batch_from_queue(loaded, empty_state)
-            self.assertEqual([x["symbol"] for x in s6["selected"]], syms6[:4])
-            self.assertEqual([x["symbol"] for x in s6["remaining"]], syms6[4:])
+            s8 = ycb.select_batch_from_queue(loaded, empty_state)
+            self.assertEqual([x["symbol"] for x in s8["selected"]], syms8[:6])
+            self.assertEqual([x["symbol"] for x in s8["remaining"]], syms8[6:])
 
             # 업로드 성공 커밋 후 뒤 2종목만 FIFO 순서대로 다음 시간대로 이월
             after = ycb.commit_queue_after_batch(
                 loaded,
-                completed_ids=[x["queue_item_id"] for x in s6["selected"]],
+                completed_ids=[x["queue_item_id"] for x in s8["selected"]],
                 queue_path=q_path,
             )
             self.assertEqual([x["symbol"] for x in after["items"]], ["APTUSDT", "OPUSDT"])
 
     def test_2_sl_invalidated_auto_exclusion_and_backfill(self):
-        """2) 대기 중 손절·무효화된 항목은 렌더링 전 자동 제외되고 다음 대기 종목이 빈자리를 채워 최대 4종목 편성 검증."""
+        """2) 대기 중 손절·무효화된 항목은 렌더링 전 자동 제외되고 다음 대기 종목이 빈자리를 채워 최대 6종목 편성 검증."""
         base_ts = 1797200000
         items = [
             _make_item("RUNEUSDT", base_ts + 0),
@@ -90,7 +90,9 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
             _make_item("INVALUSDT", base_ts + 180),   # 무효화 -> 제외
             _make_item("SUIUSDT", base_ts + 240),
             _make_item("ARBUSDT", base_ts + 300),
-            _make_item("LINKUSDT", base_ts + 360),    # 5번째 유효 종목 -> 이월
+            _make_item("RIVERUSDT", base_ts + 360),
+            _make_item("XDCUSDT", base_ts + 420),
+            _make_item("LINKUSDT", base_ts + 480),    # 7번째 유효 종목 -> 이월
         ]
         merged_state = {
             "tracked": {},
@@ -101,12 +103,17 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
                 f"INVALUSDT_{base_ts + 180}": {"symbol": "INVALUSDT", "created_at": base_ts + 180, "status": "INVALIDATED"},
                 f"SUIUSDT_{base_ts + 240}": {"symbol": "SUIUSDT", "created_at": base_ts + 240, "sl_alerted": False},
                 f"ARBUSDT_{base_ts + 300}": {"symbol": "ARBUSDT", "created_at": base_ts + 300, "sl_alerted": False},
-                f"LINKUSDT_{base_ts + 360}": {"symbol": "LINKUSDT", "created_at": base_ts + 360, "sl_alerted": False},
+                f"RIVERUSDT_{base_ts + 360}": {"symbol": "RIVERUSDT", "created_at": base_ts + 360, "sl_alerted": False},
+                f"XDCUSDT_{base_ts + 420}": {"symbol": "XDCUSDT", "created_at": base_ts + 420, "sl_alerted": False},
+                f"LINKUSDT_{base_ts + 480}": {"symbol": "LINKUSDT", "created_at": base_ts + 480, "sl_alerted": False},
             },
         }
         sel = ycb.select_batch_from_queue({"items": items, "processed_ids": []}, merged_state)
         self.assertEqual([it["symbol"] for it, _ in sel["excluded"]], ["BADSLUSDT", "INVALUSDT"])
-        self.assertEqual([it["symbol"] for it in sel["selected"]], ["RUNEUSDT", "SOLUSDT", "SUIUSDT", "ARBUSDT"])
+        self.assertEqual(
+            [it["symbol"] for it in sel["selected"]],
+            ["RUNEUSDT", "SOLUSDT", "SUIUSDT", "ARBUSDT", "RIVERUSDT", "XDCUSDT"],
+        )
         self.assertEqual([it["symbol"] for it in sel["remaining"]], ["LINKUSDT"])
 
     def test_3_no_ttl_expiry_no_reorder_and_keep_same_symbol_redetection(self):
@@ -354,6 +361,150 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
             # 대기 큐 항목이 유실되지 않고 다음 18:05 KST 슬롯으로 보존됨
             after_q = ycb.load_capture_queue(q_path)
             self.assertEqual([x["symbol"] for x in after_q["items"]], ["RIVERUSDT"])
+
+    def test_7_six_coin_title_multiplier_strip_and_compaction_within_100(self):
+        """7) 6종목 합본 제목 100자 초과 시 1000 등 숫자 배수 접두어 우선 생략 + 필요 시 +N 축약(14개국 전부 <=100자) 검증."""
+        # Case A: 1000/10000 접두어 6종목 -> 숫자 생략만으로 6개 모두 원형 보존 + (6-Coin Pack) 유지
+        mult_syms = ["1000PEPEUSDT", "1000BONKUSDT", "1000FLOKIUSDT", "10000SATSUSDT", "1000RATSUSDT", "1000SHIBUSDT"]
+        items_a = [
+            _make_item(s, 1797200000 + i * 60)["video_payload_ref"] | {"symbol": s, "base_coin": s[:-4], "price": 0.01}
+            for i, s in enumerate(mult_syms)
+        ]
+        ch_a = ycb.build_pack_chapters([(s[:-4], 120.0) for s in mult_syms])
+        active14 = copy_master.get_active_yt_localization_locales("growth")
+        meta_a = copy_master.build_capture_pack_youtube_meta_dict(items_a, ch_a, langs=["en"] + list(active14))
+        en_t_a = meta_a["en"]["title"]
+        self.assertLessEqual(len(en_t_a), 100)
+        self.assertIn("$PEPE · $BONK · $FLOKI · $SATS · $RATS · $SHIB", en_t_a)
+        self.assertNotIn("$1000PEPE", en_t_a)
+        self.assertTrue(en_t_a.endswith("(6-Coin Pack) | B.C.S"))
+        for lc in ["en"] + list(active14):
+            t_loc = meta_a[lc]["title"]
+            self.assertLessEqual(len(t_loc), 100, f"{lc} title exceeded 100 chars: {t_loc}")
+            self.assertTrue(t_loc.endswith("| B.C.S"))
+
+        # Case B: 숫자 생략 후에도 초장문 6종목 -> +N 축약으로 Pack 라벨 손상 없이 14개국 전부 <=100자
+        long_syms = [
+            "1000000BABYDOGEUSDT",
+            "FARTCOINUSDT",
+            "POPCATMEMEUSDT",
+            "VIRTUALPROTOCOLUSDT",
+            "HYPERLIQUIDUSDT",
+            "PENGUCOINUSDT",
+        ]
+        items_b = [
+            _make_item(s, 1797200000 + i * 60)["video_payload_ref"] | {"symbol": s, "base_coin": s[:-4], "price": 1.0}
+            for i, s in enumerate(long_syms)
+        ]
+        meta_b = copy_master.build_capture_pack_youtube_meta_dict(items_b, [], langs=["en"] + list(active14))
+        for lc in ["en"] + list(active14):
+            t_loc = meta_b[lc]["title"]
+            self.assertLessEqual(len(t_loc), 100, f"{lc} ultra-long title exceeded 100 chars: {t_loc}")
+            self.assertTrue(t_loc.endswith("| B.C.S"))
+        self.assertIn("+", meta_b["en"]["title"])
+        self.assertIn("(6-Coin Pack) | B.C.S", meta_b["en"]["title"])
+        # 설명란에는 6개 전체 종목과 해시태그 6개가 그대로 유지됨
+        for s in long_syms:
+            self.assertIn(f"({s})", meta_b["en"]["description"])
+
+    def test_8_alert_x_buttons_reach_profit_without_trailing_and_sl_search_only(self):
+        """8) 도달·익절 알림(트레일링 제외 인용 복사 + X 내 포착글 검색) 및 손절 알림(X 검색 단독) 버튼 검증."""
+        import pandas as pd
+        import position_tracker
+
+        # 검색 URL 생성 검증 (일반 티커 vs 숫자 접두 티커)
+        u_norm = position_tracker.build_x_capture_search_url("RIVERUSDT")
+        self.assertEqual(u_norm, "https://x.com/search?q=from%3ABCS_scanner%20%24RIVER&src=typed_query&f=live")
+        u_num = position_tracker.build_x_capture_search_url("1000PEPEUSDT")
+        self.assertEqual(u_num, "https://x.com/search?q=from%3ABCS_scanner%201000PEPEUSDT&src=typed_query&f=live")
+
+        # x_tweet_url 저장 시 1클릭 인용 URL 자동 승격 검증
+        mk_quote_direct = position_tracker.build_alert_x_reply_markup(
+            "RIVERUSDT",
+            alert_kind="reach_profit",
+            en_quote_text="✅ [TP1 Reached!] $RIVER (RIVERUSDT)",
+            tweet_url="https://x.com/BCS_scanner/status/1234567890",
+        )
+        self.assertEqual(len(mk_quote_direct["inline_keyboard"]), 2)
+        self.assertIn("x.com/intent/post?", mk_quote_direct["inline_keyboard"][1][0]["url"])
+        self.assertIn("status%2F1234567890", mk_quote_direct["inline_keyboard"][1][0]["url"])
+
+        # 실전 position_tracker 평가: TP1 도달 + 최종 익절 마감 vs 손절 마감
+        tp_params = {"tp1_min_pct": 8.0, "tp2_min_pct": 15.0, "tp3_min_pct": 25.0}
+        t0 = 1_800_000_000
+        t0_ms = t0 * 1000
+
+        # (A) TP1 도달 -> 알림 본문은 트레일링 문구 유지, 버튼 원문은 트레일링 제외 + X 검색 버튼 2행
+        it_tp1 = {
+            "symbol": "RIVERUSDT", "track_type": "TRACK_B", "is_long_term": False,
+            "created_at": t0, "entry_price": 1.0,
+            "initial_stop_price": 0.94, "stop_price": 0.94, "sl_pct": 6,
+            "tps": [1.08, 1.15, 1.25], "tp_pcts": [8.0, 15.0, 25.0],
+            "trailing_callback_pct": 11.5,
+        }
+        df1m_tp1 = pd.DataFrame({
+            "timestamp": [t0_ms + 60_000],
+            "open": [1.02], "high": [1.09], "low": [1.01], "close": [1.085], "volume": [100.0],
+        })
+        with (
+            mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", True),
+            mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=None),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_tp1),
+        ):
+            out_tp1 = position_tracker.evaluate_single_tracked_1m("RIVERUSDT", it_tp1, t0 + 120, tp_params)
+        self.assertEqual(len(out_tp1["messages"]), 1)
+        self.assertIn("트레일링", out_tp1["messages"][0])  # 한국어 알림 본문은 그대로 유지!
+        rows_tp1 = out_tp1["message_markups"][0]["inline_keyboard"]
+        self.assertEqual(len(rows_tp1), 2)
+        q_tp1 = rows_tp1[0][0]["copy_text"]["text"]
+        for banned in ("trailing", "trail", "callback", "stop"):
+            self.assertNotIn(banned, q_tp1.lower())
+        self.assertIn("TP1 Reached", q_tp1)
+        self.assertEqual(rows_tp1[1][0]["url"], u_norm)
+
+        # (B) 최종 수익 마감 -> 본문 유지, 복사 원문 트레일링 제외 + X 검색 버튼
+        df1m_exit = pd.DataFrame({
+            "timestamp": [t0_ms + 120_000, t0_ms + 180_000],
+            "open": [1.09, 1.26], "high": [1.30, 1.27], "low": [1.08, 1.14], "close": [1.26, 1.145], "volume": [100.0, 100.0],
+        })
+        with (
+            mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", True),
+            mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=None),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_exit),
+        ):
+            out_win = position_tracker.evaluate_single_tracked_1m("RIVERUSDT", it_tp1, t0 + 300, tp_params)
+        self.assertTrue(it_tp1.get("closed_alerted"))
+        self.assertIn("트레일링", out_win["messages"][-1])
+        rows_win = out_win["message_markups"][-1]["inline_keyboard"]
+        self.assertEqual(len(rows_win), 2)
+        q_win = rows_win[0][0]["copy_text"]["text"]
+        for banned in ("trailing", "trail", "callback", "stop"):
+            self.assertNotIn(banned, q_win.lower())
+        self.assertIn("Take-Profit Closed", q_win)
+        self.assertEqual(rows_win[1][0]["url"], u_norm)
+
+        # (C) 손절 알림 -> 기존 영문 복사 버튼 없이 X 내 포착글 열기 버튼 단독 1개
+        it_sl = {
+            "symbol": "1000PEPEUSDT", "track_type": "TRACK_A", "is_long_term": False,
+            "created_at": t0, "entry_price": 1.0,
+            "initial_stop_price": 0.94, "stop_price": 0.94, "sl_pct": 6,
+            "tps": [1.08, 1.15, 1.25], "tp_pcts": [8.0, 15.0, 25.0],
+        }
+        df1m_sl = pd.DataFrame({
+            "timestamp": [t0_ms + 60_000],
+            "open": [0.99], "high": [0.99], "low": [0.93], "close": [0.935], "volume": [100.0],
+        })
+        with (
+            mock.patch.object(position_tracker.cfg, "USE_SIMPLE_TRAILING_100", True),
+            mock.patch.object(position_tracker, "_fetch_post_candles_no_gap", return_value=None),
+            mock.patch.object(position_tracker, "fetch_verified_1m_klines", return_value=df1m_sl),
+        ):
+            out_sl = position_tracker.evaluate_single_tracked_1m("1000PEPEUSDT", it_sl, t0 + 120, tp_params)
+        self.assertTrue(it_sl.get("sl_alerted"))
+        rows_sl = out_sl["message_markups"][0]["inline_keyboard"]
+        self.assertEqual(len(rows_sl), 1)
+        self.assertNotIn("copy_text", rows_sl[0][0])
+        self.assertEqual(rows_sl[0][0]["url"], u_num)
 
 
 if __name__ == "__main__":

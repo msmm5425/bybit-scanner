@@ -2133,11 +2133,53 @@ def build_youtube_meta_i18n_json_payload(
     }
 
 
+_PACK_MULTIPLIER_PREFIX_RE = re.compile(r"^(?:1000000|100000|10000|1000|100|10|1M)(?=[A-Z])")
+
+
+def _strip_ticker_multiplier_prefix(base_coin):
+    b = str(base_coin or "").upper().strip()
+    if not b:
+        return b
+    stripped = _PACK_MULTIPLIER_PREFIX_RE.sub("", b)
+    return stripped if stripped else b
+
+
+def _format_capture_pack_title(bases, title_suffix, max_len=UPLOAD_TITLE_MAX_LEN):
+    """
+    합본(2~6종목) YouTube 제목 100자 이내 안전 조립기:
+    1) 원형 티커 전체("$A · $B · ..." + suffix)가 100자 이하이면 원형 100% 유지
+    2) 100자 초과 시 1000/10000/1000000/1M 등 숫자 배수 접두어 생략("$1000PEPE" -> "$PEPE") 후 재조합
+    3) 그래도 100자 초과 시 suffix("(6-Coin Pack) | B.C.S")를 온전히 보존하면서 앞 k개 티커 + "+N" 축약
+    """
+    raw_list = [str(b or "").upper().strip() for b in (bases or []) if str(b or "").strip()]
+    if not raw_list:
+        return clamp_upload_title(f"{BRAND_NAME} Live Detections", max_len)
+    sfx = str(title_suffix or "")
+    cand1 = f"{' · '.join(f'${b}' for b in raw_list)}{sfx}"
+    if len(cand1) <= max_len:
+        return cand1
+
+    compact_list = [_strip_ticker_multiplier_prefix(b) for b in raw_list]
+    cand2 = f"{' · '.join(f'${b}' for b in compact_list)}{sfx}"
+    if len(cand2) <= max_len:
+        return cand2
+
+    for k in range(len(compact_list) - 1, 0, -1):
+        rem = len(compact_list) - k
+        head = " · ".join(f"${b}" for b in compact_list[:k]) + f" +{rem}"
+        cand3 = f"{head}{sfx}"
+        if len(cand3) <= max_len:
+            return cand3
+
+    return clamp_upload_title(f"${compact_list[0]} +{max(1, len(compact_list) - 1)}{sfx}", max_len)
+
+
 def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, window_label=""):
     """
-    6시간 마감 합본(1~4종목) YouTube 다국어 제목·설명 빌더 (14개국 growth / 9개국 revenue · 한국어 차단).
+    6시간 마감 합본(1~6종목) YouTube 다국어 제목·설명 빌더 (14개국 growth / 9개국 revenue · 한국어 차단).
     - 1종목: 기존 단편 포착 제목·설명 포맷 100% 유지
-    - 2~4종목: 앞부분에 모든 티커 간결 노출 ($RUNE · $SOL · $SUI · $ARB Live Detections (4-Coin Pack) | B.C.S)
+    - 2~6종목: 앞부분에 티커 노출 ($RUNE · $SOL · ... Live Detections (N-Coin Pack) | B.C.S)
+      (100자 초과 시 1000 등 숫자 접두어 우선 생략 + 필요 시 "+N" 안전 축약으로 뒤쪽 Pack 라벨 보존)
       + 실제 구간 누적 챕터 타임스탬프(00:00 $RUNE, 02:23 $SOL ...) 전 언어 공통 삽입.
     """
     items = list(pack_items or [])
@@ -2152,8 +2194,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
 
     n = len(items)
     bases = [_base_coin(it.get("base_coin") or it.get("symbol")) for it in items]
-    tickers_dot = " · ".join(f"${b}" for b in bases)
-    tickers_hash = " ".join(f"#{b}" for b in bases[:4])
+    tickers_hash = " ".join(f"#{b}" for b in bases[:6])
     ch_lines = "\n".join(
         f"{_fmt_timestamp(c.get('t', 0))} {str(c.get('label', '') or c.get('label_en', '')).strip()}"
         for c in (pack_chapters or [])
@@ -2171,9 +2212,10 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
     win_tag = f" [{window_label}]" if window_label else ""
 
     # 각 언어별 핵심 문구 (티커·수치·타임스탬프·@BCS_scanner 원형 보존, 팁 0%, NFA 필수)
+    # 튜플 첫 번째 항목은 티커 뒤에 붙는 제목 suffix (100자 초과 시 _format_capture_pack_title로 숫자 생략·축약 처리)
     locale_copy = {
         "en": (
-            f"{tickers_dot} Live Detections ({n}-Coin Pack) | {BRAND_NAME}",
+            f" Live Detections ({n}-Coin Pack) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-Coin Live Scanner Pack{win_tag}",
             "Watch each coin's real-time detection zone, invalidation level, and TP1-TP5 reference map inside!",
             "Chapters",
@@ -2182,7 +2224,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Crypto", "Bybit", "Altcoins", "CryptoScanner", BRAND_NAME],
         ),
         "es": (
-            f"{tickers_dot} Detecciones en Vivo (Pack {n} Monedas) | {BRAND_NAME}",
+            f" Detecciones en Vivo (Pack {n} Monedas) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pack de {n} Detecciones en Vivo{win_tag}",
             "¡Consulta en este video la zona de detección, SL y mapa TP1-TP5 de cada moneda!",
             "Capítulos",
@@ -2191,7 +2233,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Cripto", "Bybit", "Altcoins", BRAND_NAME],
         ),
         "pt_br": (
-            f"{tickers_dot} Detecções ao Vivo (Pack {n} Moedas) | {BRAND_NAME}",
+            f" Detecções ao Vivo (Pack {n} Moedas) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pack de {n} Detecções ao Vivo{win_tag}",
             "Confira neste vídeo a zona de detecção, SL e mapa TP1-TP5 de cada ativo!",
             "Capítulos",
@@ -2200,7 +2242,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Cripto", "Bybit", "Altcoins", BRAND_NAME],
         ),
         "ja": (
-            f"{tickers_dot} スキャナー検出まとめ ({n}銘柄パック) | {BRAND_NAME}",
+            f" スキャナー検出まとめ ({n}銘柄パック) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}銘柄リアルタイム検出パック{win_tag}",
             "各銘柄の検出価格帯・無効化ライン(SL)・TP1〜TP5参考マップを動画本編でご確認ください！",
             "チャプター",
@@ -2209,7 +2251,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["仮想通貨", "バイビット", "アルトコイン", BRAND_NAME],
         ),
         "de": (
-            f"{tickers_dot} Live-Scanner-Signale ({n}-Coin-Paket) | {BRAND_NAME}",
+            f" Live-Scanner-Signale ({n}-Coin-Paket) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-Coin Live-Scanner-Paket{win_tag}",
             "Sieh dir für jeden Coin die Erkennungszone, SL und die TP1-TP5-Referenzkarte im Video an!",
             "Kapitel",
@@ -2218,7 +2260,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Krypto", "Bybit", "Altcoins", BRAND_NAME],
         ),
         "fr": (
-            f"{tickers_dot} Détections Live (Pack {n} Cryptos) | {BRAND_NAME}",
+            f" Détections Live (Pack {n} Cryptos) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pack de {n} Détections Live{win_tag}",
             "Découvrez dans cette vidéo la zone de détection, le SL et la carte TP1-TP5 de chaque crypto !",
             "Chapitres",
@@ -2227,7 +2269,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Crypto", "Bybit", "Altcoins", BRAND_NAME],
         ),
         "it": (
-            f"{tickers_dot} Rilevamenti Live (Pack {n} Coin) | {BRAND_NAME}",
+            f" Rilevamenti Live (Pack {n} Coin) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pack Live da {n} Coin{win_tag}",
             "Guarda nel video la zona di rilevamento, lo SL e la mappa TP1-TP5 per ciascun asset!",
             "Capitoli",
@@ -2236,7 +2278,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Crypto", "Bybit", "Altcoin", BRAND_NAME],
         ),
         "nl": (
-            f"{tickers_dot} Live Detecties ({n}-Coin Pakket) | {BRAND_NAME}",
+            f" Live Detecties ({n}-Coin Pakket) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-Coin Live Scannerpakket{win_tag}",
             "Bekijk in deze video de detectiezone, SL en het TP1-TP5-overzicht voor elke coin!",
             "Hoofdstukken",
@@ -2245,7 +2287,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Crypto", "Bybit", "Altcoins", BRAND_NAME],
         ),
         "pl": (
-            f"{tickers_dot} Wykrycia Live (Pakiet {n} Monet) | {BRAND_NAME}",
+            f" Wykrycia Live (Pakiet {n} Monet) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Pakiet {n} Wykryć Live{win_tag}",
             "Sprawdź w materiale strefę wykrycia, SL oraz mapę poziomów TP1-TP5 dla każdej monety!",
             "Rozdziały",
@@ -2254,7 +2296,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Krypto", "Bybit", "Altcoins", BRAND_NAME],
         ),
         "ar": (
-            f"{tickers_dot} رصد مباشر (باقة {n} عملات) | {BRAND_NAME}",
+            f" رصد مباشر (باقة {n} عملات) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — باقة رصد مباشر لـ {n} عملات{win_tag}",
             "شاهد داخل الفيديو منطقة الرصد ووقف الخسارة وخريطة مستويات TP1-TP5 لكل عملة!",
             "الفصول",
@@ -2263,7 +2305,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["كريبتو", "بايبت", "عملات_رقمية", BRAND_NAME],
         ),
         "id": (
-            f"{tickers_dot} Deteksi Live (Paket {n} Koin) | {BRAND_NAME}",
+            f" Deteksi Live (Paket {n} Koin) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Paket Deteksi Live {n} Koin{win_tag}",
             "Lihat zona deteksi, SL, dan peta referensi TP1-TP5 untuk setiap koin di dalam video!",
             "Bab",
@@ -2272,7 +2314,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Kripto", "Bybit", "Altcoin", BRAND_NAME],
         ),
         "hi": (
-            f"{tickers_dot} लाइव डिटेक्शन ({n}-कॉइन पैक) | {BRAND_NAME}",
+            f" लाइव डिटेक्शन ({n}-कॉइन पैक) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-कॉइन लाइव स्कैनर पैक{win_tag}",
             "इस वीडियो में प्रत्येक कॉइन का डिटेक्शन ज़ोन, SL और TP1-TP5 रेफरेंस मैप देखें!",
             "अध्याय",
@@ -2281,7 +2323,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Crypto", "Bybit", "Altcoins", BRAND_NAME],
         ),
         "ru": (
-            f"{tickers_dot} Сигналы Live (Пакет {n} монет) | {BRAND_NAME}",
+            f" Сигналы Live (Пакет {n} монет) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Пакет из {n} сигналов Live{win_tag}",
             "Смотрите в видео зону обнаружения, уровень SL и карту ориентиров TP1-TP5 по каждой монете!",
             "Таймкоды",
@@ -2290,7 +2332,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Крипто", "Bybit", "Альткоины", BRAND_NAME],
         ),
         "uk": (
-            f"{tickers_dot} Сигнали Live (Пакет {n} монет) | {BRAND_NAME}",
+            f" Сигнали Live (Пакет {n} монет) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — Пакет із {n} сигналів Live{win_tag}",
             "Дивіться у відео зону виявлення, рівень SL та карту орієнтирів TP1-TP5 для кожної монети!",
             "Розділи",
@@ -2299,7 +2341,7 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
             bases + ["Крипто", "Bybit", "Альткоїни", BRAND_NAME],
         ),
         "bn": (
-            f"{tickers_dot} লাইভ ডিটেকশন ({n}-কয়েন প্যাক) | {BRAND_NAME}",
+            f" লাইভ ডিটেকশন ({n}-কয়েন প্যাক) | {BRAND_NAME}",
             f"🔺 {BRAND_FULL} ({BRAND_NAME}) — {n}-কয়েন লাইভ স্ক্যানার প্যাক{win_tag}",
             "এই ভিডিওতে প্রতিটি কয়েনের ডিটেকশন জোন, SL এবং TP1-TP5 রেফারেন্স ম্যাপ দেখুন!",
             "অধ্যায়",
@@ -2316,7 +2358,8 @@ def build_capture_pack_youtube_meta_dict(pack_items, pack_chapters, langs=None, 
         ikey = yt_bcp47_to_internal_key(raw_l)
         if is_blocked_yt_locale(ikey):
             continue
-        t_tpl, hdr, cta, ch_hdr, htags, disc, tags = locale_copy.get(ikey) or locale_copy["en"]
+        t_sfx, hdr, cta, ch_hdr, htags, disc, tags = locale_copy.get(ikey) or locale_copy["en"]
+        t_tpl = _format_capture_pack_title(bases, t_sfx, max_len=UPLOAD_TITLE_MAX_LEN)
         ch_blk = f"{ch_hdr}:\n{ch_lines}\n\n" if ch_lines else ""
         desc = f"{hdr}\n\n{summary_block}\n\n{cta}\n\n{ch_blk}{YOUTUBE_SOCIAL_LINKS_EN}\n\n{htags}\n\n{disc}"
         assert_zero_tip_text(t_tpl)

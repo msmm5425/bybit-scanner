@@ -1,4 +1,4 @@
-name: YouTube 6H Capture Pack Batch (Max 4 Coins FIFO)
+name: YouTube 6H Capture Pack Batch (Max 6 Coins FIFO)
 run-name: YouTube 6H Capture Pack Batch [${{ github.event_name == 'workflow_dispatch' && (inputs.trigger_source || 'manual') || github.event_name }}]
 
 on:
@@ -12,9 +12,9 @@ on:
         default: false
         type: boolean
       max_items:
-        description: '최대 합본 종목 수 (기본 4)'
+        description: '최대 합본 종목 수 (기본 6)'
         required: false
-        default: '4'
+        default: '6'
         type: string
       trigger_source:
         description: '트리거 출처 (manual: 즉시 실행 / external_cron: 6시간 KST 슬롯 중복 차단 적용)'
@@ -61,7 +61,7 @@ jobs:
     needs: gate
     if: ${{ needs.gate.outputs.should_run == 'true' && (inputs.yt_upload_test == true || vars.YT_AUTO_UPLOAD_ENABLED == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -155,14 +155,14 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          MAX_ITEMS_IN: ${{ inputs.max_items || '4' }}
+          MAX_ITEMS_IN: ${{ inputs.max_items || '6' }}
           YT_UPLOAD_TEST: ${{ inputs.yt_upload_test || false }}
         run: |
           EXTRA=""
           if [ "$YT_UPLOAD_TEST" = "true" ]; then
             EXTRA="--force-enable"
           fi
-          python youtube_capture_batch.py --max-items "${MAX_ITEMS_IN:-4}" $EXTRA
+          python youtube_capture_batch.py --max-items "${MAX_ITEMS_IN:-6}" $EXTRA
 
       - name: Sync queue & quota state (only if changed)
         if: always()
