@@ -697,10 +697,11 @@ def upload_from_meta_json(
                 f"uploads={q_state['uploads']}/{max_uploads}, units={q_state['general_units']}/{max_units})"
             )
             result.update({"skipped": True, "fallback": True, "reason": reason_msg})
+            disp_sym_limit = "BCS_TOP4" if str(symbol).strip().upper() == "BCS_TOP3" else symbol
             _send_yt_telegram_report(
-                f"⚠️ <b>[YouTube 자동 업로드 일일 한도 도달 · 수동 폴백]</b> ({symbol})\n"
+                f"⚠️ <b>[YouTube 자동 업로드 일일 한도 도달 · 수동 폴백]</b> ({disp_sym_limit})\n"
                 f"• PT 기준 누적: 전체 {q_state['uploads']}/{max_uploads}편 (포착 합본 {q_state['capture_uploads']}/{max_capture_uploads}편) · 공용 풀 {q_state['general_units']}/{YT_GENERAL_DAILY_POOL}유닛\n"
-                f"• 수익 TOP 3 · 주간 결산 전용 버퍼 보존 및 기존 수동 패키지로 안전 전환합니다.",
+                f"• 수익 TOP 4 · 주간 결산 전용 버퍼 보존 및 기존 수동 패키지로 안전 전환합니다.",
                 notif_mod=notif_mod,
             )
             return result
@@ -941,8 +942,9 @@ def upload_from_meta_json(
             warn_line += f"\n• ⚠️ 미등록 자막: {', '.join(captions_fail)}"
         if result["warnings"]:
             warn_line += f"\n• ⚠️ 참고 경고: {'; '.join(result['warnings'][:3])}"
+        disp_sym_done = "BCS_TOP4" if str(symbol).strip().upper() == "BCS_TOP3" else symbol
         report_html = (
-            f"✅ <b>[YouTube API 자동 업로드 완료 · {symbol}]</b>\n"
+            f"✅ <b>[YouTube API 자동 업로드 완료 · {disp_sym_done}]</b>\n"
             f"• 영상 URL: {result['video_url']}\n"
             f"• 공개 상태: <code>{privacy_status}</code> | 썸네일: {'등록' if result['thumbnail_set'] else '미등록'}\n"
             f"• 스튜디오 언어/자동더빙 검토(한국어 미게시 확인): {result['studio_translations_url']}\n"

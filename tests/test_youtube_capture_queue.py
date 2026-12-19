@@ -265,8 +265,11 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
             self.assertFalse(res_cap["ok"])
             self.assertTrue(res_cap["fallback"])
             self.assertIn("capture=4/4", res_cap["reason"])
+            limit_msg = fake_ntf.send_telegram_single.call_args[0][0]
+            self.assertIn("수익 TOP 4", limit_msg)
+            self.assertNotIn("TOP 3", limit_msg)
 
-            # 반면 수익 TOP 3 리포트(upload_category='report')는 잔여 버퍼(4 < 7, 5000+1300 <= 9200)로 정상 허용!
+            # 반면 수익 TOP 4 리포트(upload_category='report')는 잔여 버퍼(4 < 7, 5000+1300 <= 9200)로 정상 허용!
             rep_json = os.path.join(td, "rep1.json")
             copy_master.write_youtube_meta_i18n_json(
                 {
@@ -312,6 +315,9 @@ class TestYouTubeCaptureQueue(unittest.TestCase):
             self.assertEqual(res_rep["video_id"], "REP_VID_777")
             self.assertEqual(res_rep["daily_uploads"], 5)
             self.assertEqual(res_rep["daily_capture_uploads"], 4)  # 리포트는 capture 카운터 미증가
+            done_msg = fake_ntf.send_telegram_single.call_args[0][0]
+            self.assertIn("BCS_TOP4", done_msg)
+            self.assertNotIn("BCS_TOP3", done_msg)
 
     def test_6_same_6h_kst_slot_dedup_guard(self):
         """6) 동일 6시간 KST 마감 슬롯(00/06/12/18 KST) 중복 실행 시 렌더링·업로드 없이 스킵 & 대기 큐 보존 검증."""

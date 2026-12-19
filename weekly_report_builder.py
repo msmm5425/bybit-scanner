@@ -2956,9 +2956,10 @@ def generate_weekly_report(
                     if srt_map_in.get(ik_s) and os.path.exists(srt_map_in[ik_s]):
                         yt_srt_map[bcp_s] = srt_map_in[ik_s]
                 yt_thumb_p = thumb_path if (thumb_path and os.path.exists(thumb_path)) else str(((mla_res or {}).get("thumb_files") or {}).get("en") or "")
+                yt_display_tag = "TOP4" if m == "top3" else m.upper()
                 yt_payload = build_youtube_meta_i18n_json_payload(
                     upload_key=f"{m.upper()}_{day_tag}_report",
-                    symbol=f"BCS_{m.upper()}",
+                    symbol=f"BCS_{yt_display_tag}",
                     video_path=en_mp4_p,
                     thumbnail_path=yt_thumb_p,
                     meta_by_lang=yt_meta_all,
