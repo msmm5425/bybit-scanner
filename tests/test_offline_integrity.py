@@ -2673,6 +2673,15 @@ class TestOfflineIntegrity(unittest.TestCase):
                 self.assertEqual(set(x_rep_map.keys()), {"en"})
                 self.assertLessEqual(copy_master.count_hashtags(x_rep_map["en"]), 2)
                 mla_audio_builder.assert_zero_tip_text(x_rep_map["en"])
+                self.assertNotIn("TP3", x_rep_map["en"])
+                if r_mode == "top3":
+                    self.assertIn("TOP 4 PEAK Runners", x_rep_map["en"])
+                    self.assertNotIn("Weekly", x_rep_map["en"])
+                    self.assertIn("Exact scanner detection reasons are revealed in the full video!", x_rep_map["en"])
+                    self.assertIn("Did you find these scanner outputs helpful?", x_rep_map["en"])
+                else:
+                    self.assertIn("Monday Review", x_rep_map["en"])
+                    self.assertIn("exact scanner detection reasons", x_rep_map["en"])
 
                 # 통일 영문 하트 황소봇 썸네일 HTML 및 bed_wav 재사용 8개국 더빙/9개국 메타 MLA 팩 검증
                 for lcode in ("en", "ja", "de", "zh_tw", "es", "ar", "fr", "ru", "pt_br"):
@@ -3863,6 +3872,9 @@ class TestOfflineIntegrity(unittest.TestCase):
         top3_meta = copy_master.build_report_youtube_meta_dict(long_bundle_top3, mode="top3")
         for lk, blk in top3_meta.items():
             self.assertLessEqual(len(blk["title"]), 100, f"top3 {lk} > 100: {blk['title']}")
+            self.assertNotIn("TP3", blk["title"], f"top3 {lk} title has TP3: {blk['title']}")
+            self.assertNotIn("TP3", blk["description"], f"top3 {lk} desc has TP3")
+        self.assertNotIn("週間レビュー", top3_meta["ja"]["tags"])
         self.assertIn("TOP 4", top3_meta["en"]["title"])
         self.assertIn("First Revealed", top3_meta["en"]["title"])
         copy_pl4 = copy_master.build_report_copy_payload("top3", long_bundle_top3)

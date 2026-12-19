@@ -1078,7 +1078,7 @@ def _chapter_label_for_pick(prefix, pick):
     peak = to_float(pick.get("peak_pct"), 0.0)
     stage = _resolve_pick_tp_stage(pick)
     if stage >= 3:
-        return f"{prefix} {base} Replay & TP3 Condition Reveal"
+        return f"{prefix} {base} Replay & TP3 Peak (+{peak:.1f}%)"
     if stage == 2:
         return f"{prefix} {base} Replay & TP2 Peak (+{peak:.1f}%)"
     if stage == 1:
@@ -1736,7 +1736,7 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
         ),
         "beforeLbl": "BEFORE DETECTION · ORIGINAL CHART" if is_en else "포착 당시 BEFORE · 차트 원형",
         "replayHdr": "LIVE CANDLE REPLAY" if is_en else "실전 캔들 리플레이",
-        "revealHdr": "TP3 CONDITION REVEALED" if is_en else "TP3 포착 조건 최초 공개",
+        "revealHdr": "SCANNER DETECTION REASONS" if is_en else "스캐너 감지 사유 공개",
         "missedHdr": "REGRET SL · 24H POST-PATH" if is_en else "아쉬운 손절 · 사후 24H 추적",
         "lessonHdr": "24H POSTMORTEM LESSON" if is_en else "24시간 사후 부검 교훈",
         "tfSuffix": " CANDLES" if is_en else " 시간봉",
@@ -1745,20 +1745,20 @@ def render_weekly_report_html(bundle, coin_chart_payloads, lang="en"):
         "stratFired": "Strategy Signal Fired" if is_en else "스캐너 포착 발동",
         "stratInv": "Strategy Invalidation" if is_en else "전략 무효화 기준",
         "tp1Ref": "1st Reference Level" if is_en else "1차 목표 저항",
-        "tp3Gate": "Condition Reveal Gate" if is_en else "포착 조건 해금선",
+        "tp3Gate": "3rd Reference Target" if is_en else "3차 목표 저항",
         "unlocksRep": "Unlocks in Replay" if is_en else "실전 리플레이에서 공개",
         "liveGain": "LIVE GAIN FROM DETECTION" if is_en else "감지 후 실시간 상승폭",
         "entryInvFix": "Entry & Invalidation Fixed" if is_en else "감지가 · 손절선 고정",
         "tp1Clear": "15m/1H Swing Cleared" if is_en else "1차 저항 돌파",
         "tp2Clear": "1H Volume Node Cleared" if is_en else "2차 핵심 매물대 돌파",
-        "tp3Unlock": "Unlocking Secret Triggers!" if is_en else "3차 돌파 · 조건 해금!",
+        "tp3Unlock": "3rd Resistance Cleared!" if is_en else "3차 저항 돌파!",
         "realPeak": "Realized Cycle High" if is_en else "최고 도달 고점",
-        "tp3RevPeak": "TP3 REVEAL · PEAK GAIN" if is_en else "TP3 조건 공개 · 최고 상승",
+        "tp3RevPeak": "SCANNER REASONS · PEAK GAIN" if is_en else "감지 사유 · 최고 상승",
         "noTp1RevPeak": "PEAK · CLOSED SHORT OF TP1" if is_en else "최고 달성 · TP1 미도달 종료",
         "volOiLbl": "Volume Spike & OI Share" if is_en else "거래량 배수 · OI 비중",
         "k2Fallback": "Orderflow Delta Confirmed" if is_en else "수급 델타·체결 강도 일치",
         "k3Fallback": "Low-Overheat Entry Structure" if is_en else "비과열 초응축 타점 일치",
-        "rfcWinKicker": "🔓 TP3 REACHED · SCANNER CONDITIONS REVEALED" if is_en else "🔓 TP3 달성 · 스캐너 실제 포착 조건 최초 공개",
+        "rfcWinKicker": "🔓 SCANNER DETECTION REASONS REVEALED" if is_en else "🔓 스캐너 감지 사유 공개",
         "volWord": "Vol Spike " if is_en else "거래량 ",
         "volUnit": "x · OI Ratio " if is_en else "배 · OI 비중 ",
         "peakWord": "% · Peak +" if is_en else "% · 최고 +",

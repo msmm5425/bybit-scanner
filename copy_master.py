@@ -401,7 +401,7 @@ def clamp_upload_title(title, max_len=UPLOAD_TITLE_MAX_LEN):
         (" & 2 Regret Stops ", " & 2 Regret SL "),
         (" & 2 Regret SL ", " & 2 SL "),
         (" · Conditions First Revealed", " · First Revealed"),
-        (" · Conditions Revealed", " · TP3 Revealed"),
+        (" · Conditions Revealed", " · Reasons Revealed"),
     ):
         if len(s) <= limit:
             break
@@ -1569,8 +1569,8 @@ def build_report_x_copy_v2(mode, bundle):
         p_txt = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} +{to_float(p.get('peak_pct')):.1f}%" for p in picks) or "$ALT"
         first_tag = _normalize_hashtag_token(picks[0].get("base_coin") or picks[0].get("symbol")) if picks else "#Altcoins"
         x_en = (
-            f"🏆 Weekly TOP 4 PEAK Runners: {p_txt}\n\n"
-            "Exact scanner conditions unlocked as each coin breaks TP3 in the full video!\n"
+            f"🏆 TOP 4 PEAK Runners: {p_txt}\n\n"
+            "Exact scanner detection reasons are revealed in the full video!\n"
             "Did you find these scanner outputs helpful?\n\n"
             f"{first_tag} #Crypto\n\n"
             f"{X_DISCLAIMER_EN_COPY}"
@@ -1582,7 +1582,7 @@ def build_report_x_copy_v2(mode, bundle):
         m2 = " | ".join(f"${_base_coin(p.get('base_coin') or p.get('symbol'))} {to_float(p.get('sl_pct')):.1f}%" for p in m2_list)
         x_en = (
             f"📊 Monday Review — TOP 2 ({t2}) & 2 Regret Stops ({m2})\n\n"
-            "Live candle replay, TP3 condition reveal & 24H postmortem path inside!\n"
+            "Live candle replay, exact scanner detection reasons & 24H postmortem path inside!\n"
             "Did you find these scanner outputs helpful?\n\n"
             "#Crypto #Altcoin\n\n"
             f"{X_DISCLAIMER_EN_COPY}"
@@ -1661,8 +1661,8 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK Showcase ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"Watch the live Bybit candle replay past TP1-TP3 and the exact scanner conditions unlocked when each target breaks TP3!\n"
-                    f"Subscribe and turn on notifications for the next breakout scan.\n\n"
+                    f"Watch the live Bybit candle replay and exact scanner detection reasons revealed in the full video!\n"
+                    f"Did you find these scanner outputs helpful? Subscribe and turn on notifications for the next breakout scan.\n\n"
                     + (f"Chapters:\n{ts_lines}\n\n" if ts_lines else "")
                     + f"{YOUTUBE_SOCIAL_LINKS_EN}\n\n"
                     + "#Crypto #Altcoins #Bybit #CryptoScanner #ChartReplay #BCS\n\n"
@@ -1672,12 +1672,12 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "ko": {
                 "locale": "ko-KR", "yt_code": "ko",
-                "title": f"TOP 4 최고점 달성 ({syms_pct_int}) · 스캐너 감지 조건 최초 공개 | {BRAND_NAME}",
+                "title": f"TOP 4 최고점 달성 ({syms_pct_int}) · 스캐너 감지 사유 공개 | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — 실전 TOP 4 최고점 달성 ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"TP1~TP3 실전 바이비트 캔들 리플레이와 TP3 돌파 시 최초 공개되는 스캐너 감지 조건을 확인하세요!\n"
-                    f"구독과 알림 설정으로 다음 실시간 스캔을 받아보세요.\n\n"
+                    f"실전 바이비트 캔들 리플레이와 정확한 스캐너 감지 사유가 영상에서 공개됩니다!\n"
+                    f"이 스캐너 출력이 도움이 되셨나요? 구독과 알림 설정으로 다음 실시간 스캔을 받아보세요.\n\n"
                     + (f"타임라인:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#바이비트 #알트코인 #TOP4 #퀀트스캐너 #실전복기 #BCS\n\n"
                     f"본 계정의 감지가격·SL·참고 저항선(TP)은 알고리즘 스캐너 출력 결과이며 투자 권유나 수익 보장이 아닙니다(NFA). {WATERMARK_HANDLE}"
@@ -1686,26 +1686,26 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "ja": {
                 "locale": "ja-JP", "yt_code": "ja",
-                "title": f"TOP 4 最高値達成 ({syms_pct_int}) · スキャナー検出条件を初公開 | {BRAND_NAME}",
+                "title": f"TOP 4 最高値達成 ({syms_pct_int}) · スキャナー検出理由を公開 | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — 実績 TOP 4 ハイライト ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"TP1〜TP3の実戦バイビット足リプレイと、TP3突破時に初公開されるスキャナー検出条件をご確認ください！\n"
-                    f"チャンネル登録と通知オンで次のブレイクアウト検出をお見逃しなく。\n\n"
+                    f"実戦バイビット足リプレイと正確なスキャナー検出理由を動画で公開しています！\n"
+                    f"このスキャナー出力は役に立ちましたか？チャンネル登録と通知オンで次のブレイクアウト検出をお見逃しなく。\n\n"
                     + (f"チャプター:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#仮想通貨 #バイビット #アルトコイン #TOP4 #チャート分析 #BCS\n\n"
                     f"本アカウントの検出価格・SL・参考抵抗線(TP)はアルゴリズム出力データであり投資助言や収益保証ではありません(NFA)。{WATERMARK_HANDLE}"
                 ),
-                "tags": ["仮想通貨", "バイビット", "アルトコイン", "週間レビュー", BRAND_NAME],
+                "tags": ["仮想通貨", "バイビット", "アルトコイン", "チャート分析", BRAND_NAME],
             },
             "de": {
                 "locale": "de-DE", "yt_code": "de",
-                "title": f"TOP 4 PEAK ({syms_pct_int}) · Scanner-Bedingungen enthüllt | {BRAND_NAME}",
+                "title": f"TOP 4 PEAK ({syms_pct_int}) · Scanner-Gründe enthüllt | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK Showcase ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"Sieh dir das Live-Bybit-Kerzen-Replay durch TP1-TP3 und die exakten Scanner-Bedingungen an, die ab TP3 erstmals enthüllt werden!\n"
-                    f"Abonniere und aktiviere die Glocke für den nächsten Breakout-Scan.\n\n"
+                    f"Sieh dir das Live-Bybit-Kerzen-Replay und die genauen Scanner-Erkennungsgründe im vollständigen Video an!\n"
+                    f"Fandest du diese Scanner-Ausgaben hilfreich? Abonniere und aktiviere die Glocke für den nächsten Scan.\n\n"
                     + (f"Kapitel:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Krypto #Altcoins #Bybit #Top4 #ChartReplay #BCS\n\n"
                     f"Alle Angaben sind reine Scanner-Datenausgaben und keine Anlageberatung oder Gewinngarantie (NFA). {WATERMARK_HANDLE}"
@@ -1714,12 +1714,12 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "zh_tw": {
                 "locale": "zh-TW", "yt_code": "zh-TW",
-                "title": f"TOP 4 飆漲高點 ({syms_pct_int}) · 掃描器偵測條件首度公開 | {BRAND_NAME}",
+                "title": f"TOP 4 飆漲高點 ({syms_pct_int}) · 掃描器偵測原因公開 | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — 實戰 TOP 4 高點精選 ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"完整觀看 Bybit 即時 K 線回放突破 TP1-TP3，以及達成 TP3 時首度公開的掃描器關鍵偵測條件！\n"
-                    f"訂閱頻道並開啟小鈴鐺，第一時間追蹤下次突破掃描。\n\n"
+                    f"完整觀看 Bybit 即時 K 線回放，影片中將公開精準的掃描器偵測原因！\n"
+                    f"這份掃描器輸出對您有幫助嗎？訂閱頻道並開啟小鈴鐺，第一時間追蹤下次突破掃描。\n\n"
                     + (f"章節時間軸：\n{ts_lines}\n\n" if ts_lines else "")
                     + "#加密貨幣 #Bybit #山寨幣 #TOP4 #量化復盤 #BCS\n\n"
                     f"本帳號標示之偵測價、止損與參考目標僅為演算法輸出數據，不構成任何投資建議或收益保證(NFA)。{WATERMARK_HANDLE}"
@@ -1728,12 +1728,12 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "es": {
                 "locale": "es-419", "yt_code": "es-419",
-                "title": f"TOP 4 Máximos ({syms_pct_int}) · Condiciones Reveladas | {BRAND_NAME}",
+                "title": f"TOP 4 Máximos ({syms_pct_int}) · Razones del Escáner | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"¡Mira el replay real de velas de Bybit superando TP1-TP3 y las condiciones exactas del escáner reveladas por primera vez al romper TP3!\n"
-                    f"Suscríbete y activa las notificaciones para el próximo escaneo.\n\n"
+                    f"¡Mira el replay real de velas de Bybit y las razones exactas de detección del escáner reveladas en el video!\n"
+                    f"¿Te resultaron útiles estas salidas del escáner? Suscríbete y activa las notificaciones.\n\n"
                     + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Cripto #Altcoins #Bybit #Top4 #ChartReplay #BCS\n\n"
                     f"Los niveles mostrados son salidas algorítmicas del escáner únicamente y no constituyen asesoramiento financiero ni garantía de retorno (NFA). {WATERMARK_HANDLE}"
@@ -1742,12 +1742,12 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "ar": {
                 "locale": "ar-XA", "yt_code": "ar",
-                "title": f"أفضل 4 قمم ({syms_pct_int}) · كشف شروط الماسح | {BRAND_NAME}",
+                "title": f"أفضل 4 قمم ({syms_pct_int}) · كشف أسباب الرصد | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — استعراض أفضل 4 عملات ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"شاهد إعادة عرض شموع بايبت المباشرة وتجاوز TP1-TP3 مع الكشف لأول مرة عن شروط الماسح الدقيقة عند بلوغ TP3!\n"
-                    f"اشترك وفعّل جرس التنبيهات لمتابعة الاختراق القادم.\n\n"
+                    f"شاهد إعادة عرض شموع بايبت المباشرة مع الكشف عن أسباب الرصد الدقيقة للماسح داخل الفيديو!\n"
+                    f"هل كانت مخرجات الماسح مفيدة لك؟ اشترك وفعّل جرس التنبيهات لمتابعة الاختراق القادم.\n\n"
                     + (f"الفصول:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#كريبتو #بايبت #عملات_رقمية #BCS\n\n"
                     f"البيانات المعروضة هي مخرجات خوارزمية للمراجعة فقط وليست نصيحة استثمارية أو ضماناً للأرباح (NFA). {WATERMARK_HANDLE}"
@@ -1756,12 +1756,12 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "fr": {
                 "locale": "fr-FR", "yt_code": "fr",
-                "title": f"TOP 4 Sommets ({syms_pct_int}) · Conditions Révélées | {BRAND_NAME}",
+                "title": f"TOP 4 Sommets ({syms_pct_int}) · Raisons du Scanner | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — Sélection TOP 4 PEAK ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"Regardez le replay réel des bougies Bybit au-delà de TP1-TP3 et les conditions exactes du scanner révélées pour la première fois à TP3 !\n"
-                    f"Abonnez-vous et activez les notifications pour le prochain signal.\n\n"
+                    f"Regardez le replay réel des bougies Bybit et les raisons exactes de détection du scanner révélées dans la vidéo !\n"
+                    f"Ces résultats du scanner vous ont-ils été utiles ? Abonnez-vous et activez les notifications.\n\n"
                     + (f"Chapitres:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Crypto #Altcoins #Bybit #Top4 #BCS\n\n"
                     f"Les niveaux affichés sont uniquement des sorties algorithmiques du scanner et ne constituent pas un conseil financier (NFA). {WATERMARK_HANDLE}"
@@ -1770,12 +1770,12 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "ru": {
                 "locale": "ru-RU", "yt_code": "ru",
-                "title": f"Топ-4 роста ({syms_pct_int}) · Условия сканера на TP3 | {BRAND_NAME}",
+                "title": f"Топ-4 роста ({syms_pct_int}) · Причины сканера | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — Разбор Топ-4 монет ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"Смотрите реальный повтор свечей Bybit через TP1-TP3 и точные условия сканера, впервые раскрытые при пробое TP3!\n"
-                    f"Подпишитесь и включите уведомления перед следующим сигналом.\n\n"
+                    f"Смотрите реальный повтор свечей Bybit и точные причины срабатывания сканера, раскрытые в полном видео!\n"
+                    f"Были ли полезны эти сигналы сканера? Подпишитесь и включите уведомления.\n\n"
                     + (f"Таймкоды:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Крипто #Альткоины #Bybit #Топ4 #BCS\n\n"
                     f"Данные являются алгоритмическими результатами сканера и не являются финансовой рекомендацией или гарантией прибыли (NFA). {WATERMARK_HANDLE}"
@@ -1784,12 +1784,12 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "pt_br": {
                 "locale": "pt-BR", "yt_code": "pt-BR",
-                "title": f"TOP 4 Altas ({syms_pct_int}) · Condições Reveladas | {BRAND_NAME}",
+                "title": f"TOP 4 Altas ({syms_pct_int}) · Motivos do Scanner | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — Destaques TOP 4 PEAK ({date_str})\n"
                     f"{syms_pct_full}\n\n"
-                    f"Assista ao replay real dos candles na Bybit rompendo TP1-TP3 e às condições exatas do scanner reveladas pela primeira vez no TP3!\n"
-                    f"Inscreva-se e ative as notificações para o próximo rompimento.\n\n"
+                    f"Assista ao replay real dos candles na Bybit e aos motivos exatos de detecção do scanner revelados no vídeo!\n"
+                    f"Essas saídas do scanner foram úteis para você? Inscreva-se e ative as notificações.\n\n"
                     + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Cripto #Altcoins #Bybit #Top4 #BCS\n\n"
                     f"Os níveis exibidos são apenas saídas algorítmicas do scanner e não constituem recomendação financeira nem garantia de lucro (NFA). {WATERMARK_HANDLE}"
@@ -1798,11 +1798,11 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "it": {
                 "locale": "it-IT", "yt_code": "it",
-                "title": f"TOP 4 Picchi ({syms_pct_int}) · Condizioni Scanner Rivelate | {BRAND_NAME}",
+                "title": f"TOP 4 Picchi ({syms_pct_int}) · Motivi dello Scanner | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK ({date_str})\n{syms_pct_full}\n\n"
-                    f"Guarda il replay reale delle candele Bybit oltre TP1-TP3 e le condizioni esatte dello scanner rivelate al superamento di TP3!\n"
-                    f"Iscriviti e attiva le notifiche per il prossimo segnale.\n\n"
+                    f"Guarda il replay reale delle candele Bybit e i motivi esatti di rilevamento dello scanner rivelati nel video!\n"
+                    f"Questi output dello scanner ti sono stati utili? Iscriviti e attiva le notifiche.\n\n"
                     + (f"Capitoli:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Crypto #Altcoin #Bybit #Top4 #BCS\n\n"
                     f"I livelli mostrati sono solo output algoritmici dello scanner e non costituiscono consulenza finanziaria (NFA). {WATERMARK_HANDLE}"
@@ -1811,11 +1811,11 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "nl": {
                 "locale": "nl-NL", "yt_code": "nl",
-                "title": f"TOP 4 Pieken ({syms_pct_int}) · Scannervoorwaarden Onthuld | {BRAND_NAME}",
+                "title": f"TOP 4 Pieken ({syms_pct_int}) · Scannerredenen Onthuld | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK ({date_str})\n{syms_pct_full}\n\n"
-                    f"Bekijk de echte Bybit-candlereplay voorbij TP1-TP3 en de exacte scannervoorwaarden die bij TP3 worden onthuld!\n"
-                    f"Abonneer je en zet meldingen aan voor de volgende uitbraakscan.\n\n"
+                    f"Bekijk de echte Bybit-candlereplay en de exacte detectieredenen van de scanner in de volledige video!\n"
+                    f"Vond je deze scanneruitvoer nuttig? Abonneer je en zet meldingen aan.\n\n"
                     + (f"Hoofdstukken:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Crypto #Altcoin #Bybit #Top4 #BCS\n\n"
                     f"Alle niveaus zijn uitsluitend algoritmische scanneruitvoer en geen financieel advies (NFA). {WATERMARK_HANDLE}"
@@ -1824,11 +1824,11 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "pl": {
                 "locale": "pl-PL", "yt_code": "pl",
-                "title": f"TOP 4 Szczyty ({syms_pct_int}) · Warunki Skanera Ujawnione | {BRAND_NAME}",
+                "title": f"TOP 4 Szczyty ({syms_pct_int}) · Powody Skanera | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK ({date_str})\n{syms_pct_full}\n\n"
-                    f"Zobacz powtórkę świec Bybit powyżej TP1-TP3 oraz dokładne warunki skanera ujawniane po wybiciu TP3!\n"
-                    f"Zasubskrybuj i włącz powiadomienia na kolejne wykrycia.\n\n"
+                    f"Zobacz powtórkę świec Bybit oraz dokładne powody wykrycia skanera ujawnione w pełnym wideo!\n"
+                    f"Czy te wyniki skanera były pomocne? Zasubskrybuj i włącz powiadomienia.\n\n"
                     + (f"Rozdziały:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Krypto #Altcoin #Bybit #Top4 #BCS\n\n"
                     f"Prezentowane poziomy to wyłącznie dane algorytmiczne skanera, nie porada inwestycyjna (NFA). {WATERMARK_HANDLE}"
@@ -1837,11 +1837,11 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "id": {
                 "locale": "id-ID", "yt_code": "id",
-                "title": f"TOP 4 Puncak ({syms_pct_int}) · Kondisi Pemindai Diungkap | {BRAND_NAME}",
+                "title": f"TOP 4 Puncak ({syms_pct_int}) · Alasan Pemindai | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK ({date_str})\n{syms_pct_full}\n\n"
-                    f"Tonton tayangan ulang candle Bybit menembus TP1-TP3 serta kondisi pemindai yang diungkap saat mencapai TP3!\n"
-                    f"Subscribe dan aktifkan notifikasi untuk pemindaian berikutnya.\n\n"
+                    f"Tonton tayangan ulang candle Bybit serta alasan deteksi pemindai yang diungkap dalam video lengkap!\n"
+                    f"Apakah hasil pemindai ini bermanfaat? Subscribe dan aktifkan notifikasi.\n\n"
                     + (f"Bab:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Kripto #Altcoin #Bybit #Top4 #BCS\n\n"
                     f"Level yang ditampilkan hanya keluaran algoritma pemindai dan bukan saran keuangan (NFA). {WATERMARK_HANDLE}"
@@ -1850,11 +1850,11 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "hi": {
                 "locale": "hi-IN", "yt_code": "hi",
-                "title": f"TOP 4 पीक ({syms_pct_int}) · स्कैनर शर्तें पहली बार | {BRAND_NAME}",
+                "title": f"TOP 4 पीक ({syms_pct_int}) · स्कैनर कारण प्रकट | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK ({date_str})\n{syms_pct_full}\n\n"
-                    f"TP1-TP3 के पार लाइव Bybit कैंडल रीप्ले और TP3 ब्रेकआउट पर स्कैनर शर्तों का विवरण देखें!\n"
-                    f"अगले सिग्नल के लिए सब्सक्राइब करें और नोटिफिकेशन चालू करें।\n\n"
+                    f"पूरे वीडियो में लाइव Bybit कैंडल रीप्ले और स्कैनर के सटीक डिटेक्शन कारण देखें!\n"
+                    f"क्या ये स्कैनर आउटपुट उपयोगी लगे? सब्सक्राइब करें और नोटिफिकेशन चालू करें।\n\n"
                     + (f"अध्याय:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Crypto #Altcoins #Bybit #Top4 #BCS\n\n"
                     f"सभी स्तर केवल एल्गोरिदमिक स्कैनर डेटा आउटपुट हैं और वित्तीय सलाह नहीं हैं (NFA)। {WATERMARK_HANDLE}"
@@ -1863,11 +1863,11 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "uk": {
                 "locale": "uk-UA", "yt_code": "uk",
-                "title": f"ТОП-4 Піки ({syms_pct_int}) · Умови сканера на TP3 | {BRAND_NAME}",
+                "title": f"ТОП-4 Піки ({syms_pct_int}) · Причини сканера | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — ТОП-4 PEAK ({date_str})\n{syms_pct_full}\n\n"
-                    f"Дивіться повтор реальних свічок Bybit вище TP1-TP3 та точні умови сканера після пробою TP3!\n"
-                    f"Підпишіться та увімкніть сповіщення для наступних сигналів.\n\n"
+                    f"Дивіться повтор реальних свічок Bybit та точні причини виявлення сканера у повному відео!\n"
+                    f"Чи були корисними ці сигнали сканера? Підпишіться та увімкніть сповіщення.\n\n"
                     + (f"Розділи:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Крипто #Альткоїни #Bybit #Top4 #BCS\n\n"
                     f"Показані рівні є лише алгоритмічними даними сканера і не є фінансовою порадою (NFA). {WATERMARK_HANDLE}"
@@ -1876,11 +1876,11 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
             },
             "bn": {
                 "locale": "bn-BD", "yt_code": "bn",
-                "title": f"TOP 4 শীর্ষ ({syms_pct_int}) · স্ক্যানার শর্ত প্রকাশ | {BRAND_NAME}",
+                "title": f"TOP 4 শীর্ষ ({syms_pct_int}) · স্ক্যানার কারণ প্রকাশ | {BRAND_NAME}",
                 "description": (
                     f"🏆 {BRAND_FULL} — TOP 4 PEAK ({date_str})\n{syms_pct_full}\n\n"
-                    f"TP1-TP3 অতিক্রম করা লাইভ Bybit ক্যান্ডেল রিপ্লে এবং TP3-এ প্রকাশিত স্ক্যানার শর্তগুলো দেখুন!\n"
-                    f"পরবর্তী স্ক্যানের জন্য সাবস্ক্রাইব করুন এবং নোটিফিকেশন চালু করুন।\n\n"
+                    f"সম্পূর্ণ ভিডিওতে লাইভ Bybit ক্যান্ডেল রিপ্লে এবং স্ক্যানারের সঠিক শনাক্তকরণের কারণগুলো দেখুন!\n"
+                    f"এই স্ক্যানার আউটপুট কি সহায়ক ছিল? সাবস্ক্রাইব করুন এবং নোটিফিকেশন চালু করুন।\n\n"
                     + (f"অধ্যায়:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Crypto #Altcoins #Bybit #Top4 #BCS\n\n"
                     f"প্রদর্শিত স্তরগুলো শুধুমাত্র অ্যালগরিদমিক স্ক্যানার ডেটা আউটপুট এবং আর্থিক পরামর্শ নয় (NFA)। {WATERMARK_HANDLE}"
@@ -1903,7 +1903,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — Monday Quantitative Review ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n"
                     f"▼ Regret 2 SL: {m2_full}\n\n"
-                    f"Full live candle replay, TP3 scanner condition reveal, and 24H post-stop path lessons inside!\n"
+                    f"Full live candle replay, exact scanner detection reasons, and 24H post-stop path lessons inside!\n"
                     f"Subscribe and turn on notifications for next week's scan.\n\n"
                     + (f"Chapters:\n{ts_lines}\n\n" if ts_lines else "")
                     + f"{YOUTUBE_SOCIAL_LINKS_EN}\n\n"
@@ -1919,7 +1919,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — 월요 주간 정량 복기 ({date_str})\n"
                     f"▲ TOP 2 최고점: {t2_full}\n"
                     f"▼ 아쉬운 손절 2종: {m2_full}\n\n"
-                    f"실전 캔들 리플레이, TP3 스캐너 감지 조건 공개, 손절 후 24시간 경로 교훈을 모두 확인하세요!\n"
+                    f"실전 캔들 리플레이, 정확한 스캐너 감지 사유 공개, 손절 후 24시간 경로 교훈을 모두 확인하세요!\n"
                     f"구독과 알림 설정으로 다음 주 실시간 스캔을 받아보세요.\n\n"
                     + (f"타임라인:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#주간리포트 #사후부검 #바이비트 #리스크관리 #BCS\n\n"
@@ -1934,7 +1934,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — 月曜定量レビュー ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n"
                     f"▼ 惜敗 2 SL: {m2_full}\n\n"
-                    f"実戦足リプレイ・TP3検出条件公開・損切り後24時間の推移と教訓をすべて収録！\n"
+                    f"実戦足リプレイ・正確なスキャナー検出理由・損切り後24時間の推移と教訓をすべて収録！\n"
                     f"チャンネル登録と通知オンで来週のスキャンをお見逃しなく。\n\n"
                     + (f"チャプター:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#週間レビュー #仮想通貨 #バイビット #リスク管理 #BCS\n\n"
@@ -1949,7 +1949,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — Quantitativer Montagsrückblick ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n"
                     f"▼ 2 Stop-Lektionen: {m2_full}\n\n"
-                    f"Vollständiges Live-Kerzen-Replay, TP3-Scanner-Bedingungen und 24h-Post-Stop-Lektionen!\n"
+                    f"Vollständiges Live-Kerzen-Replay, genaue Scanner-Erkennungsgründe und 24h-Post-Stop-Lektionen!\n"
                     f"Abonniere und aktiviere die Glocke für den Scan der nächsten Woche.\n\n"
                     + (f"Kapitel:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Wochenrückblick #Krypto #Bybit #Risikomanagement #BCS\n\n"
@@ -1964,7 +1964,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — 週一量化復盤 ({date_str})\n"
                     f"▲ TOP 2 高點：{t2_full}\n"
                     f"▼ 遺憾止損 2 檔：{m2_full}\n\n"
-                    f"完整呈現實戰 K 線回放、TP3 掃描器條件公開，以及止損後 24 小時走勢教訓！\n"
+                    f"完整呈現實戰 K 線回放、掃描器精準偵測原因公開，以及止損後 24 小時走勢教訓！\n"
                     f"訂閱頻道並開啟小鈴鐺，追蹤下週即時掃描。\n\n"
                     + (f"章節時間軸：\n{ts_lines}\n\n" if ts_lines else "")
                     + "#每週復盤 #加密貨幣 #Bybit #風險控管 #山寨幣 #BCS\n\n"
@@ -1979,7 +1979,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — Revisión Cuantitativa del Lunes ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n"
                     f"▼ 2 Stops Lamentados: {m2_full}\n\n"
-                    f"¡Replay completo de velas, revelación de condiciones en TP3 y lecciones de 24H tras el stop!\n"
+                    f"¡Replay completo de velas, razones exactas de detección del escáner y lecciones de 24H tras el stop!\n"
                     f"Suscríbete y activa las notificaciones para el escaneo de la próxima semana.\n\n"
                     + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#ResumenSemanal #Cripto #Bybit #Altcoins #BCS\n\n"
@@ -1994,7 +1994,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — المراجعة الكمية الأسبوعية ({date_str})\n"
                     f"▲ أفضل 2: {t2_full}\n"
                     f"▼ درسان لوقف الخسارة: {m2_full}\n\n"
-                    f"إعادة عرض كاملة للشموع الحية، وكشف شروط الماسح عند TP3، ودروس مسار 24 ساعة بعد وقف الخسارة!\n"
+                    f"إعادة عرض كاملة للشموع الحية، وكشف أسباب الرصد الدقيقة للماسح، ودروس مسار 24 ساعة بعد وقف الخسارة!\n"
                     f"اشترك وفعّل التنبيهات لمتابعة المسح الأسبوع القادم.\n\n"
                     + (f"الفصول:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#تقرير_اسبوعي #كريبتو #بايبت #BCS\n\n"
@@ -2009,7 +2009,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — Bilan Quantitatif du Lundi ({date_str})\n"
                     f"▲ TOP 2 PEAK : {t2_full}\n"
                     f"▼ 2 Stops Manqués : {m2_full}\n\n"
-                    f"Replay complet des bougies, révélation des conditions TP3 et leçons sur 24 heures post-stop !\n"
+                    f"Replay complet des bougies, raisons exactes de détection du scanner et leçons sur 24 heures post-stop !\n"
                     f"Abonnez-vous et activez les notifications pour les scans de la semaine prochaine.\n\n"
                     + (f"Chapitres:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#BilanHebdo #Crypto #Bybit #Altcoins #BCS\n\n"
@@ -2024,7 +2024,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — Количественный обзор недели ({date_str})\n"
                     f"▲ Топ-2 роста: {t2_full}\n"
                     f"▼ 2 разбора SL: {m2_full}\n\n"
-                    f"Полный повтор свечей, раскрытие условий на TP3 и уроки 24-часового движения после стопа!\n"
+                    f"Полный повтор свечей, точные причины срабатывания сканера и уроки 24-часового движения после стопа!\n"
                     f"Подпишитесь и включите уведомления перед сигналами следующей недели.\n\n"
                     + (f"Таймкоды:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#НедельныйОбзор #Крипто #Bybit #Альткоины #BCS\n\n"
@@ -2039,7 +2039,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                     f"📊 {BRAND_FULL} — Revisão Quantitativa de Segunda ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n"
                     f"▼ 2 Stops Lamentados: {m2_full}\n\n"
-                    f"Replay completo de candles, revelação das condições no TP3 e lições da rota de 24H pós-stop!\n"
+                    f"Replay completo de candles, motivos exatos de detecção do scanner e lições da rota de 24H pós-stop!\n"
                     f"Inscreva-se e ative as notificações para o escaneamento da próxima semana.\n\n"
                     + (f"Capítulos:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#ResumoSemanal #Cripto #Bybit #Altcoins #BCS\n\n"
@@ -2053,7 +2053,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "description": (
                     f"📊 {BRAND_FULL} — Analisi Quantitativa Settimanale ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 Stop Analizzati: {m2_full}\n\n"
-                    f"Replay completo delle candele, condizioni TP3 e lezioni delle 24 ore successive allo stop!\n"
+                    f"Replay completo delle candele, motivi esatti dello scanner e lezioni delle 24 ore successive allo stop!\n"
                     f"Iscriviti e attiva le notifiche per gli scan della prossima settimana.\n\n"
                     + (f"Capitoli:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#ReportSettimanale #Crypto #Bybit #Altcoin #BCS\n\n"
@@ -2067,7 +2067,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "description": (
                     f"📊 {BRAND_FULL} — Kwantitatief Weekoverzicht ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 Stop-Loss Lessen: {m2_full}\n\n"
-                    f"Volledige candlereplay, TP3-scannervoorwaarden en 24-uurs lessen na stop-loss!\n"
+                    f"Volledige candlereplay, exacte detectieredenen van de scanner en 24-uurs lessen na stop-loss!\n"
                     f"Abonneer je en zet meldingen aan voor de scans van volgende week.\n\n"
                     + (f"Hoofdstukken:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#Weekoverzicht #Crypto #Bybit #Altcoin #BCS\n\n"
@@ -2081,7 +2081,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "description": (
                     f"📊 {BRAND_FULL} — Tygodniowy Raport Ilościowy ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 Lekcje SL: {m2_full}\n\n"
-                    f"Pełna powtórka świec, ujawnienie warunków TP3 oraz wnioski z 24H po stop-loss!\n"
+                    f"Pełna powtórka świec, dokładne powody wykrycia skanera oraz wnioski z 24H po stop-loss!\n"
                     f"Zasubskrybuj i włącz powiadomienia przed skanami kolejnego tygodnia.\n\n"
                     + (f"Rozdziały:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#PrzegladTygodnia #Krypto #Bybit #Altcoin #BCS\n\n"
@@ -2095,7 +2095,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "description": (
                     f"📊 {BRAND_FULL} — Ulasan Kuantitatif Mingguan ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 Pelajaran SL: {m2_full}\n\n"
-                    f"Tayangan ulang candle lengkap, pengungkapan kondisi TP3, dan pelajaran 24 jam pasca-SL!\n"
+                    f"Tayangan ulang candle lengkap, alasan deteksi pemindai, dan pelajaran 24 jam pasca-SL!\n"
                     f"Subscribe dan aktifkan notifikasi untuk pemindaian minggu depan.\n\n"
                     + (f"Bab:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#UlasanMingguan #Kripto #Bybit #Altcoin #BCS\n\n"
@@ -2109,7 +2109,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "description": (
                     f"📊 {BRAND_FULL} — साप्ताहिक क्वांटिटेटिव समीक्षा ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 SL समीक्षा: {m2_full}\n\n"
-                    f"पूर्ण कैंडल रीप्ले, TP3 स्कैनर शर्तें और स्टॉप के बाद 24H चार्ट सबक देखें!\n"
+                    f"पूर्ण कैंडल रीप्ले, स्कैनर के सटीक डिटेक्शन कारण और स्टॉप के बाद 24H चार्ट सबक देखें!\n"
                     f"अगले सप्ताह के स्कैन के लिए सब्सक्राइब करें और नोटिफिकेशन चालू करें।\n\n"
                     + (f"अध्याय:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#WeeklyReview #Crypto #Bybit #Altcoins #BCS\n\n"
@@ -2123,7 +2123,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "description": (
                     f"📊 {BRAND_FULL} — Щотижневий кількісний огляд ({date_str})\n"
                     f"▲ ТОП-2 PEAK: {t2_full}\n▼ 2 розбори SL: {m2_full}\n\n"
-                    f"Повний повтор свічок, розкриття умов на TP3 та уроки 24-годинного руху після стопу!\n"
+                    f"Повний повтор свічок, точні причини виявлення сканера та уроки 24-годинного руху після стопу!\n"
                     f"Підпишіться та увімкніть сповіщення для сигналів наступного тижня.\n\n"
                     + (f"Розділи:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#ОглядТижня #Крипто #Bybit #Альткоїни #BCS\n\n"
@@ -2137,7 +2137,7 @@ def build_report_youtube_meta_dict(report_bundle, mode="top3", langs=SIGNAL_YOUT
                 "description": (
                     f"📊 {BRAND_FULL} — সাপ্তাহিক কোয়ান্ট পর্যালোচনা ({date_str})\n"
                     f"▲ TOP 2 PEAK: {t2_full}\n▼ 2 SL শিক্ষা: {m2_full}\n\n"
-                    f"সম্পূর্ণ ক্যান্ডেল রিপ্লে, TP3 স্ক্যানার শর্ত প্রকাশ এবং SL-পরবর্তী 24H চার্ট বিশ্লেষণ দেখুন!\n"
+                    f"সম্পূর্ণ ক্যান্ডেল রিপ্লে, স্ক্যানারের সঠিক শনাক্তকরণের কারণ এবং SL-পরবর্তী 24H চার্ট বিশ্লেষণ দেখুন!\n"
                     f"আগামী সপ্তাহের স্ক্যানের জন্য সাবস্ক্রাইব করুন এবং নোটিফিকেশন চালু করুন।\n\n"
                     + (f"অধ্যায়:\n{ts_lines}\n\n" if ts_lines else "")
                     + "#WeeklyReview #Crypto #Bybit #Altcoins #BCS\n\n"
